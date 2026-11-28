@@ -442,7 +442,7 @@ def _options(root, items):
     return folders if len(folders) > 1 and len(set(names)) < len(names) else []
 
 
-def add_mod(src, physics=False, preset=None, pick=None, name=None, log=print):
+def add_mod(src, physics=False, preset=None, pick=None, name=None, log=print, regions=None):
     """Install a downloaded costume. src: .zip/.rar/.7z, a folder, or a .utoc/.pak.
     pick: which option folder (part of its path) when the download holds several versions.
     Returns [installed paths]."""
@@ -459,7 +459,7 @@ def add_mod(src, physics=False, preset=None, pick=None, name=None, log=print):
             if opts: raise Options("this download holds several versions; pick one", opts)
         if cl["kind"] == "remake":
             log("This is an FF7 Remake mod: converting it for Rebirth")
-            res = wardrobe.run(src, install=True, physics=None if physics else False, name=name, log=log)
+            res = wardrobe.run(src, install=True, physics=None if physics else False, name=name, log=log, regions=regions)
             return [res.get("installed") or res["mod"]]
         stem = name or wardrobe.default_name(src, None)
         done = []
@@ -472,7 +472,7 @@ def add_mod(src, physics=False, preset=None, pick=None, name=None, log=print):
             done.append(_place_files(items, dst, stem, src, log))
     finally:
         if tmp: shutil.rmtree(tmp, ignore_errors=True)
-    _after_add(done, physics, preset, log)
+    _after_add(done, physics, preset, log, regions)
     return done
 
 
@@ -525,7 +525,7 @@ def _place_files(utocs, dst, n, src, log):
     return dst
 
 
-def _after_add(paths, physics, preset, log):
+def _after_add(paths, physics, preset, log, regions=None):
     """Update to 1.005 if needed, then body physics and preset, for what add_mod just installed."""
     cands = wardrobe.retrofit_candidates(log)
     mine = [c for c in cands if any(_under(c["utoc"], p) for p in paths)]
@@ -539,7 +539,7 @@ def _after_add(paths, physics, preset, log):
                 log(f"{c['label']} was made before Rebirth 1.005: updating it")
                 wardrobe.update_format(c, log, cands)
             if physics and c["status"] == rf.READY:
-                wardrobe.retrofit(c, log, cands, preset=preset)
+                wardrobe.retrofit(c, log, cands, preset=preset, regions=regions)
             elif physics and c["status"] in (rf.HAS, rf.NATIVE):
                 log(f"{c['label']}: {c['detail']} (no physics needed)")
                 if preset: wardrobe.apply_preset(c, preset, log, cands)

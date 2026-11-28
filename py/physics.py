@@ -16,7 +16,7 @@ import convert                                   # sets up the Mesh Patcher lib 
 from convert import iostore, rename, cityhash, modmesh, build, template_looks, export_payload, splice_export
 import inject, zen
 
-ROOT = os.path.dirname(HERE)
+ROOT = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(HERE)
 BUNDLE = os.path.join(ROOT, "physics")
 BASE = "z_WardrobePhysics_P"
 CONTAINER_DIR = "ZZ-WardrobeVII Body Physics"
@@ -26,7 +26,8 @@ try:                                             # every outfit BNM the bundled 
     TARGETS = _json.load(open(os.path.join(BUNDLE, "targets.json"), encoding="utf-8"))
 except (OSError, ValueError):
     pass
-CHARACTERS = {"Cloud", "Tifa", "Aerith", "Yuffie"}
+# characters the container has a physics asset for, read from its outfit folders (PCxxxx_nn_Name_Look)
+CHARACTERS = {m.group(1) for m in (re.search(r"/PC\d+_\d\d_([A-Za-z0-9]+)_", k) for k in TARGETS) if m}
 LEAF = {old.split("/")[-1]: new for old, new in TARGETS.items()}    # BNM leaf name -> container path
 _BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+(" + b"|".join(re.escape(k.encode()) for k in LEAF) + rb")") if LEAF else None
 
@@ -75,20 +76,20 @@ def mesh_export(raw):
     return sizes.index(max(sizes))
 
 
-def _edit_mesh(data, log):
+def _edit_mesh(data, log, regions=None):
     k = mesh_export(data)
     z, pay = export_payload(data, k); m = modmesh.parse(pay); build.split_template(m, pay)
     names = list(z.names)
-    if not inject.inject_mesh(m, names, log=lambda s: log("  " + s.strip())): return data
+    if not inject.inject_mesh(m, names, log=lambda s: log("  " + s.strip()), regions=regions): return data
     import pkgedit
     return splice_export(pkgedit.rewrite(data, names=names), build.serialise(m), k)
 
 
-def _has_chain(raw):
+def _has_chain(raw, regions=None):
     """True when the rig has every chain it can take (a region whose parent bone the rig
     lacks is skipped, so it does not count)."""
     z, pay = export_payload(raw, mesh_export(raw))
-    return not inject.addable_regions(modmesh.parse(pay), z.names)
+    return not inject.addable_regions(modmesh.parse(pay), z.names, regions)
 
 
 def _is_mesh(raw):
@@ -120,7 +121,7 @@ def costume_meshes(toc, pk):
     return out
 
 
-def inject_container(u, meshes, out_dir, base, log=print, container_name=None):
+def inject_container(u, meshes, out_dir, base, log=print, container_name=None, regions=None):
     """Write out_dir/base.utoc+.ucas: the container `u` with physics chains added to `meshes`
     (lower-cased package names) and their physics asset pointed at the injected BNM.
     Returns the written .utoc, or None when no listed mesh uses a supported BNM."""
@@ -136,7 +137,7 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None):
             # ones: the rename repoints them all (e.g. a mod's _Condition variant)
             if p["name"].lower() not in meshes and not _is_mesh(raw): continue
             stale = {old: nm for old, nm in hit.items() if old != LEAF[nm]}
-            if not stale and _has_chain(raw): continue           # already up to date
+            if not stale and _has_chain(raw, regions): continue           # already up to date
             for old, nm in stale.items():
                 mp[old.lower()] = LEAF[nm]
                 xi[cityhash.object_id(old, nm)] = cityhash.object_id(LEAF[nm], nm)
@@ -149,7 +150,7 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None):
         try:
             w = rename.rename_container(toc, mp, toc.mount, lambda n: pathof[n], out_dir, base, quiet=True,
                                         container_name=container_name,
-                                        post_edit={k: functools.partial(_edit_mesh, log=log) for k in todo})
+                                        post_edit={k: functools.partial(_edit_mesh, log=log, regions=regions) for k in todo})
         finally:
             rename.rewrite_chunks = orig
         t2 = iostore.Toc(w)
@@ -157,7 +158,7 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None):
             p2 = rename.read_packages(t2)
             bad = sum(1 for p in p2.values() if p["name"].lower() in todo
                       and any(o != LEAF[n] for o, n in bnm_refs(t2.read(p["chunk"])).items()))
-            chained = all(_has_chain(t2.read(p["chunk"])) for p in p2.values() if p["name"].lower() in todo)
+            chained = all(_has_chain(t2.read(p["chunk"]), regions) for p in p2.values() if p["name"].lower() in todo)
             same = sorted(toc.paths.values()) == sorted(t2.paths.values())
         finally:
             t2.close()
@@ -170,8 +171,9 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None):
     return w
 
 
-def apply(mod_dir, log=print):
-    """Add physics chains to a DressCode mod folder, in place. Returns True if changed."""
+def apply(mod_dir, log=print, regions=None):
+    """Add physics chains to a DressCode mod folder, in place. regions: region keys to add
+    (default all of chest, hips, thighs, belly). Returns True if changed."""
     us = glob.glob(os.path.join(mod_dir, "Content", "Paks", "WindowsNoEditor", "*.utoc"))
     if not us: raise RuntimeError(f"no container in {mod_dir}")
     u = us[0]; src = os.path.dirname(u); base = os.path.basename(u)[:-5]
@@ -180,10 +182,11 @@ def apply(mod_dir, log=print):
     finally: toc.close()
     tmp = os.path.join(os.path.dirname(mod_dir.rstrip("\\/")), "_physics_tmp")
     log("Body physics: adding physics bones and pointing the mesh at the matching physics asset")
-    w = inject_container(u, meshes, tmp, base, log)
+    w = inject_container(u, meshes, tmp, base, log, regions=regions)
     if w is None:
         log("Body physics: nothing to add (unsupported character, or already up to date)"); return False
     for e in (".ucas", ".utoc"): shutil.copy2(os.path.join(tmp, base + e), src)
     shutil.rmtree(tmp, ignore_errors=True)
-    log("Body physics: added (chest, hips, thighs, belly where the rig allows)")
+    which = ", ".join(inject.REGION_NAMES[k].lower() for k in (regions or inject.REGION_KEYS))
+    log(f"Body physics: added ({which} where the rig allows)")
     return True

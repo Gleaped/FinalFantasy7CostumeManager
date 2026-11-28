@@ -263,6 +263,7 @@ def mi_info(src, path):
         if i and not (game_named and first_game_named): break
         if not i: first_game_named = game_named
         for k, v in stems[st].items(): info["tex"].setdefault(k, v)
+    info["painted"] = bool(order) and not first_game_named
     return info
 
 
@@ -373,6 +374,49 @@ def remake_bones(P, m):
     return names, parents
 
 
+def remake_world(m, parents):
+    """Bind-pose world positions of the Remake mesh's bones."""
+    d = m["d"]; n = len(parents); o = m["mat_at"] + 4 + m["nmat"] * 36 + 4 + 12 * n + 4
+    pose = [list(struct.unpack_from("<10f", d, o + 40 * i)) for i in range(n)]
+    return np.array([w[1] for w in inject.world([dict(parent=p) for p in parents], pose)])
+
+
+PHYS = re.compile(r"_Phy$", re.I)
+
+
+def simulated(folder, pc, rnames):
+    """Indices of the Remake bones the outfit's physics asset (BNM) moves."""
+    f = os.path.join(folder, "Model", f"{pc}_00_BNM.uexp")
+    blob = open(f, "rb").read() + open(f[:-4] + "uasset", "rb").read() if os.path.isfile(f) else b""
+    return [i for i, n in enumerate(rnames) if PHYS.search(n) and n.encode() in blob]
+
+
+def physics_targets(rbb, rworld, rnames, sim, wremake, used, max_dist=18.0):
+    """Rebirth-only bones that swing (physics chains: names ending _Phy, or anything below
+    one) are moved onto the nearest bone the Remake outfit simulates, so cloth, hair and
+    body movement keeps moving in Remake instead of freezing onto the hips.
+    Returns {rebirth bone index: remake bone index}."""
+    rix = {n.lower(): i for i, n in enumerate(rnames)}
+    rphys = np.array(sim, np.int64)
+    if not len(rphys): return {}
+    def swings(i):
+        while i >= 0:
+            if PHYS.search(rbb[i]["name"]): return True
+            i = rbb[i]["parent"]
+        return False
+    out = {}
+    for i in used:
+        n = rbb[i]["name"]
+        if n.lower() in rix or not swings(i): continue
+        side = n[:2] if n[:2] in ("L_", "R_") else None
+        pool = rphys if side is None else rphys[[not rnames[j].startswith("R_" if side == "L_" else "L_") for j in rphys]]
+        if not len(pool): continue
+        dist = np.linalg.norm(wremake[pool] - rworld[i], axis=1)
+        k = int(np.argmin(dist))
+        if dist[k] <= max_dist: out[i] = int(pool[k])
+    return out
+
+
 # ------------------------------------------------------------------ atlas
 def _axis(n_out, u0, u1, size, start):
     """Source sample positions for n_out output pixels covering [u0, u1] (wrapping)."""
@@ -439,6 +483,19 @@ def vanilla_avg(folder, name):
     return t, img.reshape(-1, 4).mean(0)
 
 
+def painted_m(m):
+    """Metallic/roughness from a painting tool (Substance and the like), reshaped to look in
+    Remake the way the costume looks in Rebirth. Those exports often give whole cloth panels
+    a mid metallic value (a satin look) that Rebirth's wide surface materials soften, while
+    Remake's shader turns it into polished silver. Only near-full metal (trims, jewellery)
+    stays metal; everything else becomes cloth, at least as rough as the game's own cloth."""
+    m = m.copy()
+    metal = m[..., 0] >= 224
+    m[..., 0] = np.where(metal, m[..., 0], 0)
+    m[..., 1] = np.where(metal, m[..., 1], np.maximum(m[..., 1], 170))
+    return m
+
+
 def cell_pixels(src, cell, suf, region, rect, pad):
     """RGBA block for one atlas cell and one Remake map, or None to keep the background."""
     u0, u1, v0, v1 = region; w, h = rect
@@ -469,6 +526,8 @@ def cell_pixels(src, cell, suf, region, rect, pad):
             # metallic, roughness, and the third channel (near white in the game's maps)
             if c is not None: out[..., i] = c[..., 0]
             else: out[..., i] = (0, 160, 245)[i]
+        if cell.get("painted"):
+            out[...] = painted_m(out)
         return out
     return None
 
@@ -500,6 +559,7 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     vm = remakemesh.parse(vexp)
     slots = remake_slots(folder, P, vm)
     rnames, rparents = remake_bones(P, vm)
+    rworld = remake_world(vm, rparents)
 
     # --- Rebirth parts
     res = {}
@@ -565,7 +625,7 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     rel = "Character/Player/" + os.path.basename(folder) + "/"
     for st, S in sets.items():
         cells = {}
-        for p in S["parts"]: cells.setdefault(p["key"], dict(tex=p["tex"], mats=[]))["mats"].append(p["mat"])
+        for p in S["parts"]: cells.setdefault(p["key"], dict(tex=p["tex"], painted=p.get("painted", False), mats=[]))["mats"].append(p["mat"])
         keys = list(cells)
         secs_of = lambda c: [s for s in rb["sections"] if s["material"] in c["mats"] and s["vertices"]]
         if len(keys) == 1 and keys[0] is not None:
@@ -638,6 +698,25 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
         while j >= 0 and rbb[j]["name"].lower() not in rix: j = rbb[j]["parent"]
         fold[i] = rix[rbb[j]["name"].lower()] if j >= 0 else 0
         if j != i: folded.append(b["name"])
+    # physics chains: onto the nearest bone Remake simulates instead of a rigid parent
+    stride0 = len(rb["swData"]) // nv
+    rows0 = np.frombuffer(bytes(rb["swData"]), np.uint8).reshape(nv, stride0)
+    k0 = stride0 // 3 if rb["sw16"] else stride0 // 2
+    lb0 = rows0[:, :2 * k0].copy().view("<u2").astype(np.int64) if rb["sw16"] else rows0[:, :k0].astype(np.int64)
+    lw0 = rows0[:, 2 * k0:3 * k0] if rb["sw16"] else rows0[:, k0:2 * k0]
+    used = set()
+    for s_ in rb["sections"]:
+        a_, b_ = s_["baseVertex"], s_["baseVertex"] + s_["vertices"]
+        bm = np.asarray(s_["boneMap"], np.int64)
+        if len(bm): used.update(bm[np.minimum(lb0[a_:b_][lw0[a_:b_] > 0], len(bm) - 1)].tolist())
+    rbworld = np.array([w[1] for w in inject.world(rbb, inject.poses(rb))])
+    moved = physics_targets(rbb, rbworld, rnames, simulated(folder, pc, rnames), rworld, used)
+    for i, j in moved.items(): fold[i] = j
+    if moved:
+        log(f"Physics: {len(moved)} swinging Rebirth bones follow Remake's simulated bones (" +
+            ", ".join(sorted({rnames[j] for j in moved.values()})[:5]) + (" ..." if len(set(moved.values())) > 5 else "") + ")")
+    still = [rbb[i]["name"] for i in used if rbb[i]["name"].lower() not in rix and i not in moved and PHYS.search(rbb[i]["name"])]
+    if still: log(f"  {len(still)} swinging bones have no simulated bone nearby in this Remake outfit and move with the body")
     if folded:
         log(f"{len(folded)} Rebirth-only bones fold into their Remake parents (" + ", ".join(folded[:6]) + (" ..." if len(folded) > 6 else "") + ")")
 

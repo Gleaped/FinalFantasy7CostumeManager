@@ -359,8 +359,8 @@ class App(tk.Tk):
         ok = bool(c) and wardrobe.physics_supported(c)
         self.physics.set(ok and wardrobe.physics_default(c))
         self.phys_cb.state(["!disabled"] if ok else ["disabled"])
-        if not c: hint = "On by default for Tifa, Aerith and Yuffie. Off for Cloud: tick it for Cloud costumes with a female body."
-        elif not ok: hint = f"Not available for {c}: the {c} rig has no chest bones the tool can drive."
+        if not c: hint = "On by default for Tifa, Aerith and Yuffie. Off for the others: tick it for a costume with a female body. Regions follow the Costumes page."
+        elif not ok: hint = f"Not available for {c}: no physics asset for this character's outfits."
         elif wardrobe.physics_default(c): hint = f"On for {c}. Untick it to keep the costume's chest rigid."
         else: hint = f"Off for {c}. Tick it for a costume with a female body."
         self.phys_hint["text"] = hint
@@ -407,7 +407,8 @@ class App(tk.Tk):
         mesh = None if self.mesh.get() == AUTO else self.mesh.get()
         args = dict(character=ch, look=(self.look.get().split() or ["0"])[0], name=self.name.get() or None,
                     display=self.disp.get() or None, install=self.install.get(), mesh=mesh, out=self.out.get(),
-                    physics=self.physics.get() if str(self.phys_cb["state"]) != "disabled" else False)
+                    physics=self.physics.get() if str(self.phys_cb["state"]) != "disabled" else False,
+                    regions=self._jregions() or None)
         self.say(self.log, f"Converting {src}", "head")
         self.job(lambda lg: wardrobe.run(src, log=lg, **args), self.log, [self.go, self.insp], self.prog, self.converted)
 
@@ -565,9 +566,12 @@ class App(tk.Tk):
         se = ttk.Entry(top, textvariable=self.jsearch, width=22); se.pack(side="left", padx=10)
         self._placeholder(se, self.jsearch, self.JPH)
         self.jfilter.trace_add("write", lambda *a: self.fill_costumes()); self.jsearch.trace_add("write", lambda *a: self.fill_costumes())
+        self.jchar = tk.StringVar(value=self.JALLCHARS)
+        self.jcbox = ttk.Combobox(top, textvariable=self.jchar, values=(self.JALLCHARS,), state="readonly", width=16)
+        self.jcbox.pack(side="left"); self.jchar.trace_add("write", lambda *a: self.fill_costumes())
         self.jcount = tk.Label(top, text="", bg=BG, fg=MUTED, font=self.f_small); self.jcount.pack(side="left", padx=6)
         self.jrescan = ttk.Button(top, text="Scan again", style="Ghost.TButton", command=self.do_jscan); self.jrescan.pack(side="right")
-        self.addphys = tk.BooleanVar(value=True)
+        self.addphys = tk.BooleanVar(value=False)
         self.jall = ttk.Button(top, text="Select all ready", style="Ghost.TButton", command=self.jselect_ready); self.jall.pack(side="right", padx=8)
         self.fall = ttk.Button(top, text="Select outdated", style="Ghost.TButton", command=self.fselect_old); self.fall.pack(side="right")
         opt = self.jopt = tk.Frame(c, bg=BG); opt.pack(fill="x", pady=(0, 10))
@@ -575,6 +579,14 @@ class App(tk.Tk):
         self.jskip = tk.BooleanVar(value=True)
         ttk.Checkbutton(opt, text="Skip costumes that already have physics", variable=self.jskip, style="Bg.TCheckbutton",
                         command=self.jsel_changed).pack(side="left")
+        self.jreg = {k: tk.BooleanVar(value=True) for k in wardrobe.REGIONS}
+        self.jregbtn = ttk.Menubutton(opt, text="Regions: all", style="Ghost.TButton")
+        rm_ = tk.Menu(self.jregbtn, tearoff=False, bg=CARD2, fg=TEXT, activebackground=ACCENT_LO, activeforeground=TEXT)
+        rm_.add_command(label="All regions", command=lambda: self._set_regions(True))
+        rm_.add_separator()
+        for k in wardrobe.REGIONS:
+            rm_.add_checkbutton(label=k.capitalize(), variable=self.jreg[k], command=self._regions_changed)
+        self.jregbtn["menu"] = rm_; self.jregbtn.pack(side="left", padx=(24, 0))
         tk.Label(opt, text="BodySliders preset", bg=BG, fg=MUTED, font=self.f_small).pack(side="left", padx=(24, 8))
         try: self.jpresets = wardrobe.presets()
         except Exception: self.jpresets = []
@@ -598,8 +610,13 @@ class App(tk.Tk):
         cols = ("on", "format", "status", "character", "kind", "detail")
         self.jtree = ttk.Treeview(body, columns=cols, show="tree headings", selectmode="extended", style="Thumb.Treeview", height=7)
         self.jtree.heading("#0", text="Costume", anchor="w"); self.jtree.column("#0", width=320)
-        for col, w, t in zip(cols, (80, 120, 100, 80, 80, 260), ("State", "Game format", "Physics", "Character", "Type", "Notes")):
+        self.jhead = {"#0": "Costume"}; self.jsort = None; self.jcolf = {}
+        for col, w, t in zip(cols, (80, 120, 100, 90, 80, 260), ("State", "Game format", "Physics", "Character", "Type", "Notes")):
+            self.jhead[col] = t
             self.jtree.heading(col, text=t, anchor="w"); self.jtree.column(col, width=w, anchor="w", stretch=col == "detail")
+        for col in self.jhead: self.jtree.heading(col, command=lambda k=col: self.sort_by(k))
+        self.jtree["displaycolumns"] = ("character", "on", "format", "status", "kind", "detail")
+        self.jtree.bind("<Button-3>", self.head_menu)
         for tag, col in (("ready", TEXT), ("done", ACCENT_HI), ("warn", WARN), ("dim", FAINT), ("old", WARN), ("off", FAINT)): self.jtree.tag_configure(tag, foreground=col)
         sb = ttk.Scrollbar(body, command=self.jtree.yview, style="Vertical.TScrollbar"); self.jtree["yscrollcommand"] = sb.set
         sb.pack(side="right", fill="y"); self.jtree.pack(fill="both", expand=True)
@@ -628,6 +645,69 @@ class App(tk.Tk):
         def off(e=None):
             if not var.get(): var.set(text); entry.config(foreground=FAINT)
         entry.bind("<FocusIn>", on); entry.bind("<FocusOut>", off); off()
+
+    JALLCHARS = "All characters"
+    JCOLS = ("#0", "on", "format", "status", "character", "kind", "detail")
+
+    def _set_regions(self, on):
+        for v in self.jreg.values(): v.set(on)
+        self._regions_changed()
+
+    def _regions_changed(self):
+        on = [k for k in wardrobe.REGIONS if self.jreg[k].get()]
+        self.jregbtn["text"] = ("Regions: all" if len(on) == len(wardrobe.REGIONS) else
+                                "Regions: none" if not on else "Regions: " + ", ".join(k.capitalize() for k in on))
+        self.jsel_changed()
+
+    def _jregions(self):
+        """None = every region; a tuple of region keys otherwise; () when none is ticked."""
+        if not hasattr(self, "jreg"): return None
+        on = tuple(k for k in wardrobe.REGIONS if self.jreg[k].get())
+        return None if len(on) == len(wardrobe.REGIONS) else on
+
+    def sort_by(self, col):
+        """Click a heading: sort by it; click again to reverse; a third time goes back to the default order."""
+        s = self.jsort
+        self.jsort = (col, False) if not s or s[0] != col else (col, True) if not s[1] else None
+        self.fill_costumes()
+
+    def head_menu(self, e):
+        """Right-click a heading: filter the list to one value of that column."""
+        if self.jtree.identify_region(e.x, e.y) != "heading": return
+        col = self.jtree.identify_column(e.x)
+        if col != "#0":
+            dc = self.jtree["displaycolumns"]
+            shown = list(self.jtree["columns"]) if dc in ("#all", ("#all",)) else list(dc)
+            col = shown[int(col[1:]) - 1]
+        vals = sorted({v for v in (self._jvalues(c)[col] for c in self.jcands) if v}, key=str.lower)
+        m = tk.Menu(self, tearoff=False, bg=CARD2, fg=TEXT, activebackground=ACCENT_LO, activeforeground=TEXT)
+        m.add_command(label=f"Sort by {self.jhead[col]}", command=lambda: self.sort_by(col))
+        m.add_separator()
+        m.add_radiobutton(label="Show all", command=lambda: self._colfilter(col, None))
+        for v in vals[:40]:
+            m.add_radiobutton(label=v, command=lambda v=v: self._colfilter(col, v))
+        if self.jcolf:
+            m.add_separator(); m.add_command(label="Clear every column filter", command=lambda: self._colfilter(None, None))
+        m.tk_popup(e.x_root, e.y_root)
+
+    def _colfilter(self, col, v):
+        if col is None: self.jcolf.clear()
+        elif v is None: self.jcolf.pop(col, None)
+        else: self.jcolf[col] = v
+        if col == "character": self.jchar.set(v or self.JALLCHARS)
+        else: self.fill_costumes()
+
+    def _jvalues(self, c):
+        """What each column shows for costume c (also used to sort and filter)."""
+        fm = c.get("format")
+        fshow = ("Remake" if fm == "remake" else "⚠  1.004 (update)" if fm == OLD else "✓  1.005 (updated)" if c.get("updated") else
+                 "1.005" if fm == NEW else "unreadable" if fm == "?" else "no mesh")
+        on = c.get("enabled", True)
+        kind = ("Port" if c["kind"] == "port" else "Remake mod" if c["kind"] == "remake" else "DressCode" if c["kind"] == "dresscode"
+                else "Replacer" if c.get("character") else "Other mod")
+        return {"#0": c["label"], "on": "Off" if not on else "⚠  Clash" if c.get("conflicts") else "On", "format": fshow,
+                "status": "" if c.get("game") == "Remake" else self.JSHOW.get(c["status"], c["status"]),
+                "character": c["character"] or "", "kind": kind, "detail": c["detail"] or ""}
 
     def do_jscan(self):
         if self.jbusy: return
@@ -692,23 +772,33 @@ class App(tk.Tk):
             if f == self.JFILTERS[2]: return not on
             if f == self.JFILTERS[3]: return on and bool(c.get("conflicts"))
             return True
-        rows = [c for c in self.jcands if keep(c) and (not q or q in c["label"].lower() or q in str(c["character"]).lower())]
+        chars = sorted({c["character"] for c in self.jcands if c.get("character")}, key=str.lower)
+        self.jcbox["values"] = (self.JALLCHARS,) + tuple(chars)
+        ch = self.jchar.get()
+        if ch != self.JALLCHARS: self.jcolf["character"] = ch
+        else: self.jcolf.pop("character", None)
+        vals = {id(c): self._jvalues(c) for c in self.jcands}
+        rows = [c for c in self.jcands if keep(c) and (not q or q in c["label"].lower() or q in str(c["character"]).lower())
+                and all(vals[id(c)][k] == v for k, v in self.jcolf.items())]
         rows.sort(key=lambda c: (c.get("format") != OLD, order.get(c["status"], 9), c["label"].lower()))
+        if self.jsort:
+            col, desc = self.jsort
+            rows.sort(key=lambda c: (vals[id(c)][col] == "", vals[id(c)][col].lstrip("⚠✓ ").lower()), reverse=desc)
+            if desc: rows.sort(key=lambda c: vals[id(c)][col] == "")      # blanks stay at the bottom either way
+        for k, t in self.jhead.items():
+            mark = (" ▼" if self.jsort[1] else " ▲") if self.jsort and self.jsort[0] == k else ""
+            self.jtree.heading(k, text=t + mark + (" ⧩" if k in self.jcolf else ""))
         self.jtree.delete(*self.jtree.get_children()); self.jrows = {}; self.jiid = {}
         for i, c in enumerate(rows):
             iid = f"c{i}"; self.jrows[iid] = c; self.jiid[c["utoc"]] = iid
-            fm = c.get("format")
-            fshow = ("Remake" if fm == "remake" else "⚠  1.004 (update)" if fm == OLD else "✓  1.005 (updated)" if c.get("updated") else
-                     "1.005" if fm == NEW else "unreadable" if fm == "?" else "no mesh")
-            on = c.get("enabled", True)
+            v = vals[id(c)]; fm = c.get("format"); on = c.get("enabled", True)
             tag = "off" if not on else "old" if fm == OLD else self.JTAG.get(c["status"], "dim")
-            kind = "Port" if c["kind"] == "port" else "Remake mod" if c["kind"] == "remake" else "DressCode" if c["kind"] == "dresscode" else "Replacer" if c.get("character") else "Other mod"
-            state = "Off" if not on else "⚠  Clash" if c.get("conflicts") else "On"
             kw = dict(image=self.thumb_small[c["utoc"]]) if c["utoc"] in self.thumb_small else {}
-            self.jtree.insert("", "end", iid=iid, text="  " + c["label"], tags=(tag,), values=(
-                state, fshow, "" if c.get("game") == "Remake" else self.JSHOW.get(c["status"], c["status"]), c["character"] or "", kind, c["detail"] or ""), **kw)
+            self.jtree.insert("", "end", iid=iid, text="  " + c["label"], tags=(tag,),
+                              values=tuple(v[k] for k in self.JCOLS[1:]), **kw)
         if not rows and self.jcands:
-            self.jtree.insert("", "end", iid="__none", text="   Nothing matches. Try Everything.", tags=("dim",))
+            self.jtree.insert("", "end", iid="__none", text="   Nothing matches. Try Everything" +
+                              (", All characters or right-click a heading → Show all." if self.jcolf else "."), tags=("dim",))
         ready = sum(1 for c in self.jcands if c["status"] == "ready")
         old = sum(1 for c in self.jcands if c.get("format") == OLD)
         off = sum(1 for c in self.jcands if c.get("enabled") is False)
@@ -730,7 +820,10 @@ class App(tk.Tk):
         return None if p == self.JNOPRESET else p
 
     def jselect_ready(self):
-        ids = [iid for iid, c in self.jrows.items() if self._jtodo([c])]
+        """Bulk pick: Tifa, Aerith and Yuffie costumes only. Other characters' costumes can still be picked by hand."""
+        ids = [iid for iid, c in self.jrows.items() if self._jtodo([c]) and wardrobe.physics_default(c.get("character"))]
+        if not ids and any(self._jtodo([c]) for c in self.jrows.values()):
+            self.say(self.jlog, "Select all ready picks Tifa, Aerith and Yuffie costumes only. Pick other characters' costumes by hand.", "dim")
         self.jtree.selection_set(ids)
         if ids: self.jtree.see(ids[0])
         self.jsel_changed()
@@ -813,11 +906,12 @@ class App(tk.Tk):
         old = [c for c in sel if c.get("format") == OLD]
         withp = [c for c in sel if c.get("models") and c.get("character")]
         if not self.jbusy:
-            self.jgo["state"] = "normal" if ok else "disabled"
+            self.jgo["state"] = "normal" if ok and self._jregions() != () else "disabled"
             self.fgo["state"] = "normal" if old else "disabled"
             self.jpgo["state"] = "normal" if withp and self._jpreset() else "disabled"
         if old and not ok:
             self.jsel["text"] = f"{len(old)} made before 1.005: Update to 1.005 fixes {'them' if len(old) != 1 else 'it'}."; return
+        if ok and self._jregions() == (): self.jsel["text"] = "Tick at least one region under Regions."; return
         if not sel: self.jsel["text"] = "Pick costumes (Ctrl or Shift for several), or use the Select all buttons."
         elif not ok:
             done = [c for c in sel if c["status"] == "retrofitted"]
@@ -858,12 +952,13 @@ class App(tk.Tk):
                                              filetypes=[("Mod download", "*.zip *.rar *.7z *.utoc *.pak"), ("All files", "*.*")])
             if not src: return
             src = os.path.normpath(src)
-        jig, preset, rm = self.addphys.get(), self._jpreset(), self._remake()
+        jig, preset, rm, regions = self.addphys.get(), self._jpreset(), self._remake(), self._jregions()
+        if regions == (): jig = False
         self.jbusy = True
         def run(lg):
             try:
                 if rm: return remakemods.add_mod(src, pick, None, lg)
-                return manage.add_mod(src, jig, preset, pick, None, lg)
+                return manage.add_mod(src, jig, preset, pick, None, lg, regions=regions)
             except manage.Options as e: return ("pick", e.options)
         def finished(r):
             self.jbusy = False
@@ -900,7 +995,8 @@ class App(tk.Tk):
         if self.jbusy: return
         todo = self._jtodo(self._jsel())
         if not todo: return
-        preset, redo = self._jpreset(), not self.jskip.get()
+        preset, redo, regions = self._jpreset(), not self.jskip.get(), self._jregions()
+        if regions == (): return
         if len(todo) > 1 and not messagebox.askyesno(APP, f"Add body physics to {len(todo)} costumes?\n\nEach one is patched in place. "
                                                         f"Its original files are backed up to {wardrobe.BACKUPS} first."): return
         self.jbusy = True
@@ -909,7 +1005,7 @@ class App(tk.Tk):
             for k, c in enumerate(todo, 1):
                 lg(f"[{k}/{len(todo)}] {c['label']}")
                 try:
-                    wardrobe.retrofit(c, log=lambda s: lg("  " + s), cands=self.jcands, redo=redo, preset=preset)
+                    wardrobe.retrofit(c, log=lambda s: lg("  " + s), cands=self.jcands, redo=redo, preset=preset, regions=regions)
                     done.append(c)
                 except wardrobe.WardrobeError as e: lg(f"  Error: {e}")
             return done

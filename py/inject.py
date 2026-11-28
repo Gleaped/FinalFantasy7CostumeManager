@@ -46,6 +46,7 @@ REGIONS = [
     dict(key="belly", part="Belly", parent="C_Spine_a", sides="C", group="Belly", fall=(0.5, 5.0, 12.0),
          cone=dict(mLimitY=5.0, mLimitZ=5.0)),
 ]
+REGION_KEYS = ("chest", "hips", "thighs", "belly")
 REGION_NAMES = {"chest": "Chest", "hips": "Hips", "thighs": "Thighs", "belly": "Belly"}
 
 
@@ -135,10 +136,11 @@ def missing_regions(m, names):
 def has_all_chains(m, names):
     return not missing_regions(m, names)
 
-def addable_regions(m, names):
-    """Missing regions whose parent bones the rig has (the ones inject_mesh would add)."""
+def addable_regions(m, names, regions=None):
+    """Missing regions whose parent bones the rig has (the ones inject_mesh would add).
+    regions: limit to these region keys (default: all)."""
     have = {b["name"] for b in bone_list(m, names)}
-    return [r["key"] for r in REGIONS if MARKERS[r["key"]] not in have
+    return [r["key"] for r in REGIONS if MARKERS[r["key"]] not in have and (regions is None or r["key"] in regions)
             and all(r["parent"].format(s=s) in have for s in r["sides"])]
 
 def body_mask(m, slots, spine_z=None):
@@ -213,14 +215,16 @@ def _smooth(d, r0, r1):
     f = np.clip((r1 - d) / (r1 - r0), 0, 1); return f * f * (3 - 2 * f)
 
 
-def inject_mesh(m, names, log=print):
+def inject_mesh(m, names, log=print, regions=None):
     """Edit parsed mesh m in place: add every region chain the rig lacks. names: the
-    package name table (list, grown in place). Returns True if bones were added."""
+    package name table (list, grown in place). regions: only these region keys (default
+    all). Returns True if bones were added."""
     bones = bone_list(m, names)
     idx = {b["name"]: i for i, b in enumerate(bones)}
     todo = []
     for r in REGIONS:
         rb = region_bones(r)
+        if regions is not None and r["key"] not in regions: continue
         if MARKERS[r["key"]] in idx: continue
         if any(n in idx for n in rb): raise ValueError(f"rig has part of a {r['key']} chain; refusing to guess")
         par = [r["parent"].format(s=s) for s in r["sides"]]

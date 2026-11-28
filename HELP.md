@@ -16,7 +16,7 @@ In this page, WardrobeVII means the folder you extracted the tool into. Every co
 
 ## Quick start
 
-1. Double-click WardrobeVII.bat. The first time, open Setup and press "Download missing tools" (or run `WardrobeVII.bat setup`). The dot at the bottom of the sidebar turns green when everything is ready.
+1. Double-click WardrobeVII.exe. Nothing else needs installing: Python and numpy are built in. The first time, open Setup and press "Download missing tools" (or run `WardrobeVII.exe setup`). The dot at the bottom of the sidebar turns green when everything is ready.
 2. The window opens on Costumes, which scans your installed costumes. Use the **Game** box at the top to switch between Rebirth and Remake. If any Rebirth costume says "1.004 (update)", see "Costumes made before Rebirth 1.005" below.
 
 To convert a Remake costume for Rebirth:
@@ -29,7 +29,7 @@ To convert a Remake costume for Rebirth:
 The same thing from a command prompt:
 
 ```
-WardrobeVII.bat convert "%USERPROFILE%\Downloads\My Costume.zip" --install
+WardrobeVII.exe convert "%USERPROFILE%\Downloads\My Costume.zip" --install
 ```
 
 ## Install a downloaded costume
@@ -53,7 +53,7 @@ For both games:
 - Anything the install would overwrite is backed up first. If the same download was installed before, the tool says so instead of installing it twice.
 - Uninstall it from the Installed page like everything else the tool installs.
 
-Command line: `WardrobeVII.bat add "<download>" [--game remake] [--physics] [--preset X] [--pick <version>]`.
+Command line: `WardrobeVII.exe add "<download>" [--game remake] [--physics] [--preset X] [--pick <version>]`.
 
 ## Turn mods off and on
 
@@ -61,27 +61,27 @@ Select costumes on the Costumes page and press **Turn off**. Their folders move 
 
 If the mod was installed with Vortex, Vortex puts it back on its next deploy. Turn it off in Vortex instead, or turn it off here again afterwards.
 
-Command line: `WardrobeVII.bat off <names>` and `WardrobeVII.bat on <names>`, with `--game remake` for Remake.
+Command line: `WardrobeVII.exe off <names>` and `WardrobeVII.exe on <names>`, with `--game remake` for Remake.
 
 ## Two mods replacing the same outfit
 
-When two turned-on mods replace the same game outfit, only one of them shows in game. The State column says **Clash**, the log names both mods and the outfit, and the **Conflicts** filter lists them all. Turn off the one you don't want. DressCode costumes that add a new look never clash. Command line: `WardrobeVII.bat conflicts [--game remake]`.
+When two turned-on mods replace the same game outfit, only one of them shows in game. The State column says **Clash**, the log names both mods and the outfit, and the **Conflicts** filter lists them all. Turn off the one you don't want. DressCode costumes that add a new look never clash. Command line: `WardrobeVII.exe conflicts [--game remake]`.
 
 ## Pictures
 
-DressCode costumes show their own menu picture in the list and a larger one in the panel on the right, with the character, type, Vortex name and version, and folder. Outfit replacers carry no picture. Pictures are made once and kept in WardrobeVII\thumbs; delete that folder to remake them. Command line: `WardrobeVII.bat thumbs`.
+DressCode costumes show their own menu picture in the list and a larger one in the panel on the right, with the character, type, Vortex name and version, and folder. Outfit replacers carry no picture. Pictures are made once and kept in WardrobeVII\thumbs; delete that folder to remake them. Command line: `WardrobeVII.exe thumbs`.
 
 ## Mod loader versions
 
 Setup → **Mod loaders** shows the installed version of DressCode, the Reunion Mod Loader (FF7RML), Mesh Patcher and BodySliders, read from Vortex when it installed them, and links to each Nexus page. A missing loader is marked in yellow.
 
-To also see when an update is out, paste your Nexus Mods API key (nexusmods.com → your profile → Site preferences → API keys) and press **Save and check**. The key is kept in WardrobeVII\settings.json and only sent to Nexus Mods. Command line: `WardrobeVII.bat versions [--offline]`.
+To also see when an update is out, paste your Nexus Mods API key (nexusmods.com → your profile → Site preferences → API keys) and press **Save and check**. The key is kept in WardrobeVII\settings.json and only sent to Nexus Mods. Command line: `WardrobeVII.exe versions [--offline]`.
 
 ## Convert a whole folder of Remake mods
 
 On the "Remake → Rebirth" page, press **Convert a folder…** and pick the folder holding your Remake downloads (archives, folders or .pak files). Each one is converted and, with "Install into Rebirth when done" ticked, installed. Mods converted before are skipped, and one that fails doesn't stop the rest. The log ends with what was done, skipped and failed.
 
-Command line: `WardrobeVII.bat convert-folder "<folder>" [--no-install] [--again] [--physics | --no-physics]`.
+Command line: `WardrobeVII.exe convert-folder "<folder>" [--no-install] [--again] [--physics | --no-physics]`.
 
 ## Folders
 
@@ -89,17 +89,16 @@ Finished mods go to WardrobeVII\out and backups to WardrobeVII\backups. The tool
 
 ## Requirements
 
-The Setup page (or `WardrobeVII.bat check`) tests each one and says how to fix anything missing.
+The Setup page (or `WardrobeVII.exe check`) tests each one and says how to fix anything missing.
 
-**Downloaded for you.** `WardrobeVII.bat setup`, or "Download missing tools" on the Setup page, fetches these into WardrobeVII\tools. Each file comes from its official release page and is checked against a fixed SHA-256 before it is used. Nothing is installed system-wide.
+**Downloaded for you.** `WardrobeVII.exe setup`, or "Download missing tools" on the Setup page, fetches these into WardrobeVII\tools. Each file comes from its official release page and is checked against a fixed SHA-256 before it is used. Nothing is installed system-wide.
 
-- numpy (pip, for your user)
 - texconv 2025.10.28 (Microsoft DirectXTex, GitHub)
 - 7-Zip 25.01 (ip7z GitHub release, unpacked without running its installer), for .zip, .rar and .7z input
 - the .NET 10.0.15 runtime (Microsoft), private to this tool, for WardrobeReader
 - AESDumpster 1.2.5 (GitHub), only used for the Remake cache
 
-Python itself: WardrobeVII.bat offers to install Python 3.12 with winget if it can't find one. Or install it from python.org (tick "tcl/tk", it is on by default).
+Running from source instead of the exe needs Python 3.10 or newer with tkinter, and numpy. `WardrobeVII.bat` in the source folder offers to install Python 3.12 with winget.
 
 WardrobeReader comes prebuilt in reader\bin\Release\net10.0. It is part of the package.
 
@@ -126,39 +125,39 @@ WardrobeReader comes prebuilt in reader\bin\Release\net10.0. It is part of the p
 - **DressCode name**: what the menu shows.
 - **Output folder**: where the finished mod is written (default WardrobeVII\out).
 - **Install**: copies the mod into End\Mods. If a mod with that name is already installed, it is first copied to WardrobeVII\backups.
-- **Body physics + BodySliders body group**: on by default for Tifa, Aerith and Yuffie, off by default for Cloud (tick it for a Cloud costume with a female body). Barret and Sephiroth can't have it, so the box is greyed out for them. See "Body physics".
+- **Body physics + BodySliders body group**: on by default for Tifa, Aerith and Yuffie, off by default for everyone else. Tick it for any character whose costume should have it. **Regions** picks which regions to add: all four, or any of chest, hips, thighs and belly. See "Body physics".
 
-Command line equivalents: `--mesh`, `--character`, `--look`, `--name`, `--display`, `--out`, `--install`, `--physics` / `--no-physics`, and `--cap 2048` to make textures smaller.
+Command line equivalents: `--mesh`, `--character`, `--look`, `--name`, `--display`, `--out`, `--install`, `--physics` / `--no-physics`, `--regions chest,hips` (or `all`), and `--cap 2048` to make textures smaller.
 
 ## All commands
 
 ```
-WardrobeVII.bat add <download> [--game remake]   install a downloaded costume
-WardrobeVII.bat off <names> / on <names>         turn mods off or back on (--game remake for Remake)
-WardrobeVII.bat conflicts [--game remake]        mods that replace the same outfit
-WardrobeVII.bat costumes [--all] [--game remake] installed costumes: game format and physics status
-WardrobeVII.bat versions [--offline]             DressCode, FF7RML, Mesh Patcher, BodySliders versions
-WardrobeVII.bat thumbs [names]                   make the costume pictures
-WardrobeVII.bat convert <mod> [options]          convert one Remake costume for Rebirth
-WardrobeVII.bat convert-folder <folder>          convert every Remake costume in a folder
-WardrobeVII.bat to-remake <mod> [--install]      port a Rebirth costume to Remake
-WardrobeVII.bat update <names> | --all           update costumes made before Rebirth 1.005
-WardrobeVII.bat retrofit-list [--all]            which installed costumes can take body physics
-WardrobeVII.bat retrofit <names> | --all-ready   add body physics to installed costumes
-WardrobeVII.bat physics-update                   bring body physics on patched costumes up to date
-WardrobeVII.bat presets                          BodySliders presets and body types
-WardrobeVII.bat preset <preset> <names>          set a BodySliders preset for costumes
-WardrobeVII.bat inspect <mod>                    what is inside, which character, which mesh, Remake cache needs
-WardrobeVII.bat scan <folder or files>           which costumes need the Remake cache
-WardrobeVII.bat installed                        everything this tool installed or patched
-WardrobeVII.bat uninstall <name> [--restore]     remove one
-WardrobeVII.bat cache-remake [--key <key>]       cache vanilla Remake files from your own install
-WardrobeVII.bat cache-rebirth [--list|--clear]   Rebirth outfit textures for porting to Remake
-WardrobeVII.bat rebirth-needs <mod>              which game textures a Rebirth mod borrows
-WardrobeVII.bat setup                            download the tools listed under Requirements
-WardrobeVII.bat templates                        installed templates and their looks
-WardrobeVII.bat check                            requirements
-WardrobeVII.bat help                             this page
+WardrobeVII.exe add <download> [--game remake]   install a downloaded costume
+WardrobeVII.exe off <names> / on <names>         turn mods off or back on (--game remake for Remake)
+WardrobeVII.exe conflicts [--game remake]        mods that replace the same outfit
+WardrobeVII.exe costumes [--all] [--game remake] installed costumes: game format and physics status
+WardrobeVII.exe versions [--offline]             DressCode, FF7RML, Mesh Patcher, BodySliders versions
+WardrobeVII.exe thumbs [names]                   make the costume pictures
+WardrobeVII.exe convert <mod> [options]          convert one Remake costume for Rebirth
+WardrobeVII.exe convert-folder <folder>          convert every Remake costume in a folder
+WardrobeVII.exe to-remake <mod> [--install]      port a Rebirth costume to Remake
+WardrobeVII.exe update <names> | --all           update costumes made before Rebirth 1.005
+WardrobeVII.exe retrofit-list [--all]            which installed costumes can take body physics
+WardrobeVII.exe retrofit <names> | --all-ready   add body physics to installed costumes
+WardrobeVII.exe physics-update                   bring body physics on patched costumes up to date
+WardrobeVII.exe presets                          BodySliders presets and body types
+WardrobeVII.exe preset <preset> <names>          set a BodySliders preset for costumes
+WardrobeVII.exe inspect <mod>                    what is inside, which character, which mesh, Remake cache needs
+WardrobeVII.exe scan <folder or files>           which costumes need the Remake cache
+WardrobeVII.exe installed                        everything this tool installed or patched
+WardrobeVII.exe uninstall <name> [--restore]     remove one
+WardrobeVII.exe cache-remake [--key <key>]       cache vanilla Remake files from your own install
+WardrobeVII.exe cache-rebirth [--list|--clear]   Rebirth outfit textures for porting to Remake
+WardrobeVII.exe rebirth-needs <mod>              which game textures a Rebirth mod borrows
+WardrobeVII.exe setup                            download the tools listed under Requirements
+WardrobeVII.exe templates                        installed templates and their looks
+WardrobeVII.exe check                            requirements
+WardrobeVII.exe help                             this page
 ```
 
 ## Body physics
@@ -172,14 +171,18 @@ Body physics adds soft-body motion to four regions of a costume:
 
 For each region the tool adds a short chain of three bones, places it at the costume's own shape, weights the nearby skin to it, and points the mesh at a physics asset that has matching bodies. That physics asset lives in one small shared file, End\Content\Paks\~mods\ZZ-WardrobeVII Body Physics, which is installed with the first such costume and removed with the last. Each region also drives its BodySliders group, so presets that change those regions take effect.
 
-A region is only added when the costume's skeleton has the parent bone for it, and a region the costume already has is left alone. The log lists the regions added for each costume. Barret and Sephiroth have no body physics.
+**Choosing regions.** The **Regions** menu next to "Add physics" (and `--regions` on the command line) adds all four regions, or only the ones you tick, for example just the chest. A costume patched with some regions can get more later.
+
+**Which characters.** Any character can have body physics: what decides it is the costume's own rig, not who the character is. A region is only added when the costume's skeleton has the parent bone for it, and a region the costume already has is left alone. The log lists the regions added for each costume.
+
+**Bulk runs.** "Select all ready" and `retrofit --all-ready` only pick Tifa, Aerith and Yuffie costumes. Costumes of other characters get body physics only when you select or name them yourself.
 
 Converted costumes use the template's Rebirth skeleton, so the rest of the physics follows the template:
 
 - **All other BodySliders groups** (height, head, arms, legs and so on) work, because the costume is skinned to the same body bones the sliders drive.
 - **Hair and cloth physics**: bones that exist in the template keep their physics. Physics bones that only the Remake mod has (extra capes, belts, tails) are folded into their parent bone, so those parts move rigidly with the body instead of swinging. The log says how many and what share of the mesh this affects.
 
-**Updating older patches.** Costumes patched by an earlier version may only have the chest region. `WardrobeVII.bat physics-update` (or "Add physics" again on the Costumes page) adds the missing regions, rebuilding from the original backup. The tool never touches the BodySliders preset files.
+**Updating older patches.** Costumes patched by an earlier version may only have the chest region. `WardrobeVII.exe physics-update` (or "Add physics" again on the Costumes page) adds the missing regions, rebuilding from the original backup. The tool never touches the BodySliders preset files.
 
 ## Costumes made before Rebirth 1.005
 
@@ -207,9 +210,9 @@ Before anything changes, the costume's .utoc, .ucas and .pak are copied to Wardr
 From a command prompt:
 
 ```
-WardrobeVII.bat costumes
-WardrobeVII.bat update --all
-WardrobeVII.bat update SomeCostume
+WardrobeVII.exe costumes
+WardrobeVII.exe update --all
+WardrobeVII.exe update SomeCostume
 ```
 
 ## Add body physics to costumes you already have
@@ -229,12 +232,14 @@ To undo it, select the costume on the Installed page and press Uninstall. Its or
 
 **Vortex**: if the costume was installed with Vortex, Vortex may say on its next deploy that files changed outside it. Choose to keep the changes. If you let Vortex redeploy instead, the costume goes back to its original files and you can add physics again.
 
+**Sorting and filtering.** Click a column heading to sort by it (click again to reverse, a third time to turn sorting off). Right-click a heading to show only rows with one value in that column, for example one character. The Character box at the top does the same for characters. "Clear every column filter" in the right-click menu shows everything again.
+
 Status column:
 
 - **Ready**: body physics can be added (or more regions can be added to an earlier patch).
 - **Added**: body physics was added by this tool.
 - **Has physics**: the costume already has these bones. Costumes whose game rig has them show **Built in**.
-- **Unsupported**: the Notes column says why. It works on Cloud, Aerith and Yuffie's Standard outfits and on most of their other outfits. Not possible yet: outfits whose physics use a newer format, outfits whose physics are split into separate body and head files that the mesh doesn't name, and characters with no body physics at all (Barret, Red XIII and the rest).
+- **Unsupported**: the Notes column says why. Not possible yet: outfits whose physics use a newer format, outfits whose physics are split into separate body and head files that the mesh doesn't name, and outfits of characters the shared physics file has no asset for.
 - **Not yet**: a vanilla outfit with streamed LODs. Not supported yet.
 - **No physics**: not a character mesh (weapons, accessories, texture mods).
 
@@ -250,12 +255,13 @@ The preset is saved as BodySliders' own setting for that outfit (a file under Bo
 From a command prompt:
 
 ```
-WardrobeVII.bat retrofit-list
-WardrobeVII.bat retrofit SomeCostume
-WardrobeVII.bat retrofit --all-ready --preset "<body type>"
-WardrobeVII.bat retrofit SomeCostume --redo
-WardrobeVII.bat presets
-WardrobeVII.bat preset "<preset>" SomeCostume AnotherCostume
+WardrobeVII.exe retrofit-list
+WardrobeVII.exe retrofit SomeCostume
+WardrobeVII.exe retrofit --all-ready --preset "<body type>"
+WardrobeVII.exe retrofit SomeCostume --redo
+WardrobeVII.exe retrofit SomeCostume --regions chest
+WardrobeVII.exe presets
+WardrobeVII.exe preset "<preset>" SomeCostume AnotherCostume
 ```
 
 `retrofit-list --all` shows every costume and its status. `retrofit` takes several names, skips costumes already done unless `--redo` is given, and keeps going if one fails.
@@ -270,7 +276,7 @@ The mod's own textures replace the template's for the same body parts (BodyA, Bo
 - A part the mod left untouched (vanilla Remake) has no textures in the mod at all. Without a Remake cache it keeps the template's, and may look off; the log says which. With a Remake cache (next section) it gets Remake's own vanilla textures and material.
 - A part drawn with Remake's skin shader is put on one of the template's skin materials even when its slot name says cloth, so it shades as skin.
 
-**Which costumes need the cache.** Inspect, and the "Scan downloads..." button on the Game caches page (`WardrobeVII.bat scan <folder>`), flag each costume:
+**Which costumes need the cache.** Inspect, and the "Scan downloads..." button on the Game caches page (`WardrobeVII.exe scan <folder>`), flag each costume:
 
 - `[CACHE]`: a real part (hair, body, a garment) uses vanilla Remake textures. Without the cache it looks scrambled. Cache Remake first.
 - `[face ]`: only eyes, mouth, lashes or brows are vanilla. Fine without the cache, a little better with it.
@@ -289,7 +295,7 @@ If FF7 Remake Intergrade is installed too, the tool can copy the vanilla Remake 
 
 The key is built into your own copy of the game, in End\Binaries\Win64\ff7remake_.exe inside the Remake folder (the real game program, not the ff7remake.exe launcher one folder up). Wardrobe VII never ships a key.
 
-**Automatic (the default):** leave the key box empty and press "Cache Remake" (or run `WardrobeVII.bat cache-remake` without `--key`). On first use the tool downloads AESDumpster 1.2.5 (48 KB) from its own GitHub release (github.com/GHFear/AESDumpster) into WardrobeVII\tools. It checks the file's SHA-256 before running it, then reads your exe and keeps the candidate key that opens your paks. AESDumpster isn't bundled because it has no license that allows redistribution.
+**Automatic (the default):** leave the key box empty and press "Cache Remake" (or run `WardrobeVII.exe cache-remake` without `--key`). On first use the tool downloads AESDumpster 1.2.5 (48 KB) from its own GitHub release (github.com/GHFear/AESDumpster) into WardrobeVII\tools. It checks the file's SHA-256 before running it, then reads your exe and keeps the candidate key that opens your paks. AESDumpster isn't bundled because it has no license that allows redistribution.
 
 If the automatic way fails, get the key by hand:
 
@@ -303,7 +309,7 @@ If the automatic way fails, get the key by hand:
 
 Paste the key into the Game caches page with or without the 0x. Only use it with your own installed copy.
 
-Command line: `WardrobeVII.bat cache-remake --key <your key>` (add `--character Yuffie` for one character, `--textures-only`, or `--remake <folder>`). Delete the remake_cache folder to go back to template textures.
+Command line: `WardrobeVII.exe cache-remake --key <your key>` (add `--character Yuffie` for one character, `--textures-only`, or `--remake <folder>`). Delete the remake_cache folder to go back to template textures.
 
 ## Rebirth to Remake
 
@@ -315,14 +321,16 @@ The "Rebirth → Remake" page ports a Rebirth costume mod back to FF7 Remake Int
    When you pick a mod, the log says which of the game's own outfit textures it borrows (many Rebirth mods reuse the game's eyes, hair or skin) and whether they are in the Rebirth cache.
 4. Leave "Install into Remake when done" ticked and press "Port to Remake". It goes to Remake's End\Content\Paks\~mods\<name>, and any copy already there is backed up to WardrobeVII\backups first.
 
-**Rebirth cache.** The textures a mod borrows from the game are read from your own Rebirth install into WardrobeVII\rebirth_cache the first time a port needs them. To do that ahead of time, press "Cache Rebirth outfits" on the Game caches page (or `WardrobeVII.bat cache-rebirth`); it copies the textures and materials of the five standard outfits. "Clear" deletes the cache. It only holds copies of your own game files and is refilled when needed.
+**Rebirth cache.** The textures a mod borrows from the game are read from your own Rebirth install into WardrobeVII\rebirth_cache the first time a port needs them. To do that ahead of time, press "Cache Rebirth outfits" on the Game caches page (or `WardrobeVII.exe cache-rebirth`); it copies the textures and materials of the five standard outfits. "Clear" deletes the cache. It only holds copies of your own game files and is refilled when needed.
 
-How it works: the costume's mesh is rebound to Remake's skeleton, and each part goes onto the Remake material that matches its shading (hair, face, eyes, skin, opaque cloth, see-through cloth). Its textures are converted to the channel layout Remake's shaders expect and packed into atlases at those materials' sizes. Rebirth-only physics bones (hair and cloth `_Phy` bones, and the added body physics bones) follow their parent bone, so those parts move with the body rather than swinging.
+How it works: the costume's mesh is rebound to Remake's skeleton, and each part goes onto the Remake material that matches its shading (hair, face, eyes, skin, opaque cloth, see-through cloth). Its textures are converted to the channel layout Remake's shaders expect and packed into atlases at those materials' sizes. **Physics in ports.** Hair and cloth that swing in Rebirth keep swinging in Remake. Each Rebirth-only physics bone (`_Phy` and the bones below it) is moved onto the nearest bone that Remake's own physics simulates for that outfit, on the same side of the body. For example, the lower panels of a long coat follow Remake's simulated pants bones, so they swing and stay out of the legs. The log says how many bones found a simulated partner. A bone with no simulated bone nearby follows its parent and moves with the body. Body physics regions added by this tool follow the same rule: they move in Remake only where the Remake outfit has a simulated bone close by.
+
+**Materials in ports.** Cloth that is not metal in Rebirth is made non-metallic and rough in Remake too, so it keeps the same matte look instead of turning silver.
 
 From a command prompt:
 
 ```
-WardrobeVII.bat to-remake "<Rebirth folder>\End\Mods\SomeCostume" --install
+WardrobeVII.exe to-remake "<Rebirth folder>\End\Mods\SomeCostume" --install
 ```
 
 Options: `--character`, `--mesh`, `--name`, `--out`, `--install`. Uninstall from the Installed page; Remake ports show "Remake" in the Game column.
@@ -336,7 +344,7 @@ Options: `--character`, `--mesh`, `--name`, `--out`, `--install`. Uninstall from
 - **The game crashes, or a costume shows broken or stretched textures, after Rebirth 1.005**: the costume was made for the old game. Update it on the Costumes page.
 - **"file in use" while updating or adding physics**: close the game (and let Vortex finish deploying), then try again.
 - **A part looks wrong or stretched**: check the warnings in the log, and try another "Build on look".
-- **Remove a costume**: the Installed page, or `WardrobeVII.bat uninstall <name>`. The folder is copied to WardrobeVII\backups first. Tick "Put back what it replaced" (or `--restore`) to bring back what was installed under that name before the tool replaced it. Only costumes the tool installed are listed; it never removes other mods, the templates or Dresscode.
+- **Remove a costume**: the Installed page, or `WardrobeVII.exe uninstall <name>`. The folder is copied to WardrobeVII\backups first. Tick "Put back what it replaced" (or `--restore`) to bring back what was installed under that name before the tool replaced it. Only costumes the tool installed are listed; it never removes other mods, the templates or Dresscode.
 
 Unpacked mods are cached in WardrobeVII\cache, so converting the same mod again is quick. You can delete that folder at any time.
 

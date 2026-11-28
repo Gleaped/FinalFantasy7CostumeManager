@@ -28,11 +28,30 @@ Most commands take --game remake to work on FF7 Remake instead of Rebirth.
 """
 import os, sys, re, glob, json, shutil, subprocess, tempfile, time, argparse, hashlib
 sys.modules.setdefault("wardrobe", sys.modules[__name__])     # run as a script: "import wardrobe" elsewhere gets this same module
-VERSION = "1.5.0"
+
+if os.name == "nt":
+    # Helper tools (reader, texconv, 7-Zip) are console programs; without this each call pops a console window
+    # over the GUI. Every subprocess in the tool goes through Popen, so one default here covers all of them.
+    _Popen_init = subprocess.Popen.__init__
+    def _quiet_popen_init(self, *a, **kw):
+        if not kw.get("creationflags"):
+            kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+        if kw.get("startupinfo") is None:
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 0
+            kw["startupinfo"] = si
+        _Popen_init(self, *a, **kw)
+    subprocess.Popen.__init__ = _quiet_popen_init
+
+VERSION = "1.6.0"
 APP_NAME = "Wardrobe VII"
 APP_TAGLINE = "FF7 Costume Manager"
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+FROZEN = getattr(sys, "frozen", False)              # running as WardrobeVII.exe
+ROOT = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(HERE)
+CMD = "WardrobeVII.exe" if FROZEN else "WardrobeVII.bat"   # how the help and messages name the tool
+if __doc__: __doc__ = __doc__.replace("WardrobeVII.bat", CMD)
 sys.path.insert(0, HERE)
 
 SETTINGS = os.path.join(ROOT, "settings.json")      # this PC only; never packaged
@@ -101,18 +120,33 @@ AESDUMPSTER_SHA256 = "2C0C0DE4853EB4988C4739C9714F6960A928B61527B9C98A7BADCA7291
 
 # Remake player ids -> character (and the DressCode template that carries a Remake-style rig for it)
 CHARACTERS = {"PC0000": "Cloud", "PC0001": "Barret", "PC0002": "Tifa", "PC0003": "Aerith", "PC0005": "Yuffie"}
-FEMALE = {"Tifa", "Aerith", "Yuffie"}       # body physics on by default; other characters opt in
+FEMALE = {"Tifa", "Aerith", "Yuffie"}       # body physics on by default and in bulk runs; others opt in one by one
+REGIONS = ("chest", "hips", "thighs", "belly")
+
+
+def _key(character): return re.sub(r"[^a-z0-9]", "", (character or "").lower())
 
 
 def physics_default(character):
     """Body physics default: on for Tifa, Aerith and Yuffie, off for the others."""
-    return (character or "").capitalize() in FEMALE
+    return _key(character) in {_key(c) for c in FEMALE}
 
 
 def physics_supported(character):
-    """Can this character get body physics at all? (the characters the physics container covers)"""
+    """Can this character's outfits get body physics at all? Any character the physics
+    container has a physics asset for; whether a given costume can take it then depends
+    only on its rig (see retrofit-list)."""
     import physics as phys
-    return (character or "").capitalize() in phys.CHARACTERS
+    return _key(character) in {_key(c) for c in phys.CHARACTERS}
+
+
+def parse_regions(spec):
+    """'all' / None -> None (every region); 'chest,hips' -> ('chest', 'hips')."""
+    if not spec or spec.strip().lower() == "all": return None
+    r = tuple(dict.fromkeys(s.strip().lower() for s in spec.split(",") if s.strip()))
+    bad = [s for s in r if s not in REGIONS]
+    if bad: raise WardrobeError(f"unknown region {bad[0]!r}; use any of: {', '.join(REGIONS)}, or all")
+    return r
 EXTRA_TEMPLATES = {"Sephiroth": "Sephiroth_Integrade"}   # no Remake player id; pick with --character
 ARCHIVES = (".zip", ".rar", ".7z")
 NX = "https://www.nexusmods.com/finalfantasy7rebirth/mods/"
@@ -145,16 +179,16 @@ def requirements():
     try:
         import numpy; add("numpy", True, numpy.__version__, "")
     except ImportError:
-        add("numpy", False, "missing", "Run: WardrobeVII.bat setup  (or: python -m pip install numpy)")
+        add("numpy", False, "missing", f"Run: {CMD} setup  (or: python -m pip install numpy)")
     ok = _has_dotnet10()
-    add(".NET 10 runtime", ok, "found" if ok else "not found", "Run: WardrobeVII.bat setup")
+    add(".NET 10 runtime", ok, "found" if ok else "not found", f"Run: {CMD} setup")
     add("WardrobeReader", os.path.isfile(READER), READER, "The package is incomplete: extract Wardrobe VII again (reader\\bin is part of it)")
     add("Rebirth game folder", os.path.isdir(MODS), MODS, "Set WARDROBE_REBIRTH to your FINAL FANTASY VII REBIRTH folder")
     add("FFVII Rebirth Mesh Patcher", os.path.isdir(os.path.join(PATCHER, "meshedit")), PATCHER,
         "Install FFVII Rebirth Mesh Patcher into End\\Binaries\\Win64: " + NEXUS["Mesh Patcher"])
-    add("texconv (DirectXTex)", os.path.isfile(TEXCONV), TEXCONV, "Run: WardrobeVII.bat setup")
+    add("texconv (DirectXTex)", os.path.isfile(TEXCONV), TEXCONV, f"Run: {CMD} setup")
     add("DressCode", os.path.isdir(os.path.join(MODS, "Dresscode")), os.path.join(MODS, "Dresscode"), "Install Dresscode and Reunion Mod Loader into End\\Mods: " + NEXUS["Dresscode"] + "  " + NEXUS["Reunion Mod Loader"])
-    add("7-Zip (only for .zip/.rar/.7z input)", os.path.isfile(SEVENZIP), SEVENZIP, "Run: WardrobeVII.bat setup")
+    add("7-Zip (only for .zip/.rar/.7z input)", os.path.isfile(SEVENZIP), SEVENZIP, f"Run: {CMD} setup")
     tpl = templates(quick=True)
     add("Character templates", bool(tpl), ", ".join(f"{c} ({d})" for c, d in tpl.items()) or "none",
         "Install the Intergrade Dresscode templates into End\\Mods: " + "  ".join(f"{c} {u}" for c, u in TEMPLATE_PAGES.items()))
@@ -171,7 +205,7 @@ def requirements():
         "Optional: filled automatically when you port to Remake, or ahead of time on the Game caches page")
     rc = remake_cache_info()
     add("Remake cache (optional)", rc, ", ".join(rc) if rc else REMAKE_CACHE,
-        "Optional: if you own Remake Intergrade, run: WardrobeVII.bat cache-remake --key <your key>")
+        f"Optional: if you own Remake Intergrade, run: {CMD} cache-remake --key <your key>")
     return out
 
 
@@ -452,10 +486,10 @@ def scan(paths, log=print):
 
 # ------------------------------------------------------------------ convert
 def run(source, character=None, look=0, name=None, display=None, install=False, mesh=None,
-        out=OUT, cap=None, log=print, physics=None):
+        out=OUT, cap=None, log=print, physics=None, regions=None):
     missing = [n for n, ok, _, _ in requirements()
                if not ok and not n.startswith(("BodySliders", "7-Zip", "DressCode", "Remake cache", "Templates not"))]
-    if missing: raise WardrobeError("missing requirements: " + ", ".join(missing) + " (run: WardrobeVII.bat check)")
+    if missing: raise WardrobeError("missing requirements: " + ", ".join(missing) + f" (run: {CMD} check)")
     info = inspect(source, log)
     meshes = info["meshes"]
     if mesh:
@@ -494,13 +528,13 @@ def run(source, character=None, look=0, name=None, display=None, install=False, 
         raise WardrobeError("the output failed verification, it was not installed: " + "; ".join(map(str, res["problems"][:5])))
     res["body_physics"] = False
     if physics is None: physics = physics_default(character)
-    if not physics and character not in FEMALE:
+    if not physics and not physics_default(character):
         log("Body physics: off by default for this character (turn it on with --physics)")
     if physics:
         import physics as phys
-        if character in phys.CHARACTERS:
+        if physics_supported(character):
             try:
-                res["body_physics"] = phys.apply(res["mod"], log)
+                res["body_physics"] = phys.apply(res["mod"], log, regions)
             except Exception as e:
                 log(f"Warning: body physics could not be added ({e}); the costume works without it")
     json.dump(dict(tool="WardrobeVII", source=os.path.abspath(source), character=character, look=res["look"],
@@ -642,7 +676,7 @@ def _find(name, cands):
     n = name.lower()
     hit = [c for c in cands if n in (c["name"].lower(), c["label"].lower())] or \
           [c for c in cands if n in c["label"].lower()]
-    if not hit: raise WardrobeError(f"no installed costume matches {name!r} (see: WardrobeVII.bat retrofit-list)")
+    if not hit: raise WardrobeError(f"no installed costume matches {name!r} (see: {CMD} retrofit-list)")
     if len(hit) > 1: raise WardrobeError(f"{name!r} matches several costumes: " + ", ".join(c["label"] for c in hit))
     return hit[0]
 
@@ -652,10 +686,11 @@ def _prev(c):
     return r if r and r.get("inplace") and r.get("kind") != "format" and os.path.normcase(r.get("utoc", "")) == os.path.normcase(c["utoc"]) else None
 
 
-def retrofit(name, log=print, cands=None, redo=False, preset=None):
+def retrofit(name, log=print, cands=None, redo=False, preset=None, regions=None):
     """Add body physics to an installed costume, in place (the original files are backed up
     first). Already done: skipped, or rebuilt from the original backup with redo=True.
-    preset: a BodySliders preset or body type to set for the costume (see presets())."""
+    preset: a BodySliders preset or body type to set for the costume (see presets()).
+    regions: region keys to add (default every region the rig can take)."""
     import retrofit as rf
     cands = cands if cands is not None else retrofit_candidates()
     c = _on(name if isinstance(name, dict) else _find(name, cands))
@@ -666,7 +701,7 @@ def retrofit(name, log=print, cands=None, redo=False, preset=None):
         if c["status"] == rf.DONE and not redo:
             log(f"{c['label']} already has body physics added; skipped")
         else:
-            rf.retrofit(c, GAME, OUT, BACKUPS, record_install, _prev(c), log)
+            rf.retrofit(c, GAME, OUT, BACKUPS, record_install, _prev(c), log, regions)
             c["status"], c["detail"] = rf.DONE, "body physics added (original backed up)"
         if preset: rf.apply_preset(c, GAME, preset, BACKUPS, log)
     except RuntimeError as e:
@@ -681,7 +716,7 @@ def refresh_physics(log=print):
     n = 0
     for name, rec in installed().items():
         mk = _marker(rec["path"]); ch = mk.get("character")
-        if ch not in phys.CHARACTERS or not (mk.get("body_physics") or ch in FEMALE): continue
+        if not physics_supported(ch) or not (mk.get("body_physics") or physics_default(ch)): continue
         bk = os.path.join(BACKUPS, f"{name}_before_physics_{time.strftime('%Y%m%d_%H%M%S')}")
         try:
             shutil.copytree(rec["path"], bk)
@@ -700,13 +735,16 @@ def refresh_physics(log=print):
     return n
 
 
-def retrofit_many(names=(), all_ready=False, redo=False, preset=None, log=print):
-    """Bulk retrofit with one scan. names: costumes to do; all_ready: every Ready costume
-    (and with redo, every one already done). Returns (done, failed)."""
+def retrofit_many(names=(), all_ready=False, redo=False, preset=None, log=print, regions=None):
+    """Bulk retrofit with one scan. names: costumes to do; all_ready: every Ready costume of
+    Tifa, Aerith and Yuffie (and with redo, every one already done); other characters'
+    costumes are only done when named. Returns (done, failed)."""
     import retrofit as rf
     cands = retrofit_candidates(log)
     todo = [_find(n, cands) for n in names]
-    if all_ready: todo += [c for c in cands if c.get("enabled", True) and (c["status"] == rf.READY or (redo and c["status"] == rf.DONE))]
+    if all_ready:
+        todo += [c for c in cands if c.get("enabled", True) and physics_default(c.get("character"))
+                 and (c["status"] == rf.READY or (redo and c["status"] == rf.DONE))]
     seen, ok, bad = set(), [], []
     for c in todo:
         if id(c) in seen: continue
@@ -714,7 +752,7 @@ def retrofit_many(names=(), all_ready=False, redo=False, preset=None, log=print)
         if c["status"] not in (rf.READY, rf.DONE):
             log(f"{c['label']}: skipped ({c['detail']})"); continue
         log(c["label"])
-        try: retrofit(c, lambda s: log("  " + s), cands, redo, preset); ok.append(c)
+        try: retrofit(c, lambda s: log("  " + s), cands, redo, preset, regions); ok.append(c)
         except WardrobeError as e: log(f"  Error: {e}"); bad.append(c)
     log(f"Done: {len(ok)} costume{'s' if len(ok) != 1 else ''}" + (f", {len(bad)} failed" if bad else ""))
     return ok, bad
@@ -812,6 +850,7 @@ def setup(log=print, aes=True):
     try:
         import numpy  # noqa
     except ImportError:
+        if FROZEN: raise WardrobeError("numpy is missing from this build; download Wardrobe VII again")
         log("Installing numpy (pip)")
         r = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "numpy"], capture_output=True, text=True)
         if r.returncode: raise WardrobeError("pip could not install numpy:\n" + r.stdout[-800:] + r.stderr[-800:])
@@ -865,7 +904,7 @@ def main(argv=None):
     c = sub.add_parser("convert", help="convert a Remake costume mod")
     c.add_argument("source", help=".pak, folder holding the .pak, or a .zip/.rar/.7z download")
     c.add_argument("--character", help="Cloud, Barret, Tifa, Aerith, Yuffie, Sephiroth (normally auto-detected)")
-    c.add_argument("--look", default="0", help="template look to build on: number or part of its name (see: WardrobeVII.bat templates)")
+    c.add_argument("--look", default="0", help=f"template look to build on: number or part of its name (see: {CMD} templates)")
     c.add_argument("--name", help="mod folder name (default: from the file name)")
     c.add_argument("--display", help="name shown in DressCode (default: the mod name with spaces)")
     c.add_argument("--mesh", help="which mesh, if the mod has more than one (part of its name)")
@@ -876,6 +915,7 @@ def main(argv=None):
     pg.add_argument("--physics", dest="phys", action="store_const", const=True,
                     help="add body physics and the matching BodySliders group (default for Tifa, Aerith, Yuffie; use for Cloud costumes with a female body)")
     pg.add_argument("--no-physics", dest="phys", action="store_const", const=False, help="don't add body physics")
+    c.add_argument("--regions", help="body physics regions: all (default) or any of chest,hips,thighs,belly")
     tr = sub.add_parser("to-remake", help="port a Rebirth costume mod back to FF7 Remake (replaces the standard outfit)")
     tr.add_argument("source", help="Rebirth mod folder (End\\Mods\\X), .utoc, or a .zip/.rar/.7z download")
     tr.add_argument("--character", help="Cloud, Barret, Tifa, Aerith, Yuffie (normally auto-detected)")
@@ -889,6 +929,7 @@ def main(argv=None):
     ad.add_argument("source", help=".zip/.rar/.7z download, a folder, or a .utoc/.pak")
     ad.add_argument("--physics", action="store_true", help="also add body physics when the costume can take it")
     ad.add_argument("--preset", help="also set this BodySliders preset or body type")
+    ad.add_argument("--regions", help="body physics regions: all (default) or any of chest,hips,thighs,belly")
     ad.add_argument("--pick", help="which version, when the download holds several (part of its folder name)")
     ad.add_argument("--name", help="folder name for a ~mods replacer (default: from the file name)")
     ad.add_argument("--game", choices=("rebirth", "remake"), default="rebirth",
@@ -929,9 +970,10 @@ def main(argv=None):
     rl.add_argument("--all", action="store_true", help="also list costumes that already have physics or can't take it")
     rt = sub.add_parser("retrofit", help="add body physics to installed costumes, in place (originals are backed up first)")
     rt.add_argument("names", nargs="*", help="mod folder names or parts of the names shown by retrofit-list")
-    rt.add_argument("--all-ready", action="store_true", help="every costume that can take physics")
+    rt.add_argument("--all-ready", action="store_true", help="every Tifa, Aerith and Yuffie costume that can take physics (name other characters' costumes)")
+    rt.add_argument("--regions", help="body physics regions: all (default) or any of chest,hips,thighs,belly")
     rt.add_argument("--redo", action="store_true", help="rebuild costumes that already had physics added (from the original backup)")
-    rt.add_argument("--preset", help="also set this BodySliders preset or body type (see: WardrobeVII.bat presets)")
+    rt.add_argument("--preset", help=f"also set this BodySliders preset or body type (see: {CMD} presets)")
     sub.add_parser("physics-update", help="update the body physics of costumes this tool converted (backed up first)")
     sub.add_parser("presets", help="list the BodySliders presets and body types")
     ap = sub.add_parser("preset", help="set a BodySliders preset for installed costumes")
@@ -953,7 +995,8 @@ def main(argv=None):
     x = a.parse_args(argv)
     try:
         if x.cmd == "convert":
-            run(x.source, x.character, x.look, x.name, x.display, x.install, x.mesh, x.out, x.cap, physics=x.phys)
+            run(x.source, x.character, x.look, x.name, x.display, x.install, x.mesh, x.out, x.cap, physics=x.phys,
+                regions=parse_regions(x.regions))
         elif x.cmd == "to-remake":
             import rb2rm; rb2rm.port(x.source, x.character, x.mesh, x.name, x.out, x.install)
         elif x.cmd == "scan":
@@ -963,7 +1006,7 @@ def main(argv=None):
             try:
                 if x.game == "remake":
                     import remakemods; remakemods.add_mod(x.source, x.pick, x.name)
-                else: manage.add_mod(x.source, x.physics, x.preset, x.pick, x.name)
+                else: manage.add_mod(x.source, x.physics, x.preset, x.pick, x.name, regions=parse_regions(x.regions))
             except manage.Options as e:
                 print("This download holds several versions; run again with --pick and one of:")
                 for o in e.options: print("   ", o)
@@ -990,7 +1033,7 @@ def main(argv=None):
             for labels, outfits in g:
                 print(" + ".join(labels))
                 print(f"    both replace: {', '.join(outfits)}")
-            print("Only one of each set shows in game; turn the others off (WardrobeVII.bat off <name>)." if g else
+            print(f"Only one of each set shows in game; turn the others off ({CMD} off <name>)." if g else
                   "No two turned-on mods replace the same outfit.")
         elif x.cmd == "versions":
             import manage
@@ -1056,7 +1099,7 @@ def main(argv=None):
                     print(f"{c['status']:<13} {c['character'] or '?':<9} {c['label']:<60} {c['detail']}")
         elif x.cmd == "retrofit":
             if not x.names and not x.all_ready: raise WardrobeError("name a costume, or use --all-ready")
-            ok, bad = retrofit_many(x.names, x.all_ready, x.redo, x.preset)
+            ok, bad = retrofit_many(x.names, x.all_ready, x.redo, x.preset, regions=parse_regions(x.regions))
             if bad: sys.exit(1)
         elif x.cmd == "physics-update":
             refresh_physics()

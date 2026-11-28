@@ -318,7 +318,7 @@ def restore(rec, log=print):
     return n
 
 
-def retrofit(c, game, out_root, backups, record, prev=None, log=print):
+def retrofit(c, game, out_root, backups, record, prev=None, log=print, regions=None):
     """Add body physics to candidate `c` (from candidates()) in place: back up its folder,
     then replace its .utoc/.ucas. prev = the manifest record of an earlier retrofit of the
     same costume; the costume is then rebuilt from that original backup (redo)."""
@@ -340,7 +340,7 @@ def retrofit(c, game, out_root, backups, record, prev=None, log=print):
     tmp = os.path.join(out_root, "_physics_tmp_" + re.sub(r"[^A-Za-z0-9_]", "_", c["name"]))
     log(f"Adding physics bones to {c['label']}")
     try:
-        w = physics.inject_container(u, set(c["meshes"]), tmp, base, log)
+        w = physics.inject_container(u, set(c["meshes"]), tmp, base, log, regions=regions)
         if w is None: raise RuntimeError("no mesh uses a supported physics asset")
         cf = _container_files(u)
         _replace_all([(os.path.join(tmp, os.path.basename(f)), f) for f in cf])

@@ -1,0 +1,20 @@
+# build output
+reader/bin/
+reader/obj/
+__pycache__/
+*.pyc
+dist/
+build/
+
+# created at run time, local to each PC
+settings.json
+installed.json
+scan_cache.json
+tools/
+cache/
+remake_cache/
+rebirth_cache/
+thumbs/
+work/
+out/
+backups/

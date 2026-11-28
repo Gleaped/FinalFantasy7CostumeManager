@@ -1,0 +1,424 @@
+"""
+inject.py -- add soft-body physics chains to a character rig, so Bonamik (the game's
+physics) moves those parts of the body and BodySliders' groups can scale them.
+
+Regions, each a Spo -> a_Phy -> b_Phy bone chain with Tifa's measured chest chain as the
+model (same length and Bonamik settings, turned to face the region):
+
+  chest   L/R_Breast_*   under C_Spine_d     (only added when the rig has none)
+  hips    L/R_Butt_*     under C_Hip_a       (BodySliders' hip group uses L/R_Butt_Spo)
+  thighs  L/R_Thigh_*    under L/R_UpperLeg_a
+  belly   C_Belly_*      under C_Spine_a
+
+Two parts, built only from the game's own data:
+
+  inject_mesh(m, names)   adds the chains that are missing and moves the weight of the
+                          skin around each region's measured centre onto its a_Phy bone
+  inject_bnm(tree, tifa)  adds the matching Bonamik bodies, cones and groups to a BNM
+
+Positions are measured on each mesh, so the chains sit on that body's own shape.
+"""
+import struct, copy
+import numpy as np
+
+# Tifa_Integrade (game rig), measured 2026-11-27 -- world space, +x forward, L is -y, +z up
+TIFA_TIP = np.array([14.615, 8.035, 131.04])          # |y|; L uses -y
+TIFA_B = np.array([10.275, 5.484, 130.615])           # Breast_b_Phy world position
+TIFA_SPO_WQ = {"L": (-0.67999, -0.03511, -0.19395, 0.70623),   # Breast_Spo world rotation (xyzw)
+               "R": (-0.70623, -0.19393, -0.03513, 0.67999)}
+B_LEN = 24.246                                        # a_Phy -> b_Phy along a's +x
+INSET = float(np.linalg.norm(TIFA_TIP - TIFA_B))      # b_Phy sits this far inside the surface
+SKIP_SLOTS = ("Hair", "Head", "Eye", "Lash", "Brow", "Mouth", "Teeth", "Tongue")
+ARM_BONES = ("UpperArm", "Elbow", "ForeArm", "Hand", "Finger", "Thumb", "Neck", "Head")
+# Chest weight profile, from a converted Remake body that moves well:
+# ~0.9 on a_Phy within 7 of the tip, fading to nothing by 14.
+W_MAX, R0, R1 = 0.85, 6.5, 13.5
+MAX_SHIFT = 10.0
+W_TOTAL = 0.85                                        # most any vertex gives to all chains together
+
+# key, bone prefix, parent bone ({s} = side), sides, BNM group, falloff (W_MAX, R0, R1)
+REGIONS = [
+    dict(key="chest", part="Breast", parent="C_Spine_d", sides="LR", group="Bust", fall=(W_MAX, R0, R1)),
+    dict(key="hips", part="Butt", parent="C_Hip_a", sides="LR", group="Butt", fall=(0.8, 7.0, 15.0),
+         cone=dict(mLimitY=8.0, mLimitZ=6.0)),
+    dict(key="thighs", part="Thigh", parent="{s}_UpperLeg_a", sides="LR", group="Thigh", fall=(0.55, 5.0, 11.0),
+         cone=dict(mLimitY=5.0, mLimitZ=5.0)),
+    dict(key="belly", part="Belly", parent="C_Spine_a", sides="C", group="Belly", fall=(0.5, 5.0, 12.0),
+         cone=dict(mLimitY=5.0, mLimitZ=5.0)),
+]
+REGION_NAMES = {"chest": "Chest", "hips": "Hips", "thighs": "Thighs", "belly": "Belly"}
+
+
+def chain_names(r, side):
+    return [f"{side}_{r['part']}_Spo", f"{side}_{r['part']}_a_Phy", f"{side}_{r['part']}_b_Phy"]
+
+def region_bones(r):
+    return [n for s in r["sides"] for n in chain_names(r, s)]
+
+NEW = region_bones(REGIONS[0])
+MARKERS = {r["key"]: f"{r['sides'][0]}_{r['part']}_a_Phy" for r in REGIONS}   # one bone name per region
+
+
+def qmul(a, b):
+    ax, ay, az, aw = a; bx, by, bz, bw = b
+    return np.array([aw*bx+ax*bw+ay*bz-az*by, aw*by-ax*bz+ay*bw+az*bx, aw*bz+ax*by-ay*bx+az*bw, aw*bw-ax*bx-ay*by-az*bz])
+def qconj(q): return np.array([-q[0], -q[1], -q[2], q[3]])
+def qrot(q, v):
+    u = np.array(q[:3]); w = q[3]; v = np.array(v, float)
+    return v + 2*np.cross(u, np.cross(u, v) + w*v)
+
+def q_from_axes(x, y, z):
+    """Quaternion (xyzw) of the rotation whose columns are the unit axes x, y, z."""
+    m = np.array([x, y, z]).T; t = np.trace(m)
+    if t > 0:
+        s = np.sqrt(t + 1) * 2; return np.array([(m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s, s / 4])
+    i = int(np.argmax(np.diag(m))); j, k = (i + 1) % 3, (i + 2) % 3
+    s = np.sqrt(1 + m[i, i] - m[j, j] - m[k, k]) * 2; q = np.zeros(4)
+    q[i] = s / 4; q[j] = (m[j, i] + m[i, j]) / s; q[k] = (m[k, i] + m[i, k]) / s; q[3] = (m[k, j] - m[j, k]) / s
+    return q
+
+def facing(d):
+    """Chain frame pointing +x along d, with +y as close to straight down as it can be:
+    the same layout as Tifa's chest chain (its cone offsets assume +y is down)."""
+    x = np.array(d, float); x /= np.linalg.norm(x)
+    y = np.array([0, 0, -1.0]) - x * -x[2]; y /= np.linalg.norm(y)
+    return q_from_axes(x, y, np.cross(x, y))
+
+def poses(m):
+    return [list(struct.unpack_from("<10f", m["bonePose"], i*40)) for i in range(m["nBones"])]
+def bone_list(m, names):
+    out = []
+    for i in range(m["nBones"]):
+        ni, num, par = struct.unpack_from("<IIi", m["boneInfo"], i*12)
+        out.append(dict(name=names[ni] + (f"_{num - 1}" if num else ""), parent=par))
+    return out
+def world(bones, pose):
+    W = []
+    for i, b in enumerate(bones):
+        q = np.array(pose[i][:4]); t = np.array(pose[i][4:7])
+        if b["parent"] < 0: W.append((q, t)); continue
+        pq, pt = W[b["parent"]]
+        W.append((qmul(pq, q), pt + qrot(pq, t)))
+    return W
+def influences(m):
+    """Bone influences per vertex (4 for converted meshes, 8 for most Rebirth mods).
+    Each vertex stores K u8 bone indices then K u8 weights."""
+    if m.get("sw16") or m.get("swVariable"): raise ValueError("unsupported skin weight format (16-bit or variable)")
+    k = m.get("swMaxInf") or 4
+    if len(m["swData"]) != len(m["pos"]) * 2 * k: raise ValueError("unexpected skin weight size")
+    return k
+
+def skin(m):
+    K = influences(m)
+    sw = np.frombuffer(m["swData"], np.uint8).reshape(-1, 2 * K); nv = len(m["pos"])
+    gb = np.zeros((nv, K), np.int64)
+    for s in m["sections"]:
+        a, b = s["baseVertex"], s["baseVertex"] + s["vertices"]
+        bm = np.array(s["boneMap"])
+        gb[a:b] = bm[np.minimum(sw[a:b, :K], len(bm) - 1)]     # unused slots (weight 0) may hold any index
+    return gb, sw[:, K:].astype(float) / 255
+def slot_names(m, names):
+    out = []
+    for mt in m["materials"]:
+        _, sn, snn = struct.unpack_from("<iII", mt, 0)
+        out.append(names[sn] + (f"_{snn - 1}" if snn else ""))
+    return out
+
+
+def has_chest_chain(m, names):
+    return "L_Breast_a_Phy" in {b["name"] for b in bone_list(m, names)}
+
+def missing_regions(m, names):
+    have = {b["name"] for b in bone_list(m, names)}
+    return [r["key"] for r in REGIONS if MARKERS[r["key"]] not in have]
+
+def has_all_chains(m, names):
+    return not missing_regions(m, names)
+
+def addable_regions(m, names):
+    """Missing regions whose parent bones the rig has (the ones inject_mesh would add)."""
+    have = {b["name"] for b in bone_list(m, names)}
+    return [r["key"] for r in REGIONS if MARKERS[r["key"]] not in have
+            and all(r["parent"].format(s=s) in have for s in r["sides"])]
+
+def body_mask(m, slots, spine_z=None):
+    """Vertices that may follow a chain: not hair, eyes, mouth ... A Head-slot section
+    that reaches down past the spine is a whole body drawn with the skin material, so it
+    is kept; each region's own tests leave the face alone."""
+    keep = np.zeros(len(m["pos"]), bool)
+    for s in m["sections"]:
+        sl = slots[s["material"]] if s["material"] < len(slots) else ""
+        a, b = s["baseVertex"], s["baseVertex"] + s["vertices"]
+        if any(k in sl for k in SKIP_SLOTS):
+            if not ("Head" in sl and spine_z is not None and b > a and m["pos"][a:b, 2].min() < spine_z - 20):
+                continue
+        keep[a:b] = True
+    return keep
+
+def chest_tip(m, spine, keep):
+    """Symmetric chest tip (x, |y|, z): mean of the most forward chest points per side."""
+    pos = m["pos"]; tips = []
+    for sg in (-1, 1):
+        y = pos[:, 1] * sg
+        sel = keep & (pos[:, 2] > spine[2] - 22) & (pos[:, 2] < spine[2] + 6) & (y > 4) & (y < 16) & (pos[:, 0] > spine[0])
+        P = pos[sel]
+        if len(P) < 20: return None
+        thr = np.percentile(P[:, 0], 97); t = P[P[:, 0] >= thr].mean(0); t[1] = abs(t[1]); tips.append(t)
+    return (tips[0] + tips[1]) / 2
+
+def _sym(tips):
+    if any(t is None for t in tips): return None
+    t = (tips[0] + tips[1]) / 2; return {"L": t * [1, -1, 1], "R": t.copy()}
+
+def hips_tips(pos, keep, hip):
+    """Rear-most points of each side of the seat, below the hip joint."""
+    tips = []
+    for sg in (-1, 1):
+        y = pos[:, 1] * sg
+        sel = keep & (pos[:, 2] > hip[2] - 24) & (pos[:, 2] < hip[2] + 2) & (y > 2.5) & (y < 16) & (pos[:, 0] < hip[0] - 3)
+        P = pos[sel]
+        if len(P) < 20: tips.append(None); continue
+        thr = np.percentile(P[:, 0], 3); t = P[P[:, 0] <= thr].mean(0); t[1] = abs(t[1]); tips.append(t)
+    return _sym(tips)
+
+THIGH_DIR = np.array([-0.55, 0.835, 0.0])            # outward and back (y sign per side)
+
+def thigh_tips(pos, keep, legs):
+    """Outer-back point of each thigh a third of the way from hip to knee."""
+    tips = []
+    for sg, (top, knee) in zip((-1, 1), legs):
+        zc = top[2] - (top[2] - knee[2]) / 3; c = np.array([top[0], top[1], zc]); d = THIGH_DIR * [1, sg, 1]
+        rad = np.linalg.norm(pos[:, :2] - c[:2], axis=1)
+        sel = keep & (np.abs(pos[:, 2] - zc) < 3) & (rad < 14) & (pos[:, 1] * sg > abs(c[1]) - 4)
+        P = pos[sel]
+        if len(P) < 20: tips.append(None); continue
+        pr = (P - c) @ d; thr = np.percentile(pr, 97); t = P[pr >= thr].mean(0); t[1] = abs(t[1]); tips.append(t)
+    return _sym(tips)
+
+def belly_tip(pos, keep, hip, spa, spb):
+    """Front-most point of the belly between the hip and the middle of the spine."""
+    sel = keep & (pos[:, 2] > hip[2] + 3) & (pos[:, 2] < (spa[2] + spb[2]) / 2) & (np.abs(pos[:, 1]) < 5) & (pos[:, 0] > spa[0])
+    P = pos[sel]
+    if len(P) < 20: return None
+    thr = np.percentile(P[:, 0], 97); t = P[P[:, 0] >= thr].mean(0); t[1] = 0.0
+    return {"C": t}
+
+def _quant(ws):
+    """floats summing to 1 -> u8 summing to 255, largest first."""
+    q = np.floor(np.array(ws) * 255).astype(int); r = 255 - q.sum()
+    for i in np.argsort(-(np.array(ws) * 255 - q))[:r]: q[i] += 1
+    return q
+
+def _smooth(d, r0, r1):
+    f = np.clip((r1 - d) / (r1 - r0), 0, 1); return f * f * (3 - 2 * f)
+
+
+def inject_mesh(m, names, log=print):
+    """Edit parsed mesh m in place: add every region chain the rig lacks. names: the
+    package name table (list, grown in place). Returns True if bones were added."""
+    bones = bone_list(m, names)
+    idx = {b["name"]: i for i, b in enumerate(bones)}
+    todo = []
+    for r in REGIONS:
+        rb = region_bones(r)
+        if MARKERS[r["key"]] in idx: continue
+        if any(n in idx for n in rb): raise ValueError(f"rig has part of a {r['key']} chain; refusing to guess")
+        par = [r["parent"].format(s=s) for s in r["sides"]]
+        if any(p not in idx for p in par):
+            log(f"  {REGION_NAMES[r['key']].lower()}: no {par[0]} bone, skipped"); continue
+        todo.append(r)
+    if not todo:
+        log("  all physics chains already present -- nothing to add"); return False
+    if "C_Spine_d" not in idx: raise ValueError("no C_Spine_d bone")
+    pose = poses(m); W = world(bones, pose)
+    st = W[idx["C_Spine_d"]][1]
+    slots = slot_names(m, names); keep = body_mask(m, slots, st[2]); pos = m["pos"]
+    gb, w = skin(m)
+    bad = np.array([any(k in b["name"] for k in ARM_BONES) for b in bones])
+    armw = (w * bad[gb]).sum(1); keep2 = keep & (armw < 0.25)
+    P = lambda n: W[idx[n]][1]
+
+    # -- where each chain goes: {region key: {side: (b_world, world rotation)}} -----------
+    place, masks = {}, {}
+    for r in todo:
+        k = r["key"]
+        if k == "chest":
+            tip = chest_tip(m, st, keep)
+            if tip is None:
+                log("  could not find the chest on this mesh; using Tifa's position"); tip = TIFA_TIP.copy()
+            shift = np.clip(tip - TIFA_TIP, -MAX_SHIFT, MAX_SHIFT); tip = TIFA_TIP + shift
+            pl = {}
+            for side, sg in (("L", -1), ("R", 1)):
+                b = np.array([tip[0], sg * tip[1], tip[2]]) - (TIFA_TIP - TIFA_B) * np.array([1, sg, 1])
+                pl[side] = (b, np.array(TIFA_SPO_WQ[side]), np.array([tip[0], sg * tip[1], tip[2]]))
+            place[k] = pl
+            masks[k] = lambda sg, _st=st: keep & (pos[:, 0] > _st[0]) & (armw < 0.25) & np.clip((pos[:, 1] * sg + 1.5) / 3.0, 0, 1).astype(bool)
+            continue
+        if k == "hips":
+            hip = P("C_Hip_a"); tips = hips_tips(pos, keep2, hip)
+            dirs = {s: np.array([-0.93, sg * 0.25, -0.25]) for s, sg in (("L", -1), ("R", 1))}
+            masks[k] = lambda sg, _h=hip: keep2 & (pos[:, 0] < _h[0] + 2) & (pos[:, 2] < _h[2] + 6) & (pos[:, 1] * sg > -1.5)
+        elif k == "thighs":
+            legs = [(P(f"{s}_UpperLeg_a"), P(f"{s}_Foreleg_a") if f"{s}_Foreleg_a" in idx else P(f"{s}_UpperLeg_a") - [0, 0, 36])
+                    for s in "LR"]
+            tips = thigh_tips(pos, keep2, legs); hip = P("C_Hip_a")
+            dirs = {s: THIGH_DIR * [1, sg, 1] for s, sg in (("L", -1), ("R", 1))}
+            masks[k] = lambda sg, _h=hip, _l=legs: keep2 & (pos[:, 1] * sg > 1.0) & (pos[:, 2] < _h[2] - 4) & \
+                (np.linalg.norm(pos[:, :2] - _l[(sg + 1) // 2][0][:2], axis=1) < 14)
+        else:   # belly
+            hip, spa = P("C_Hip_a"), P("C_Spine_a")
+            spb = P("C_Spine_b") if "C_Spine_b" in idx else spa + [0, 0, 8]
+            tips = belly_tip(pos, keep2, hip, spa, spb)
+            dirs = {"C": np.array([1.0, 0, -0.15])}
+            masks[k] = lambda sg, _h=hip, _a=spa: keep2 & (pos[:, 0] > _a[0]) & (pos[:, 2] > _h[2])
+        par0 = P(r["parent"].format(s=r["sides"][0]))
+        if tips is None or any(np.linalg.norm(tips[s] - P(r["parent"].format(s=s))) > 30 for s in tips):
+            log(f"  {REGION_NAMES[k].lower()}: could not find that part of the body; bones added without weight")
+            tips = None
+        pl = {}
+        for s in r["sides"]:
+            d = dirs[s] / np.linalg.norm(dirs[s])
+            t = tips[s] if tips else P(r["parent"].format(s=s)) + d * 12
+            pl[s] = (t - d * INSET, facing(d), t if tips else None)
+        place[k] = pl
+        if tips: log(f"  {REGION_NAMES[k].lower()}: centre " + ", ".join(f"{s} {np.round(pl[s][2], 1).tolist()}" for s in r["sides"]))
+
+    # -- bones ------------------------------------------------------------
+    nb0 = m["nBones"]; info = bytearray(m["boneInfo"]); bp = bytearray(m["bonePose"]); bmap = bytearray(m["boneMap"])
+    new_idx = {}
+    for r in todo:
+        for s in r["sides"]:
+            par = idx[r["parent"].format(s=s)]; pq, pt = W[par]
+            b_world, wq, _ = place[r["key"]][s]
+            spo_world = b_world - qrot(wq, [B_LEN, 0, 0])
+            lq = qmul(qconj(pq), wq); lt = qrot(qconj(pq), spo_world - pt)
+            spo, a, b = chain_names(r, s)
+            chain = [(spo, par, list(lq) + list(lt) + [1, 1, 1]),
+                     (a, None, [0, 0, 0, 1, 0, 0, 0, 1, 1, 1]),
+                     (b, None, [0, 0, 0, 1, B_LEN, 0, 0, 1, 1, 1])]
+            prev = par
+            for n, pp, p in chain:
+                if n not in names: names.append(n)
+                i = nb0 + len(new_idx); new_idx[n] = i
+                pp = prev if pp is None else pp
+                info += struct.pack("<IIi", names.index(n), 0, pp)
+                bp += struct.pack("<10f", *p)
+                bmap += struct.pack("<IIi", names.index(n), 0, i)
+                prev = i
+    m["boneInfo"], m["bonePose"], m["boneMap"] = bytes(info), bytes(bp), bytes(bmap)
+    m["nBones"] = nb0 + len(new_idx)
+    m["required"] = sorted(set(m["required"]) | set(new_idx.values()))
+    m["active"] = sorted(set(m["active"]) | set(new_idx.values()))
+
+    # -- weights ----------------------------------------------------------
+    wa = {}                                          # a_Phy global bone index -> weight per vertex
+    for r in todo:
+        wmax, r0, r1 = r["fall"]
+        for s in r["sides"]:
+            c = place[r["key"]][s][2]
+            if c is None: continue
+            sg = -1 if s == "L" else 1
+            f = _smooth(np.linalg.norm(pos - c, axis=1), r0, r1)
+            if r["key"] == "chest": f = f * np.clip((pos[:, 1] * sg + 1.5) / 3.0, 0, 1)
+            elif r["sides"] != "C": f = f * np.clip((pos[:, 1] * sg + 1.5) / 3.0, 0, 1)
+            wa[new_idx[chain_names(r, s)[1]]] = np.where(masks[r["key"]](sg), wmax * f, 0.0)
+    if wa:
+        tot = sum(wa.values()); over = tot > W_TOTAL
+        for g in wa: wa[g][over] *= W_TOTAL / tot[over]
+        tot = sum(wa.values())
+    else:
+        tot = np.zeros(len(pos))
+    K = influences(m)
+    sw = np.frombuffer(m["swData"], np.uint8).reshape(-1, 2 * K).copy()
+    moved = 0
+    for s in m["sections"]:
+        a, b = s["baseVertex"], s["baseVertex"] + s["vertices"]
+        vs = [v for v in range(a, b) if tot[v] > 0.02]
+        if not vs: continue
+        loc = {}
+        for g in wa:
+            if any(wa[g][v] > 0.02 for v in vs):
+                if g not in s["boneMap"]:
+                    if len(s["boneMap"]) >= 255: raise ValueError("section bone map full")
+                    s["boneMap"].append(g)
+                loc[g] = s["boneMap"].index(g)
+        mx = s["maxInf"]
+        for v in vs:
+            inf = {}
+            for j in range(K):
+                if sw[v, K + j]: inf[int(sw[v, j])] = inf.get(int(sw[v, j]), 0) + sw[v, K + j] / 255
+            keep_w = 1 - tot[v]
+            inf = {k: x * keep_w for k, x in inf.items()}
+            for g, li in loc.items():
+                if wa[g][v] > 0.02: inf[li] = inf.get(li, 0) + wa[g][v]
+            top = sorted(inf.items(), key=lambda kv: -kv[1])[:K]
+            tw = sum(x for _, x in top); q = _quant([x / tw for _, x in top])
+            row = [0] * (2 * K)
+            for j, ((k, _), qq) in enumerate(zip(top, q)):
+                row[j] = k; row[K + j] = qq
+            sw[v] = row; mx = max(mx, sum(1 for qq in q if qq)); moved += 1
+        s["maxInf"] = min(K, mx)
+    m["swData"] = sw.tobytes()
+    log(f"  added {len(new_idx)} bones ({', '.join(REGION_NAMES[r['key']].lower() for r in todo)}); "
+        f"{moved} vertices now follow them")
+    return True
+
+
+# ------------------------------------------------------------------ BNM
+def _d(node): return {x[0]: x[3] for x in node}
+def _G(n, k): return next(x for x in n if x[0] == k)
+def _set(node, k, v):
+    _G(node, k)[3] = v
+
+def _bnm_parents(tree):
+    return {_d(b).get("mParentName") or "" for b in _G(tree, "mBodies")[3]}
+
+def bnm_missing(tree):
+    par = _bnm_parents(tree)
+    return [r["key"] for r in REGIONS if not any(p.endswith(f"_{r['part']}_b_Phy") for p in par)]
+
+def has_bnm_chain(tree):
+    """True when the BNM has bodies for every region."""
+    return not bnm_missing(tree)
+
+def inject_bnm(tree, tifa_tree, log=print):
+    """Add Bonamik bodies (a kinematic, b dynamic), cones and a group for every region the
+    BNM lacks, copied from Tifa's chest bodies. Collision bodies are left out: they hang
+    off Tifa-only arm and spine bodies. Returns True if anything was added."""
+    miss = bnm_missing(tree)
+    if not miss:
+        log("  BNM already has every physics chain"); return False
+    tb = _G(tifa_tree, "mBodies")[3]; tc = _G(tifa_tree, "mCones")[3]
+    pick = [b for b in tb if _d(b)["mGroupName"] == "Bust"]
+    assert len(pick) == 4, [_d(b)["mName"] for b in pick]
+    body_group = next(g for g in _G(tifa_tree, "mGroups")[3] if _d(g)["m_GroupName"] == "Bust")
+    bodies = _G(tree, "mBodies")[3]; cones = _G(tree, "mCones")[3]; groups = _G(tree, "mGroups")[3]
+    have = {_d(b)["mName"] for b in bodies}; gnames = {_d(g)["m_GroupName"] for g in groups}
+    added = []
+    for r in REGIONS:
+        if r["key"] not in miss: continue
+        ren = {}
+        for b in pick:
+            par = _d(b)["mParentName"]                      # L/R_Breast_a/b_Phy
+            side = par[0]
+            if r["sides"] == "C":
+                if side != "L": continue
+                side = "C"
+            npar = f"{side}_{r['part']}_{par.split('_', 2)[2]}"
+            nb = copy.deepcopy(b); new = "Bdy_Inj_" + npar + "_0_1"; assert new not in have, new
+            _set(nb, "mName", new); _set(nb, "mParentName", npar); _set(nb, "mGroupName", r["group"])
+            ren[_d(b)["mName"]] = new; bodies.append(nb); have.add(new)
+        nc = 0
+        for c in tc:
+            d = _d(c)
+            if d["mA"] in ren and d["mB"] in ren:
+                x = copy.deepcopy(c); _set(x, "mA", ren[d["mA"]]); _set(x, "mB", ren[d["mB"]])
+                for k, v in r.get("cone", {}).items(): _set(x, k, v)
+                if r["sides"] == "C":
+                    io = list(d["mInnerOffset"]); io[0] = 0.0; _set(x, "mInnerOffset", io)
+                cones.append(x); nc += 1
+        if r["group"] not in gnames:
+            g = copy.deepcopy(body_group); _set(g, "m_GroupName", r["group"]); groups.append(g); gnames.add(r["group"])
+        added.append(f"{REGION_NAMES[r['key']].lower()} +{len(ren)} bodies +{nc} cones")
+    log("  BNM: " + "; ".join(added))
+    return True

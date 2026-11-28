@@ -1,0 +1,19 @@
+Wardrobe VII bundles these third-party components in reader\bin. Each keeps its own license.
+
+- CUE4Parse (Apache License 2.0) https://github.com/FabianFG/CUE4Parse
+- Newtonsoft.Json (MIT) https://github.com/JamesNK/Newtonsoft.Json
+- Serilog (Apache License 2.0) https://github.com/serilog/serilog
+- K4os.Compression.LZ4 (MIT), ZstdSharp (MIT), Zlib-ng.NET (zlib), BouncyCastle (MIT),
+  Blake3 (Apache 2.0 / CC0), and the other NuGet packages CUE4Parse depends on, each under
+  the license on its NuGet page.
+
+Downloaded on first run by "Download missing tools" (not bundled), each checked against a fixed SHA-256:
+- texconv, DirectXTex (MIT) https://github.com/microsoft/DirectXTex
+- 7-Zip (LGPL) https://www.7-zip.org
+- .NET 10 runtime (MIT) https://dotnet.microsoft.com
+- AESDumpster https://github.com/GHFear/AESDumpster (only used to read the key from your own Remake install)
+- numpy (BSD), installed with pip
+
+No Remake AES key and no other authors' mods are included. The only game-derived data is the small
+physics\ container: the vanilla character physics assets with extra soft-body regions added,
+the same kind of file any physics mod ships.

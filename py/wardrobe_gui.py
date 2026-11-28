@@ -349,11 +349,15 @@ class App(tk.Tk):
         c = character or self.char.get()
         if c == AUTO:
             self.look_cb["values"] = ["0  Default look"]; self.look.set("0  Default look"); return
-        try: looks = [f"{k}  {n}" for k, n in enumerate(wardrobe.template_looks(c))]
-        except Exception as e:
-            looks = ["0  Default look"]; self.say(self.log, f"Warning: could not read the {c} template ({e})")
-        self.look_cb["values"] = looks; self.look.set(looks[0])
         self.set_physics(c)
+        self.look_cb["values"] = ["0  Default look"]; self.look.set("0  Default look")
+        def show(r):
+            if (character or self.char.get()) != c: return            # picked another one meanwhile
+            if isinstance(r, Exception):
+                self.say(self.log, f"Warning: could not read the {c} template ({r})"); return
+            looks = [f"{k}  {n}" for k, n in enumerate(r)] or ["0  Default look"]
+            self.look_cb["values"] = looks; self.look.set(looks[0])
+        self.bg(lambda: wardrobe.template_looks(c), show)
 
     def set_physics(self, c):
         ok = bool(c) and wardrobe.physics_supported(c)
@@ -574,6 +578,8 @@ class App(tk.Tk):
         self.addphys = tk.BooleanVar(value=False)
         self.jall = ttk.Button(top, text="Select all ready", style="Ghost.TButton", command=self.jselect_ready); self.jall.pack(side="right", padx=8)
         self.fall = ttk.Button(top, text="Select outdated", style="Ghost.TButton", command=self.fselect_old); self.fall.pack(side="right")
+        self.jallv = ttk.Button(top, text="Select all shown", style="Ghost.TButton", command=self.jselect_shown)
+        self.jallv.pack(side="right", padx=(0, 8))
         opt = self.jopt = tk.Frame(c, bg=BG); opt.pack(fill="x", pady=(0, 10))
         self.jdesc = c.master.winfo_children()[0].winfo_children()[1]; self.jdesc_rb = self.jdesc["text"]
         self.jskip = tk.BooleanVar(value=True)
@@ -594,7 +600,7 @@ class App(tk.Tk):
         ttk.Combobox(opt, textvariable=self.jpreset, values=(self.JNOPRESET,) + tuple(self.jpresets), state="readonly",
                      width=28).pack(side="left")
         self.jpreset.trace_add("write", lambda *a: self.jsel_changed())
-        self.jpgo = ttk.Button(opt, text="Apply preset only", style="Ghost.TButton", command=self.do_jpreset, state="disabled")
+        self.jpgo = ttk.Button(opt, text="Apply preset to selected", style="Ghost.TButton", command=self.do_jpreset, state="disabled")
         self.jpgo.pack(side="left", padx=8)
         body = self.card(c, fill="both", expand=True); self.jbody = body.master.master
         pv = tk.Frame(body, bg=CARD, width=270); pv.pack(side="right", fill="y", padx=(14, 0)); pv.pack_propagate(False)
@@ -622,6 +628,7 @@ class App(tk.Tk):
         sb.pack(side="right", fill="y"); self.jtree.pack(fill="both", expand=True)
         self.jtree.bind("<<TreeviewSelect>>", lambda e: self.jsel_changed())
         self.jtree.bind("<Double-1>", lambda e: self.do_physics())
+        self.jtree.bind("<Control-a>", lambda e: (self.jselect_shown(), "break")[1])
         bar = tk.Frame(c, bg=BG); bar.pack(fill="x")
         self.fgo = ttk.Button(bar, text="Update to 1.005", style="Accent.TButton", command=self.do_update, state="disabled"); self.fgo.pack(side="left", padx=(0, 8))
         self.jgo = ttk.Button(bar, text="Add physics", style="Accent.TButton", command=self.do_physics, state="disabled"); self.jgo.pack(side="left")
@@ -753,7 +760,7 @@ class App(tk.Tk):
         self.jfbox["values"] = (self.JFILTERS[4], self.JFILTERS[2], self.JFILTERS[3]) if rm else self.JFILTERS
         self.jfilter.set(self.JFILTERS[4] if rm else self.JFILTERS[0])
         self.jtree["displaycolumns"] = ("on", "character", "kind", "detail") if rm else "#all"
-        self.jcands = []; self.do_jscan()
+        self.jcands = []; self.vx_cache = {}; self.do_jscan()
 
     def _remake(self):
         return hasattr(self, "jgame") and self.jgame.get() == "Remake"
@@ -828,6 +835,13 @@ class App(tk.Tk):
         if ids: self.jtree.see(ids[0])
         self.jsel_changed()
 
+    def jselect_shown(self):
+        """Every row the filters show (for a preset, or to turn several mods off at once)."""
+        ids = list(self.jrows)
+        self.jtree.selection_set(ids)
+        if ids: self.jtree.see(ids[0])
+        self.jsel_changed()
+
     def fselect_old(self):
         ids = [iid for iid, c in self.jrows.items() if c.get("format") == OLD]
         if not ids and any(c.get("format") == OLD for c in self.jcands):
@@ -875,7 +889,15 @@ class App(tk.Tk):
         self.pvimg.config(image=img or "", text="" if img else ("No picture" if c["kind"] == "dresscode" else "This kind of mod\nhas no picture"))
         self.pvname["text"] = c["label"]
         on = c.get("enabled", True)
-        vx = manage.vortex_of(c["utoc"])
+        if not hasattr(self, "vx_cache"): self.vx_cache = {}
+        vx = self.vx_cache.get(c["utoc"], False)
+        if vx is False:
+            vx = None; self.vx_cache[c["utoc"]] = None
+            def got(r, u=c["utoc"]):
+                self.vx_cache[u] = None if isinstance(r, Exception) else r
+                sel = self._jsel()
+                if r and not isinstance(r, Exception) and sel and sel[0]["utoc"] == u: self.preview(sel[0])
+            self.bg(lambda u=c["utoc"]: manage.vortex_of(u), got)
         bits = [c.get("character") or "Unknown character",
                 {"dresscode": "DressCode costume", "port": "Remake mod ported from Rebirth", "remake": "Remake mod"}.get(c["kind"], "Replaces an outfit"),
                 "Turned on" if on else "Turned off (files kept in WardrobeVII_Disabled)"]
@@ -1043,8 +1065,10 @@ class App(tk.Tk):
     def do_jpreset(self):
         if self.jbusy: return
         preset = self._jpreset()
-        todo = [c for c in self._jsel() if c.get("models") and c.get("character")]
+        todo = [c for c in self._jsel() if c.get("models") and c.get("character") and c.get("enabled", True)]
         if not (preset and todo): return
+        if len(todo) > 1 and not messagebox.askyesno(APP, f"Set BodySliders preset {preset} on {len(todo)} costumes?\n\n"
+                                                        "Costumes whose character has no version of it are skipped."): return
         self.jbusy = True
         def run(lg):
             n = 0
@@ -1115,25 +1139,38 @@ class App(tk.Tk):
         if bad:
             messagebox.showinfo(APP, "Patched costumes (physics or 1.005 update) are turned off on the Costumes page, and "
                                      "Remake installs aren't managed here:\n\n" + "\n".join(bad)); return
-        errs = []
-        for n in sel:
-            rec = self.recs[n]; on = manage._under(rec["path"], manage.DISABLED)
-            try: manage.set_enabled(rec["path"], on, log=lambda s: None)
-            except wardrobe.WardrobeError as e: errs.append(str(e))
-        if errs: messagebox.showerror(APP, "\n".join(errs))
-        self.fill_installed()
-        if self.jcands and not self.jbusy: self.do_jscan()
+        paths = [self.recs[n]["path"] for n in sel]
+        def work():
+            errs = []
+            for p in paths:
+                try: manage.set_enabled(p, manage._under(p, manage.DISABLED), log=lambda s: None)
+                except Exception as e: errs.append(str(e))
+            return errs
+        def done(errs):
+            if isinstance(errs, Exception): errs = [str(errs)]
+            if errs: messagebox.showerror(APP, "\n".join(errs))
+            self.fill_installed()
+            if self.jcands and not self.jbusy: self.do_jscan()
+        self.bg(work, done)
 
     def do_uninstall(self):
         sel = [s for s in self.tree.selection() if s in getattr(self, "recs", {})]
         if not sel: return
         if not messagebox.askyesno(APP, "Uninstall " + ", ".join(sel) + "?\n\nA copy goes to " + wardrobe.BACKUPS + " first. "
                                    "Costumes you patched (physics or 1.005 update) get their original files back."): return
-        for n in sel:
-            try: wardrobe.uninstall(n, self.restore.get(), log=lambda s: None)
-            except wardrobe.WardrobeError as e: messagebox.showerror(APP, str(e))
-        self.fill_installed(); self.ipath["text"] = ""
-        if getattr(self, "jscanned", False) and not self.jbusy: self.do_jscan()
+        keep = self.restore.get()
+        def work():
+            errs = []
+            for n in sel:
+                try: wardrobe.uninstall(n, keep, log=lambda s: None)
+                except Exception as e: errs.append(f"{n}: {e}")
+            return errs
+        def done(errs):
+            if isinstance(errs, Exception): errs = [str(errs)]
+            if errs: messagebox.showerror(APP, "\n".join(errs))
+            self.fill_installed(); self.ipath["text"] = ""
+            if getattr(self, "jscanned", False) and not self.jbusy: self.do_jscan()
+        self.ipath["text"] = "Uninstalling…"; self.bg(work, done)
 
     # ------------------------------------------------------------ Remake cache
     def page_cache(self):
@@ -1192,7 +1229,7 @@ class App(tk.Tk):
         import rb2rm
         if not messagebox.askyesno(APP, "Delete the Rebirth cache?\n\nIt only holds copies of your own game files and is read "
                                         "again when a port needs it."): return
-        rb2rm.clear_rebirth_cache(log=lambda s: self.say(self.clog, s, "dim")); self.cache_status()
+        self.bg(lambda: rb2rm.clear_rebirth_cache(log=lambda s: self.q.put(("log", self.clog, s))), lambda r: self.cache_status())
 
     def do_cache(self):
         key, rm, to = self.key.get(), self.remake.get(), self.texonly.get()
@@ -1274,15 +1311,24 @@ class App(tk.Tk):
         self.bg(wardrobe.requirements, show)
 
     def fill_templates(self):
-        t = self.tmpl; t["state"] = "normal"; t.delete("1.0", "end")
-        for ch, d in wardrobe.templates().items():
-            t.insert("end", f"{ch}\n", "h"); t.insert("end", f"{d}\n", "d")
-            try:
-                for k, n in enumerate(wardrobe.template_looks(ch)): t.insert("end", f"  {k:>2}  {n}\n", "lk")
-            except Exception as e: t.insert("end", f"  could not read: {e}\n", "d")
-            t.insert("end", "\n")
-        if not wardrobe.templates(): t.insert("end", "No templates found. See Help, Requirements.", "d")
-        t["state"] = "disabled"
+        t = self.tmpl; t["state"] = "normal"; t.delete("1.0", "end"); t.insert("end", "Reading templates…", "d"); t["state"] = "disabled"
+        def read():
+            out = []
+            for ch, d in wardrobe.templates().items():
+                try: out.append((ch, d, list(wardrobe.template_looks(ch)), None))
+                except Exception as e: out.append((ch, d, [], e))
+            return out
+        def show(rows):
+            t["state"] = "normal"; t.delete("1.0", "end")
+            if isinstance(rows, Exception): rows = []
+            for ch, d, looks, err in rows:
+                t.insert("end", f"{ch}\n", "h"); t.insert("end", f"{d}\n", "d")
+                for k, n in enumerate(looks): t.insert("end", f"  {k:>2}  {n}\n", "lk")
+                if err: t.insert("end", f"  could not read: {err}\n", "d")
+                t.insert("end", "\n")
+            if not rows: t.insert("end", "No templates found. See Help, Requirements.", "d")
+            t["state"] = "disabled"
+        self.bg(read, show)
 
     def do_setup(self):
         dummy = tk.Text(self)  # setup logs go to a hidden box; the requirement list refreshes afterwards

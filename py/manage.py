@@ -53,7 +53,10 @@ def _parse_source(s):
 def vortex_index():
     """{normcased top folder of a deployed mod: dict(source, name, id, version)} from Vortex's
     deployment manifests (End\\Mods, ~mods, Binaries\\Win64)."""
-    files = glob.glob(os.path.join(END, "**", "vortex.deployment*.json"), recursive=True)
+    # the deploy targets only (a recursive walk of End takes most of a second)
+    files = [f for d in (os.path.join(END, "Mods"), os.path.join(END, "Content", "Paks", "~mods"),
+                         os.path.join(END, "Binaries", "Win64"), os.path.join(END, "Binaries", "Win64", "ue4ss", "Mods"))
+             for f in glob.glob(os.path.join(d, "vortex.deployment*.json"))]
     sig = tuple((f, os.path.getmtime(f)) for f in sorted(files))
     if _VX.get("sig") == sig: return _VX["idx"]
     idx = {}

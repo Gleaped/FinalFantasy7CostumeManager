@@ -248,7 +248,8 @@ Status column:
 The preset box lists the presets in End\Binaries\Win64\BodySliders Presets. The first entries are body types that exist for several characters: each costume gets its own character's version of that body type. After them come the presets by their full names.
 
 - With a preset picked, "Add physics" also sets that preset for each costume.
-- "Apply preset only" sets the preset for the selected costumes without adding physics. It works on any costume whose character is known.
+- "Apply preset to selected" sets the preset for the selected costumes without adding physics. It works on any costume whose character is known.
+- To set a preset on many costumes at once, narrow the list with the filters (for example one character), then press "Select all shown" or Ctrl+A, and "Apply preset to selected". You confirm the number of costumes first. Costumes whose character has no version of the preset are skipped.
 
 The preset is saved as BodySliders' own setting for that outfit (a file under BodySliders Presets\_characters). If the outfit already had one, it is copied to WardrobeVII\backups first. The preset files themselves are only read. A replacer of a default outfit shares that outfit's setting, so the preset also applies to the default look.
 

@@ -144,22 +144,40 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None, r
             todo.add(p["name"].lower())
         if not todo: return None
         pathof = {v["name"]: os.path.splitext(toc.paths[v["chunk"]])[0] for v in pk.values()}
+        # a mod that ships its own physics asset has that package renamed to the injected
+        # BNM path, which the container has no file path for yet: derive it from the mount
+        # prefix the other packages use (/Game/X -> <prefix>X)
+        pre = next((pth[:-len(n) + 6] for n, pth in pathof.items()
+                    if n.startswith("/Game/") and pth.endswith(n[6:])), None)
+        def path_for(n):
+            if n in pathof: return pathof[n]
+            if pre is not None and n.startswith("/Game/"): return pre + n[6:]
+            raise RuntimeError(f"can't place {n} in this container (unexpected mount layout).")
         shutil.rmtree(out_dir, ignore_errors=True); os.makedirs(out_dir)
-        orig = rename.rewrite_chunks
+        # A mod that bundles its own copy of a game physics asset at the game's path: the
+        # meshes move to the shared physics container's copy (the game's asset plus the body
+        # chains), so the bundled copy is dropped instead of being renamed onto the shared
+        # one's name, where two packages would claim the same id.
+        own = [v["name"] for v in pk.values() if v["name"].lower() in mp]
+        if own: log(f"  the mod bundles its own {', '.join(n.rsplit('/', 1)[-1] for n in own)}; "
+                    "its meshes now use the shared physics copy")
+        orig, orig_refuse = rename.rewrite_chunks, rename._refuse_if_needed
         rename.rewrite_chunks = functools.partial(orig, extra_imports=xi)
+        rename._refuse_if_needed = lambda *a: None     # the meshes importing it are repointed
         try:
-            w = rename.rename_container(toc, mp, toc.mount, lambda n: pathof[n], out_dir, base, quiet=True,
-                                        container_name=container_name,
+            w = rename.rename_container(toc, mp, toc.mount, path_for, out_dir, base, quiet=True,
+                                        container_name=container_name, drop=own or None,
                                         post_edit={k: functools.partial(_edit_mesh, log=log, regions=regions) for k in todo})
         finally:
-            rename.rewrite_chunks = orig
+            rename.rewrite_chunks, rename._refuse_if_needed = orig, orig_refuse
+        gone = {pathof[n] for n in own}
         t2 = iostore.Toc(w)
         try:
             p2 = rename.read_packages(t2)
             bad = sum(1 for p in p2.values() if p["name"].lower() in todo
                       and any(o != LEAF[n] for o, n in bnm_refs(t2.read(p["chunk"])).items()))
             chained = all(_has_chain(t2.read(p["chunk"]), regions) for p in p2.values() if p["name"].lower() in todo)
-            same = sorted(toc.paths.values()) == sorted(t2.paths.values())
+            same = sorted(x for x in toc.paths.values() if os.path.splitext(x)[0] not in gone) == sorted(t2.paths.values())
         finally:
             t2.close()
         ver = rename.verify(w)

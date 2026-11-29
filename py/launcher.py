@@ -22,6 +22,10 @@ def _console():
         print()
 
 
+if sys.argv[1:2] == ["crashguard"]:          # started by the CrashGuard UE4SS mod: no window, no console
+    import crashguard
+    crashguard.main(sys.argv[2:]); sys.exit(0)
+
 if len(sys.argv) > 1 and getattr(sys, "frozen", False):
     _console()
 

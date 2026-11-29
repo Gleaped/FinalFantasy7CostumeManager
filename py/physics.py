@@ -92,6 +92,14 @@ def _has_chain(raw, regions=None):
     return not inject.addable_regions(modmesh.parse(pay), z.names, regions)
 
 
+def _can_chain(raw):
+    """True when the rig already has a chain or can take one. A weapon or prop that
+    shares the body's physics asset has neither, and must not be pointed at it."""
+    z, pay = export_payload(raw, mesh_export(raw)); m = modmesh.parse(pay)
+    have = {b["name"] for b in inject.bone_list(m, z.names)}
+    return any(v in have for v in inject.MARKERS.values()) or bool(inject.addable_regions(m, z.names))
+
+
 def _is_mesh(raw):
     try:
         z, pay = export_payload(raw, mesh_export(raw)); modmesh.parse(pay); return True
@@ -136,6 +144,9 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None, r
             # every mesh pointing at the physics asset gets bones too, not only the listed
             # ones: the rename repoints them all (e.g. a mod's _Condition variant)
             if p["name"].lower() not in meshes and not _is_mesh(raw): continue
+            if not _can_chain(raw):                    # a weapon or prop sharing the body's physics asset:
+                log(f"  {p['name'].rsplit('/', 1)[-1]} has no body bones (weapon or prop); left as it is")
+                continue                               # the rename still repoints it, like the game's own BNM
             stale = {old: nm for old, nm in hit.items() if old != LEAF[nm]}
             if not stale and _has_chain(raw, regions): continue           # already up to date
             for old, nm in stale.items():

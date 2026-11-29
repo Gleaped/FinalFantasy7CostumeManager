@@ -95,7 +95,7 @@ def _summary(rows):
     return rows[0] if rows else (NOPHYS, None, "no mesh found")
 
 
-def _scan_dresscode(d):
+def _scan_dresscode(d, made=False):
     us = glob.glob(os.path.join(d, "Content", "Paks", "WindowsNoEditor", "*.utoc"))
     if not us: return None
     name = os.path.basename(d)
@@ -113,8 +113,13 @@ def _scan_dresscode(d):
         rows = [(NOPHYS, None, "not a costume (no outfit list)")]
     st, char, detail = _summary(rows)
     char = char or next((r[1] for r in rows if r[1]), None)
+    if made:                                 # converted by this tool: its own record names the character
+        try: mk = json.load(open(os.path.join(d, "wardrobe.json"), encoding="utf-8"))
+        except (OSError, ValueError): mk = {}
+        char = mk.get("character") or char
+        detail = "converted by Wardrobe VII" + (f"; {detail}" if detail else "")
     return dict(kind="dresscode", name=name, label=name, path=d, utoc=us[0], status=st, character=char,
-                detail=detail, meshes=sorted(meshes), models=sorted(p["name"] for _, p in listed), format=fmt)
+                detail=detail, meshes=sorted(meshes), models=sorted(p["name"] for _, p in listed), format=fmt, made=made)
 
 
 def _label(u):
@@ -206,10 +211,10 @@ def candidates(game, templates=(), log=lambda s: None, done=(), updated=(), cach
         for d in sorted(glob.glob(os.path.join(mods, "*"))):
             n = os.path.basename(d)
             if not os.path.isdir(d) or n.lower() in skip or n.lower().endswith("_integrade"): continue
-            if os.path.isfile(os.path.join(d, "wardrobe.json")): continue           # made by this tool
+            made = os.path.isfile(os.path.join(d, "wardrobe.json"))                # converted by this tool
             us = glob.glob(os.path.join(d, "Content", "Paks", "WindowsNoEditor", "*.utoc"))
             if not us: continue
-            one(us[0], lambda d=d: _scan_dresscode(d),
+            one(us[0], lambda d=d, made=made: _scan_dresscode(d, made),
                 lambda e, d=d, n=n, u=us[0]: dict(kind="dresscode", name=n, label=n, path=d, utoc=u, status=NOPHYS,
                                                    character=None, detail=f"could not read ({type(e).__name__})",
                                                    meshes=[], models=[], format=mf.ERR), on)

@@ -710,7 +710,7 @@ class App(tk.Tk):
         fshow = ("Remake" if fm == "remake" else "⚠  1.004 (update)" if fm == OLD else "✓  1.005 (updated)" if c.get("updated") else
                  "1.005" if fm == NEW else "unreadable" if fm == "?" else "no mesh")
         on = c.get("enabled", True)
-        kind = ("Port" if c["kind"] == "port" else "Remake mod" if c["kind"] == "remake" else "DressCode" if c["kind"] == "dresscode"
+        kind = ("Port" if c["kind"] == "port" else "Remake mod" if c["kind"] == "remake" else "Converted" if c.get("made") else "DressCode" if c["kind"] == "dresscode"
                 else "Replacer" if c.get("character") else "Other mod")
         return {"#0": c["label"], "on": "Off" if not on else "⚠  Clash" if c.get("conflicts") else "On", "format": fshow,
                 "status": "" if c.get("game") == "Remake" else self.JSHOW.get(c["status"], c["status"]),

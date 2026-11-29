@@ -44,7 +44,7 @@ if os.name == "nt":
         _Popen_init(self, *a, **kw)
     subprocess.Popen.__init__ = _quiet_popen_init
 
-VERSION = "1.6.1"
+VERSION = "1.6.3"
 APP_NAME = "Wardrobe VII"
 APP_TAGLINE = "FF7 Costume Manager"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -196,6 +196,13 @@ def requirements():
     if tpl and miss:
         add("Templates not installed (optional)", False, ", ".join(miss),
             "Only needed for those characters: " + "  ".join(f"{c} {TEMPLATE_PAGES[c]}" for c in miss))
+    import crashguard
+    cg = crashguard.status(GAME)
+    add("Costume-change crash fix", cg == "ok",
+        {"ok": "on (UE4SS mod CrashGuard)", "game-updated": "not available for this game version"}.get(cg, cg),
+        {"game-updated": "The game was updated, so the fix can't be applied safely; check for a newer Wardrobe VII",
+         "no-ue4ss": "Install UE4SS (it comes with most Rebirth mod setups), then run Setup",
+         "off": "Turned off in ue4ss\\Mods\\mods.txt; run Setup to turn it back on"}.get(cg, f"Run: {CMD} setup"))
     bs = os.path.join(GAME, "End", "Binaries", "Win64", "BodySliders Presets")
     add("BodySliders (optional)", os.path.isdir(bs), bs, "Optional: " + NEXUS["BodySliders"])
     try:
@@ -488,7 +495,7 @@ def scan(paths, log=print):
 def run(source, character=None, look=0, name=None, display=None, install=False, mesh=None,
         out=OUT, cap=None, log=print, physics=None, regions=None):
     missing = [n for n, ok, _, _ in requirements()
-               if not ok and not n.startswith(("BodySliders", "7-Zip", "DressCode", "Remake cache", "Templates not"))]
+               if not ok and not n.startswith(("BodySliders", "7-Zip", "DressCode", "Remake cache", "Templates not", "Costume-change"))]
     if missing: raise WardrobeError("missing requirements: " + ", ".join(missing) + f" (run: {CMD} check)")
     info = inspect(source, log)
     meshes = info["meshes"]
@@ -877,11 +884,16 @@ def setup(log=print, aes=True):
         try: log(f"AESDumpster -> {ensure_aesdumpster(log)}")
         except Exception as e: log(f"AESDumpster could not be downloaded ({e}); only needed for the Remake cache")
     shutil.rmtree(dl, ignore_errors=True)
+    import crashguard
+    cg = crashguard.status(GAME)
+    if cg in ("missing", "stale", "off"):
+        try: crashguard.install(GAME, BACKUPS, log)
+        except (OSError, RuntimeError) as e: log(f"The costume-change crash fix could not be installed ({e})")
     log("")
     bad = 0
     for n, ok, detail, fix in requirements():
         log(f"[{'OK' if ok else '--'}] {n}: {detail}" + ("" if ok else f"\n       {fix}"))
-        bad += (not ok) and not n.startswith(("BodySliders", "7-Zip", "Remake cache", "Templates not"))
+        bad += (not ok) and not n.startswith(("BodySliders", "7-Zip", "Remake cache", "Templates not", "Costume-change"))
     log("Setup finished: everything is ready." if not bad else
         "Setup finished. The items marked -- above are game mods from Nexus Mods; install them with Vortex or by hand from the links.")
     return not bad
@@ -1134,7 +1146,7 @@ def main(argv=None):
             bad = 0
             for n, ok, detail, fix in requirements():
                 print(f"[{'OK' if ok else '--'}] {n}: {detail}" + ("" if ok else f"\n       fix: {fix}"))
-                bad += (not ok) and not n.startswith(("BodySliders", "7-Zip", "Remake cache", "Templates not"))
+                bad += (not ok) and not n.startswith(("BodySliders", "7-Zip", "Remake cache", "Templates not", "Costume-change"))
             sys.exit(1 if bad else 0)
         elif x.cmd == "help":
             print(open(HELP, encoding="utf-8").read())

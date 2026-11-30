@@ -831,6 +831,71 @@ def update_many(names=(), all_old=False, log=print):
     return ok, bad
 
 
+def validate(costumes, log=print):
+    """Review selected Rebirth costumes for known 1.005 crash risks and unreadable files."""
+    selected = list(costumes or [])
+    if not selected:
+        raise WardrobeError("Select at least one costume to validate.")
+
+    likely_crash = [c for c in selected if c.get("format") == OLD_FORMAT]
+    unreadable = [c for c in selected if c.get("format") == "?"]
+    no_known_risk = [c for c in selected if c.get("format") not in (OLD_FORMAT, "?")]
+
+    log(f"Validation: reviewed {len(selected)} selected costume(s).")
+    for c in selected:
+        label = c.get("label") or c.get("name") or "Unknown costume"
+        disabled = " (disabled)" if c.get("enabled") is False else ""
+        if c.get("format") == OLD_FORMAT:
+            log(f"LIKELY CRASH RISK: {label}{disabled} uses Rebirth 1.004; update to 1.005.")
+        elif c.get("format") == "?":
+            log(f"UNVERIFIED: {label}{disabled} could not be read; runtime safety cannot be checked.")
+        else:
+            fmt = c.get("format") or "no skeletal mesh"
+            log(f"No known 1.005-format crash risk: {label}{disabled} ({fmt}).")
+    return dict(costumes=selected, likely_crash=likely_crash, unreadable=unreadable,
+                no_known_risk=no_known_risk)
+
+
+def repair_and_validate(costumes, log=print):
+    """Update selected enabled pre-1.005 costumes, then re-scan and validate that selection."""
+    selected = list(costumes or [])
+    initial = validate(selected, log)
+    outdated = initial["likely_crash"]
+    disabled = [c for c in outdated if c.get("enabled") is False]
+    todo = [c for c in outdated if c.get("enabled") is not False]
+    updated, failed = [], []
+
+    for c in disabled:
+        log(f"Not repaired: {c.get('label') or c.get('name') or 'Unknown costume'} is disabled; turn it on first.")
+    for i, c in enumerate(todo, 1):
+        log(f"[{i}/{len(todo)}] Repairing {c.get('label') or c.get('name') or 'Unknown costume'}")
+        try:
+            update_format(c, log=lambda s: log("  " + s), cands=selected)
+            updated.append(c)
+        except WardrobeError as e:
+            log(f"  FAILED: {e}")
+            failed.append(c)
+
+    if updated:
+        try:
+            if os.path.isfile(SCAN_CACHE):
+                os.remove(SCAN_CACHE)
+        except OSError as e:
+            raise WardrobeError(f"could not refresh the costume scan after repair: {e}") from e
+
+    fresh = retrofit_candidates(log) if updated else selected
+    selected_keys = {os.path.normcase(os.path.abspath(c["utoc"])) for c in selected if c.get("utoc")}
+    current = [c for c in fresh if c.get("utoc") and
+               os.path.normcase(os.path.abspath(c["utoc"])) in selected_keys]
+    found_keys = {os.path.normcase(os.path.abspath(c["utoc"])) for c in current}
+    missing = [c for c in selected if c.get("utoc") and
+               os.path.normcase(os.path.abspath(c["utoc"])) not in found_keys]
+    for c in missing:
+        log(f"UNVERIFIED: {c.get('label') or c.get('name') or 'Unknown costume'} was not found in the final scan.")
+    final = validate(current, log) if current else dict(costumes=[], likely_crash=[], unreadable=[], no_known_risk=[])
+    return dict(updated=updated, failed=failed, disabled=disabled, missing=missing, validation=final)
+
+
 def repair_all_bodies(log=print, characters=None):
     """Bring selected enabled character meshes to 1.005 and add physics where supported.
 

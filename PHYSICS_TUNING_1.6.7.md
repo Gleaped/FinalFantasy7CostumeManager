@@ -4,8 +4,8 @@ This release changes the **mesh skin-weight distribution** used when Wardrobe VI
 
 ## Tuning in this build
 
-- Chest influence is reduced to 0.68 maximum, with a wider smooth falloff. This reduces how much breast mesh follows the added chain; it does not change the underlying Bonamik spring/damping constants.
-- Buttock influence is set to 0.72 maximum and given a wider 6–17 unit falloff, with continuous pelvis/side gates to reduce abrupt weight boundaries.
+- Chest influence is reduced to 0.36 maximum, with a smooth 5–17 unit falloff. This substantially reduces how much breast mesh follows a newly added chain; it does not change the underlying Bonamik spring/damping constants.
+- Buttock influence is reduced to 0.44 maximum and given a wider 4–24 unit falloff. Pelvis, vertical and side gates blend over wider ranges to soften the transition into the surrounding body.
 - Thigh influence is raised to 0.62 maximum and its lateral/radial boundaries are blended rather than cut off.
 - Belly influence is reduced to 0.32 maximum and its front/vertical boundaries are blended.
 - The total influence assigned to all added chains is capped at 0.76 per vertex. Existing skin weights are proportionally retained.
@@ -13,6 +13,8 @@ This release changes the **mesh skin-weight distribution** used when Wardrobe VI
 - When a mesh has a named skin/body section, region landmarks come from that section rather than costume geometry; clothes remain eligible for blended weights.
 - Head, arm and hair-bone influence fades out continuously, and hair/head material sections are excluded case-insensitively.
 - Small positive falloff weights are retained through blending and left to the mesh's byte-weight quantization, avoiding the previous 0.02 hard cutoff.
+
+These are skin-weight changes only. Meshes that already contain physics chains are left unchanged, and existing costumes must be rebuilt from their original source to receive the new profile. Lower skin influence reduces visible motion but does not make the underlying simulation heavier or more damped.
 
 ## Important limitations
 

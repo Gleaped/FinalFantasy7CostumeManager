@@ -30,6 +30,19 @@ class PhysicsProfileTests(unittest.TestCase):
         self.assertTrue(np.all(np.diff(above) >= 0.0))
         self.assertTrue(np.all(np.diff(below) <= 0.0))
 
+    def test_hip_region_gate_blends_across_wide_boundaries(self):
+        hip = np.array([0.0, 0.0, 100.0])
+        x = np.array([[-2.0, 6.0, 101.0], [4.0, 6.0, 101.0], [10.0, 6.0, 101.0]])
+        z = np.array([[-2.0, 6.0, 101.0], [-2.0, 6.0, 108.5], [-2.0, 6.0, 116.0]])
+        side = np.array([[-2.0, -5.0, 101.0], [-2.0, 0.0, 101.0], [-2.0, 5.0, 101.0]])
+
+        x_gate = inject._hips_region_gate(x, hip, "R")
+        z_gate = inject._hips_region_gate(z, hip, "R")
+        side_gate = inject._hips_region_gate(side, hip, "R")
+        np.testing.assert_allclose(x_gate, [1.0, 0.5, 0.0])
+        np.testing.assert_allclose(z_gate, [1.0, 0.5, 0.0])
+        np.testing.assert_allclose(side_gate, [0.0, 0.5, 1.0])
+
     def test_non_body_bone_influence_fades_smoothly(self):
         arm = np.array([0.0, 0.125, 0.25])
         hair = np.array([0.0, 0.025, 0.05])
@@ -106,11 +119,13 @@ class PhysicsProfileTests(unittest.TestCase):
         self.assertGreater(tail_weight, 0.0)
 
     def test_region_profiles_match_requested_balance(self):
-        profiles = {r["key"]: r["fall"][0] for r in inject.REGIONS}
-        self.assertLess(profiles["chest"], 0.85)
-        self.assertLess(profiles["belly"], profiles["chest"])
-        self.assertGreater(profiles["thighs"], 0.55)
-        self.assertGreater(profiles["hips"], profiles["chest"])
+        profiles = {r["key"]: r["fall"] for r in inject.REGIONS}
+        self.assertLessEqual(profiles["chest"][0], 0.40)
+        self.assertLessEqual(profiles["hips"][0], 0.45)
+        self.assertGreater(profiles["hips"][2] - profiles["hips"][1], 15.0)
+        self.assertLess(profiles["belly"][0], profiles["chest"][0])
+        self.assertGreater(profiles["thighs"][0], 0.55)
+        self.assertGreater(profiles["hips"][0], profiles["chest"][0])
         self.assertLessEqual(inject.W_TOTAL, 0.80)
 
 

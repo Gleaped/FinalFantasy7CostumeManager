@@ -50,7 +50,7 @@ On the Costumes page, the **Bulk repair characters** checkboxes scope **Repair &
 
 ## Body-physics tuning (1.6.7)
 
-Version 1.6.7 uses smoother, region-aware skin-weight falloffs, reduces chest and belly influence, modestly increases thigh influence, broadens buttock blending and caps the combined influence of added chains. When a mesh includes a skin/body section, it anchors chain placement there while apparel remains a smooth weight target; head, arm and hair-bone influence fades out, and hair/head material sections are excluded. See [PHYSICS_TUNING_1.6.7.md](PHYSICS_TUNING_1.6.7.md) for important collision/clipping limitations. These changes do not modify cooked Bonamik damping or add unverified collision bodies.
+The body-physics profile uses smoother, region-aware skin-weight falloffs, limits chest and buttock motion, broadens the buttock blend, and caps the combined influence of added chains. When a mesh includes a skin/body section, it anchors chain placement there while apparel remains a smooth weight target; head, arm and hair-bone influence fades out, and hair/head material sections are excluded. See [PHYSICS_TUNING_1.6.7.md](PHYSICS_TUNING_1.6.7.md) for tuning details and collision/clipping limitations. These changes do not modify cooked Bonamik damping or add unverified collision bodies.
 
 ## Automated Windows releases
 

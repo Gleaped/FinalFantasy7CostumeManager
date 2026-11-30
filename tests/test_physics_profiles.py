@@ -2,6 +2,7 @@ import pathlib
 import struct
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 import numpy as np
@@ -9,7 +10,36 @@ import numpy as np
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "py"))
 import inject
-import physics
+
+
+def _unavailable_patcher_call(*_args, **_kwargs):
+    raise AssertionError("This test must not call the game-dependent Mesh Patcher library")
+
+
+def _load_physics_module():
+    converter = types.ModuleType("convert")
+    for name in ("iostore", "rename", "cityhash", "modmesh", "build", "pakfile"):
+        setattr(converter, name, types.ModuleType(name))
+    converter.iostore.Toc = _unavailable_patcher_call
+    converter.rename.read_packages = _unavailable_patcher_call
+    converter.template_looks = _unavailable_patcher_call
+    converter.export_payload = _unavailable_patcher_call
+    converter.splice_export = _unavailable_patcher_call
+    meshformat = types.ModuleType("meshformat")
+    meshformat.OLD = "old"
+    with mock.patch.dict(sys.modules, {
+        "convert": converter,
+        "meshformat": meshformat,
+        "zen": types.ModuleType("zen"),
+    }):
+        import physics as physics_module
+        import retrofit as retrofit_module
+    sys.modules["physics"] = physics_module
+    sys.modules["retrofit"] = retrofit_module
+    return physics_module
+
+
+physics = _load_physics_module()
 import wardrobe
 
 

@@ -650,6 +650,9 @@ class App(tk.Tk):
         bar = tk.Frame(c, bg=BG); bar.pack(fill="x")
         self.fgo = ttk.Button(bar, text="Update to 1.005", style="Accent.TButton", command=self.do_update, state="disabled"); self.fgo.pack(side="left", padx=(0, 8))
         self.jgo = ttk.Button(bar, text="Add physics", style="Accent.TButton", command=self.do_physics, state="disabled"); self.jgo.pack(side="left")
+        self.jmodel = ttk.Button(bar, text="Physics model…", style="Ghost.TButton",
+                                 command=self.do_physics_model, state="disabled")
+        self.jmodel.pack(side="left", padx=(8, 0))
         self.ongo = ttk.Button(bar, text="Turn off", style="Ghost.TButton", command=self.do_toggle, state="disabled"); self.ongo.pack(side="left", padx=(8, 0))
         self.jvalidate = ttk.Button(bar, text="Validate selected", style="Ghost.TButton", command=self.do_validate, state="disabled")
         self.jvalidate.pack(side="left", padx=(12, 0))
@@ -819,7 +822,7 @@ class App(tk.Tk):
         self.jgo["state"] = "disabled"
         self.fgo["state"] = "disabled"
         scan = remakemods.candidates if self._remake() else wardrobe.retrofit_candidates
-        self.job(lambda lg: scan(lg), self.jlog, [self.jrescan, self.jall, self.fall], self.jprog, done)
+        self.job(lambda lg: scan(lg), self.jlog, [self.jrescan, self.jall, self.fall, self.jmodel], self.jprog, done)
 
     JDESC_RM = ("Every mod in your Remake ~mods folder. Turn mods off and on without deleting them, see when two mods "
                 "replace the same outfit, and install downloads: Remake mods go straight in, Rebirth costumes are "
@@ -827,11 +830,12 @@ class App(tk.Tk):
 
     def game_changed(self):
         rm = self._remake()
-        for w in (self.jopt, self.jopt2, self.fgo, self.jgo, self.jwith, self.jall, self.fall, self.jvalidate, self.jrepair): w.pack_forget()
+        for w in (self.jopt, self.jopt2, self.fgo, self.jgo, self.jmodel, self.jwith, self.jall, self.fall, self.jvalidate, self.jrepair): w.pack_forget()
         if not rm:
             self.jopt.pack(fill="x", pady=(0, 8), before=self.jbody)
             self.jopt2.pack(fill="x", pady=(0, 8), before=self.jbody)
             self.fgo.pack(side="left", padx=(0, 8), before=self.ongo); self.jgo.pack(side="left", before=self.ongo)
+            self.jmodel.pack(side="left", padx=(8, 0), before=self.ongo)
             self.jwith.pack(side="right", padx=(0, 12))
             self.jall.pack(side="right", padx=8); self.fall.pack(side="right")
             self.jvalidate.pack(side="left", padx=(12, 0))
@@ -1018,6 +1022,7 @@ class App(tk.Tk):
                 self.ongo["state"] = "normal" if sel and (len(offs) in (0, len(sel))) else "disabled"
                 self.ongo["text"] = "Turn on" if sel and len(offs) == len(sel) else "Turn off"
             self.jgo["state"] = self.fgo["state"] = self.jpgo["state"] = "disabled"
+            self.jmodel["state"] = "disabled"
             self.jsel["text"] = ("Pick mods to turn off or on. Add downloaded mod installs a Remake mod, or ports a Rebirth costume."
                                  if not sel else f"{len(sel)} selected"); return
         if not self.jbusy:
@@ -1025,12 +1030,14 @@ class App(tk.Tk):
             self.ongo["text"] = "Turn on" if sel and len(offs) == len(sel) else "Turn off"
         if offs:
             self.jgo["state"] = self.fgo["state"] = self.jpgo["state"] = "disabled"
+            self.jmodel["state"] = "disabled"
             self.jsel["text"] = ("Turned off. Turn it on to patch it." if len(offs) == len(sel) else
                                  "Pick only turned-on or only turned-off costumes."); return
         old = [c for c in sel if c.get("format") == OLD]
         withp = [c for c in sel if c.get("models") and c.get("character")]
         if not self.jbusy:
             self.jgo["state"] = "normal" if ok and self._jregions() != () else "disabled"
+            self.jmodel["state"] = "normal" if sel and not old else "disabled"
             self.fgo["state"] = "normal" if old else "disabled"
             self.jpgo["state"] = "normal" if withp and self._jpreset() else "disabled"
         if old and not ok:
@@ -1070,7 +1077,7 @@ class App(tk.Tk):
             if n: self.say(self.jlog, f"Done. Turned {'on' if on else 'off'} {n}. Restart the game for it to show.", "ok")
             self.fill_installed(); self.do_jscan()
         self.say(self.jlog, "Turning costumes " + ("on" if on else "off"), "head")
-        self.job(run, self.jlog, [self.ongo, self.jgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
+        self.job(run, self.jlog, [self.ongo, self.jgo, self.jmodel, self.jrescan, self.jall, self.fall], self.jprog, finished)
 
     def do_add(self, src=None, pick=None):
         if self.jbusy: return
@@ -1097,7 +1104,7 @@ class App(tk.Tk):
                                       "DressCode costumes are picked in DressCode, replacers show on the outfit they replace."), "ok")
             self.fill_installed(); self.do_jscan()
         self.say(self.jlog, f"Adding {src}", "head")
-        self.job(run, self.jlog, [self.addgo, self.ongo, self.jgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
+        self.job(run, self.jlog, [self.addgo, self.ongo, self.jgo, self.jmodel, self.jrescan, self.jall, self.fall], self.jprog, finished)
 
     def choose(self, question, options):
         """A small modal list; returns the picked option or None."""
@@ -1117,6 +1124,69 @@ class App(tk.Tk):
         ttk.Button(b, text="Cancel", style="Ghost.TButton", command=w.destroy).pack(side="left", padx=8)
         self.wait_window(w)
         return got.get("v")
+
+    def do_physics_model(self):
+        if self.jbusy or self._remake(): return
+        sel = self._jsel()
+        if not sel: return
+        if any(c.get("enabled") is False for c in sel):
+            self.say(self.jlog, "Turn selected costumes on before assigning a physics model.", "warn")
+            return
+        if any(c.get("format") == OLD for c in sel):
+            self.say(self.jlog, "Update selected 1.004 costumes to 1.005 before assigning a physics model.", "warn")
+            return
+        self.jbusy = True
+
+        def scanned(models):
+            self.jbusy = False
+            choices = ["Default — restore the original physics model"]
+            choices.extend(f"{m['label']} — {'on globally' if m['enabled'] else 'off'}; "
+                           f"{', '.join(m['characters'])}: {len(m['targets'])} target(s)" for m in models)
+            selected = self.choose("Choose a physics model for the selected costumes:", choices)
+            if selected is None:
+                self.jsel_changed()
+                return
+            index = choices.index(selected)
+            model_name = "default" if index == 0 else models[index - 1]["id"]
+            if index and models[index - 1]["enabled"]:
+                messagebox.showwarning(APP, f"{models[index - 1]['label']} is enabled globally. Turn it off in Installed or Vortex first, then select it here.")
+                self.jsel_changed()
+                return
+            if model_name != "default" and not messagebox.askyesno(
+                    APP, f"Assign this model to {len(sel)} selected costume{'s' if len(sel) != 1 else ''}?\n\n"
+                         f"Each costume's original .utoc and .ucas are backed up to {wardrobe.BACKUPS}. "
+                         "The costumes use isolated copies; keep the source mod off if you only want these costumes affected."):
+                self.jsel_changed()
+                return
+            self.jbusy = True
+
+            def run(lg):
+                done, failed = [], []
+                for c in sel:
+                    lg(f"{c['label']}: assigning {models[index - 1]['label'] if index else 'original model'}")
+                    try:
+                        wardrobe.apply_physics_model(model_name, c, log=lambda s: lg("  " + s),
+                                                     cands=self.jcands, models=models)
+                        done.append(c)
+                    except wardrobe.WardrobeError as exc:
+                        lg(f"  Error: {exc}")
+                        failed.append(c)
+                return done, failed
+
+            def finished(result):
+                self.jbusy = False
+                if result:
+                    done, failed = result
+                    if done:
+                        self.say(self.jlog, f"Done. Updated {len(done)} costume{'s' if len(done) != 1 else ''}; "
+                                      f"{len(failed)} failed. Restart the game.", "ok" if not failed else "warn")
+                self.fill_costumes(); self.fill_installed()
+
+            self.job(run, self.jlog, [self.jmodel, self.jrescan, self.jall, self.fall], self.jprog, finished)
+
+        import physics
+        self.job(lambda lg: physics.model_candidates(wardrobe.GAME, log=lg), self.jlog,
+                 [self.jmodel, self.jrescan, self.jall, self.fall], self.jprog, scanned)
 
     def do_physics(self):
         if self.jbusy: return
@@ -1156,7 +1226,7 @@ class App(tk.Tk):
                               "Restart the game. If Vortex says files changed, keep the changes.", "ok")
             self.fill_costumes(); self.fill_installed()
         self.say(self.jlog, action, "head")
-        self.jgo["state"] = "normal"; self.job(run, self.jlog, [self.jgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
+        self.jgo["state"] = "normal"; self.job(run, self.jlog, [self.jgo, self.jmodel, self.jrescan, self.jall, self.fall], self.jprog, finished)
 
     def do_update(self):
         if self.jbusy: return
@@ -1179,7 +1249,7 @@ class App(tk.Tk):
                               "changed, keep the changes.", "ok")
             self.fill_costumes(); self.fill_installed()
         self.say(self.jlog, "Updating to the 1.005 format", "head")
-        self.fgo["state"] = "normal"; self.job(run, self.jlog, [self.fgo, self.jgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
+        self.fgo["state"] = "normal"; self.job(run, self.jlog, [self.fgo, self.jgo, self.jmodel, self.jrescan, self.jall, self.fall], self.jprog, finished)
 
     def do_validate(self):
         if self.jbusy or self._remake(): return
@@ -1199,7 +1269,7 @@ class App(tk.Tk):
                 else:
                     self.say(self.jlog, "Validation found no known Rebirth 1.005 format crash risks in the selected costumes. This is not a guarantee of runtime stability.", "ok")
             self.jsel_changed()
-        self.job(run, self.jlog, [self.jvalidate, self.jrepair, self.jgo, self.fgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
+        self.job(run, self.jlog, [self.jvalidate, self.jrepair, self.jgo, self.jmodel, self.fgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
 
     def do_repair_validate(self):
         """Repair selected outdated Rebirth costumes and verify the resulting format."""
@@ -1229,7 +1299,7 @@ class App(tk.Tk):
                     self.say(self.jlog, f"Repair and validation complete: {len(result['updated'])} updated; no known 1.005 format crash risks remain in the selected costumes. A live game launch is still required to confirm runtime stability.", "ok")
             self.do_jscan()
             self.fill_installed()
-        self.job(run, self.jlog, [self.jvalidate, self.jrepair, self.jgo, self.fgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
+        self.job(run, self.jlog, [self.jvalidate, self.jrepair, self.jgo, self.jmodel, self.fgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
 
     def do_jpreset(self):
         if self.jbusy: return
@@ -1251,7 +1321,7 @@ class App(tk.Tk):
             if n: self.say(self.jlog, f"Preset set for {n} costume{'s' if n != 1 else ''}. It loads the next time the outfit appears.", "ok")
             self.jsel_changed()
         self.say(self.jlog, f"Setting BodySliders preset {preset}", "head")
-        self.jpgo["state"] = "normal"; self.job(run, self.jlog, [self.jpgo, self.jgo, self.jrescan, self.jall], self.jprog, finished)
+        self.jpgo["state"] = "normal"; self.job(run, self.jlog, [self.jpgo, self.jgo, self.jmodel, self.jrescan, self.jall], self.jprog, finished)
 
     # ------------------------------------------------------------ installed
     def page_installed(self):

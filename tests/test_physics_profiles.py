@@ -1,15 +1,199 @@
 import pathlib
 import struct
 import sys
+import tempfile
 import unittest
+from unittest import mock
 import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "py"))
 import inject
+import physics
+import wardrobe
 
 
 class PhysicsProfileTests(unittest.TestCase):
+    @staticmethod
+    def _tifa_bnm_fixture():
+        raw = bytearray(2200)
+        locations = (
+            (32, 600, physics._TIFA_BREAST_BODIES[0]),
+            (1000, 1600, physics._TIFA_BREAST_BODIES[1]),
+        )
+        for first, duplicate, marker in locations:
+            raw[first:first + len(marker)] = marker
+            raw[duplicate:duplicate + len(marker)] = marker
+            struct.pack_into("<f", raw, first + physics._TIFA_BOUNCINESS_OFFSET, 0.65)
+            struct.pack_into("<f", raw, duplicate + physics._TIFA_BOUNCINESS_OFFSET, 0.95)
+        return bytes(raw)
+
+    def test_tifa_bounciness_profiles_only_edit_the_active_breast_fields(self):
+        source = self._tifa_bnm_fixture()
+        edited = physics._edit_tifa_breast_bounciness(source, 0.75)
+
+        self.assertEqual(physics._tifa_breast_bounciness(edited), (0.75, 0.75))
+        for duplicate in (600, 1600):
+            self.assertAlmostEqual(
+                struct.unpack_from("<f", edited, duplicate + physics._TIFA_BOUNCINESS_OFFSET)[0],
+                0.95,
+            )
+        with self.assertRaisesRegex(RuntimeError, "measured 0.65"):
+            physics._edit_tifa_breast_bounciness(edited, 0.85)
+
+    def test_disabled_improved_tifa_model_exposes_three_intensity_variants(self):
+        with tempfile.TemporaryDirectory() as game:
+            root = pathlib.Path(game) / "End" / "WardrobeVII_Disabled" / "~mods" / "ImprovedTifa"
+            root.mkdir(parents=True)
+            utoc = root / "Improved.utoc"
+            utoc.write_bytes(b"test toc")
+            utoc.with_suffix(".ucas").write_bytes(b"test data")
+            packages = {
+                i: {"name": target, "chunk": i}
+                for i, target in enumerate(physics.TIFA_PROFILE_TARGETS, 1)
+            }
+            raw = self._tifa_bnm_fixture()
+            package_data = {i: raw for i in packages}
+
+            class Toc:
+                def __init__(self, path):
+                    self.path = path
+                    self.raw = package_data
+                def read(self, chunk): return self.raw[chunk]
+                def close(self): pass
+
+            with mock.patch.object(physics.iostore, "Toc", side_effect=Toc), \
+                 mock.patch.object(physics.rename, "read_packages", return_value=packages):
+                models = physics.model_candidates(game)
+
+        self.assertEqual(len(models), 4)
+        variants = [model for model in models if model.get("profile")]
+        self.assertEqual([model["profile"]["bounciness"] for model in variants], [0.65, 0.75, 0.85])
+        self.assertEqual([model["profile"]["id"] for model in variants], ["realistic", "medium", "high"])
+        self.assertTrue(all(model["characters"] == ["Tifa"] and not model["enabled"] for model in variants))
+
+    def test_physics_model_targets_are_matched_case_insensitively(self):
+        names = [
+            "/game/character/player/pc0002_00_tifa_standard/model/pc0002_00_bnm",
+            "/Game/Character/Player/PC0099_00_Unknown/Model/PC0099_00_BNM",
+        ]
+        self.assertEqual(
+            physics.supported_model_targets(names),
+            ("/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM",),
+        )
+
+    def test_model_inventory_reports_supported_targets_and_disabled_state(self):
+        with tempfile.TemporaryDirectory() as game:
+            active_root = pathlib.Path(game) / "End" / "Content" / "Paks" / "~mods" / "TifaModel"
+            disabled_root = pathlib.Path(game) / "End" / "WardrobeVII_Disabled" / "~mods" / "OtherModel"
+            active_root.mkdir(parents=True)
+            disabled_root.mkdir(parents=True)
+            active = active_root / "Tifa.utoc"
+            disabled = disabled_root / "Other.utoc"
+            active.touch()
+            disabled.touch()
+            active.with_suffix(".ucas").write_bytes(b"active model")
+            disabled.with_suffix(".ucas").write_bytes(b"disabled model")
+            active_packages = {1: {"name": "/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"},
+                                2: {"name": "/Game/Character/Player/PC0002_08_Tifa_CostaClothing/Model/PC0002_08_BNM"}}
+            other_packages = {1: {"name": "/Game/Character/Player/PC0002_09_Tifa_CostaClothing2/Model/PC0002_09_BNM"}}
+
+            class Toc:
+                def __init__(self, path): self.path = path
+                def close(self): pass
+
+            with mock.patch.object(physics.iostore, "Toc", side_effect=Toc), \
+                 mock.patch.object(physics.rename, "read_packages",
+                                   side_effect=lambda toc: active_packages if toc.path == str(active) else other_packages):
+                models = physics.model_candidates(game)
+
+        self.assertEqual(len(models), 2)
+        self.assertEqual(models[0]["name"], "TifaModel")
+        self.assertTrue(models[0]["enabled"])
+        self.assertEqual(models[0]["characters"], ["Tifa"])
+        self.assertEqual(len(models[0]["targets"]), 2)
+        self.assertEqual(models[1]["name"], "OtherModel")
+        self.assertFalse(models[1]["enabled"])
+
+    def test_physics_model_assignment_replacement_and_reset_preserve_original_backup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            game, out, backups = root / "game", root / "out", root / "backups"
+            costume = game / "End" / "Content" / "Paks" / "~mods" / "TifaCostume"
+            costume.mkdir(parents=True)
+            utoc = costume / "costume.utoc"
+            ucas = costume / "costume.ucas"
+            utoc.write_bytes(b"original toc")
+            ucas.write_bytes(b"original data")
+            c = dict(name="TifaCostume", label="Tifa costume", path=str(costume), utoc=str(utoc),
+                     enabled=True, format="1.005", character="Tifa")
+            models = [
+                dict(name="ModelA", id="ModelA_a1", enabled=False, targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"]),
+                dict(name="ModelB", id="ModelB_b2", enabled=False, targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"]),
+            ]
+
+            def stage_container(source, model, directory):
+                result = pathlib.Path(directory) / pathlib.Path(source).name
+                result.write_bytes((model["id"] + " toc").encode())
+                result.with_suffix(".ucas").write_bytes((model["id"] + " data").encode())
+                return str(result), model["targets"]
+
+            def install_model(model, game_path, out_root, log):
+                target = pathlib.Path(game_path) / "End" / "Content" / "Paks" / "~mods" / "ZZ-WardrobeVII Physics Models" / model["id"]
+                target.mkdir(parents=True, exist_ok=True)
+                (target / "installed").write_text("ok")
+                return str(target)
+
+            with mock.patch.multiple(wardrobe, GAME=str(game), OUT=str(out), BACKUPS=str(backups),
+                                     MANIFEST=str(root / "installed.json")), \
+                 mock.patch.object(physics, "model_candidates", return_value=models), \
+                 mock.patch.object(physics, "retarget_container", side_effect=stage_container), \
+                 mock.patch.object(physics, "ensure_model_container", side_effect=install_model):
+                wardrobe.apply_physics_model("ModelA", c, log=lambda _: None, cands=[c], models=models)
+                record = wardrobe.manifest()["TifaCostume (physics model)"]
+                original_backup = pathlib.Path(record["backup"])
+                self.assertEqual((original_backup / "costume.utoc").read_bytes(), b"original toc")
+                self.assertEqual(utoc.read_bytes(), b"ModelA_a1 toc")
+
+                wardrobe.apply_physics_model("ModelB", c, log=lambda _: None, cands=[c], models=models)
+                record = wardrobe.manifest()["TifaCostume (physics model)"]
+                self.assertEqual(record["backup"], str(original_backup))
+                self.assertEqual(utoc.read_bytes(), b"ModelB_b2 toc")
+                self.assertFalse((game / "End" / "Content" / "Paks" / "~mods" /
+                                  "ZZ-WardrobeVII Physics Models" / "ModelA_a1").exists())
+
+                wardrobe.apply_physics_model("default", c, log=lambda _: None, cands=[c], models=models)
+                self.assertEqual(utoc.read_bytes(), b"original toc")
+                self.assertEqual(ucas.read_bytes(), b"original data")
+                self.assertEqual(wardrobe.manifest(), {})
+                self.assertFalse((game / "End" / "Content" / "Paks" / "~mods" /
+                                  "ZZ-WardrobeVII Physics Models" / "ModelB_b2").exists())
+
+    def test_enabled_physics_model_is_refused_before_costume_changes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            game = root / "game"
+            costume = game / "End" / "Content" / "Paks" / "~mods" / "TifaCostume"
+            costume.mkdir(parents=True)
+            utoc = costume / "costume.utoc"
+            ucas = costume / "costume.ucas"
+            utoc.write_bytes(b"original toc")
+            ucas.write_bytes(b"original data")
+            c = dict(name="TifaCostume", label="Tifa costume", path=str(costume), utoc=str(utoc),
+                     enabled=True, format="1.005", character="Tifa")
+            model = dict(name="ModelA", id="ModelA_a1", enabled=True,
+                         targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"])
+
+            with mock.patch.multiple(wardrobe, GAME=str(game), OUT=str(root / "out"), BACKUPS=str(root / "backups"),
+                                     MANIFEST=str(root / "installed.json")), \
+                 mock.patch.object(physics, "model_candidates", return_value=[model]), \
+                 mock.patch.object(physics, "retarget_container") as retarget:
+                with self.assertRaisesRegex(wardrobe.WardrobeError, "globally enabled"):
+                    wardrobe.apply_physics_model("ModelA", c, log=lambda _: None, cands=[c], models=[model])
+                retarget.assert_not_called()
+                self.assertEqual(utoc.read_bytes(), b"original toc")
+                self.assertEqual(wardrobe.manifest(), {})
+
     def test_smooth_radial_falloff_is_bounded_and_monotonic(self):
         d = np.array([0.0, 6.0, 10.0, 17.0, 30.0])
         w = inject._smooth(d, 6.0, 17.0)

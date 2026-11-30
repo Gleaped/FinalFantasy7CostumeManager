@@ -31,6 +31,21 @@ CHARACTERS = {m.group(1) for m in (re.search(r"/PC\d+_\d\d_([A-Za-z0-9]+)_", k) 
 LEAF = {old.split("/")[-1]: new for old, new in TARGETS.items()}    # BNM leaf name -> container path
 _BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+(" + b"|".join(re.escape(k.encode()) for k in LEAF) + rb")") if LEAF else None
 _INJECTED_BNM_REGIONS = None
+TIFA_PROFILE_TARGETS = (
+    "/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM",
+    "/Game/Character/Player/PC0002_08_Tifa_CostaClothing/Model/PC0002_08_BNM",
+    "/Game/Character/Player/PC0002_09_Tifa_CostaClothing2/Model/PC0002_09_BNM",
+)
+_TIFA_BREAST_BODIES = (
+    b"Bdy_Tifa_L_Breast_b_Phy_0_1",
+    b"Bdy_Tifa_R_Breast_b_Phy_0_1",
+)
+_TIFA_BOUNCINESS_OFFSET = 396
+TIFA_BOUNCINESS_PROFILES = (
+    {"id": "realistic", "label": "Realistic (low)", "bounciness": 0.65},
+    {"id": "medium", "label": "Medium", "bounciness": 0.75},
+    {"id": "high", "label": "High", "bounciness": 0.85},
+)
 
 
 def bnm_refs(raw):
@@ -53,6 +68,335 @@ def container_status(game):
     same = all(os.path.isfile(os.path.join(dst, BASE + e)) and _sha(os.path.join(dst, BASE + e)) == _sha(os.path.join(BUNDLE, BASE + e))
                for e in (".pak", ".ucas", ".utoc"))
     return "ok" if same else "old"
+
+
+def supported_model_targets(package_names):
+    """Canonical supported outfit physics assets present in a mod container."""
+    known = {path.casefold(): path for path in TARGETS}
+    return tuple(sorted({known[name.casefold()] for name in package_names if name.casefold() in known}))
+
+
+def _model_id(name, paths):
+    digest = hashlib.sha256()
+    for path in paths:
+        digest.update(os.path.basename(path).encode("utf-8"))
+        with open(path, "rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+    slug = re.sub(r"[^A-Za-z0-9_]+", "_", name).strip("_") or "PhysicsModel"
+    return f"{slug[:32]}_{digest.hexdigest()[:12]}"
+
+
+def _tifa_breast_bounciness(raw):
+    """Read the two breast-body values in the supported Tifa package layout."""
+    values = []
+    for marker in _TIFA_BREAST_BODIES:
+        positions = []
+        at = 0
+        while True:
+            at = raw.find(marker, at)
+            if at < 0: break
+            positions.append(at)
+            at += len(marker)
+        if len(positions) < 2:
+            raise RuntimeError(
+                f"unsupported Tifa Bonamik layout: expected repeated {marker.decode()} records, found {len(positions)}"
+            )
+        value_at = positions[0] + _TIFA_BOUNCINESS_OFFSET
+        if value_at + 4 > len(raw):
+            raise RuntimeError("unsupported Tifa Bonamik layout: breast-body settings are truncated")
+        values.append(struct.unpack_from("<f", raw, value_at)[0])
+    return tuple(values)
+
+
+def _edit_tifa_breast_bounciness(raw, value):
+    """Adjust only the two breast bounciness fields in the recognized Tifa package layout."""
+    if value not in {profile["bounciness"] for profile in TIFA_BOUNCINESS_PROFILES}:
+        raise ValueError(f"unsupported Tifa bounciness profile value: {value}")
+    values = _tifa_breast_bounciness(raw)
+    if any(abs(current - 0.65) > 1e-6 for current in values):
+        raise RuntimeError("Tifa breast bodies do not match the measured 0.65 source profile")
+    out = bytearray(raw)
+    for marker in _TIFA_BREAST_BODIES:
+        at = out.find(marker)
+        struct.pack_into("<f", out, at + _TIFA_BOUNCINESS_OFFSET, value)
+    result = bytes(out)
+    if any(abs(current - value) > 1e-6 for current in _tifa_breast_bounciness(result)):
+        raise RuntimeError("Tifa breast bounciness profile verification failed")
+    return result
+
+
+def _supports_tifa_profiles(toc, packages, targets):
+    expected = {target.casefold() for target in TIFA_PROFILE_TARGETS}
+    package_names = {p["name"].casefold(): p for p in packages.values()}
+    if {target.casefold() for target in targets} != expected or set(package_names) != expected:
+        return False
+    for target in TIFA_PROFILE_TARGETS:
+        values = _tifa_breast_bounciness(toc.read(package_names[target.casefold()]["chunk"]))
+        if any(abs(value - 0.65) > 1e-6 for value in values):
+            return False
+    return True
+
+
+def _tifa_profile_variants(model):
+    variants = []
+    for profile in TIFA_BOUNCINESS_PROFILES:
+        variant = dict(model)
+        profile_id = hashlib.sha256(f"{model['id']}:{profile['id']}".encode("utf-8")).hexdigest()[:12]
+        variant.update(
+            id=f"Tifa_{profile['id']}_{profile_id}",
+            name=f"{model['name']} - {profile['label']}",
+            label=f"{model['label']} - {profile['label']} ({profile['bounciness']:.2f})",
+            profile=dict(profile),
+        )
+        variants.append(variant)
+    return variants
+
+
+def model_candidates(game, log=lambda s: None):
+    """Installed IoStore mods that contain physics assets for bundled outfit targets.
+
+    Legacy .pak-only physics mods remain installable/toggleable as ordinary mods, but
+    cannot be inventoried here because they do not expose an IoStore package table.
+    """
+    pak_root = os.path.join(game, "End", "Content", "Paks", "~mods")
+    disabled_root = os.path.join(game, "End", "WardrobeVII_Disabled", "~mods")
+    roots = ((pak_root, True), (disabled_root, False))
+    found = []
+    for root, enabled in roots:
+        for u in sorted(glob.glob(os.path.join(root, "**", "*.utoc"), recursive=True)):
+            relative = os.path.relpath(u, root)
+            mod_name = relative.split(os.sep, 1)[0]
+            if mod_name.startswith(("ZZ-", "ZZZ-")): continue
+            toc, profile_source = None, False
+            try:
+                toc = iostore.Toc(u)
+                packages = rename.read_packages(toc)
+                targets = supported_model_targets(p["name"] for p in packages.values())
+                if not enabled:
+                    try:
+                        profile_source = _supports_tifa_profiles(toc, packages, targets)
+                    except (RuntimeError, ValueError, KeyError, IndexError, struct.error) as exc:
+                        log(f"Tifa intensity profiles unavailable for {mod_name}: {exc}")
+            except Exception as exc:
+                log(f"Could not inspect physics model container {u}: {type(exc).__name__}: {exc}")
+                continue
+            finally:
+                if toc is not None: toc.close()
+            if not targets: continue
+            ucas = u[:-5] + ".ucas"
+            if not os.path.isfile(ucas):
+                log(f"Could not inspect physics model container {u}: matching .ucas file is missing")
+                continue
+            characters = sorted({m.group(2) for target in targets
+                                 if (m := re.search(r"/(PC\d{4})_\d\d_([A-Za-z0-9]+)_", target))},
+                                key=str.casefold)
+            found.append(dict(name=mod_name, path=os.path.dirname(u), utoc=u, enabled=enabled,
+                              container=os.path.basename(u), label=mod_name, targets=targets, characters=characters,
+                              id=_model_id(mod_name, (u, ucas)), _tifa_profile_source=profile_source))
+    counts = {}
+    for model in found: counts[model["name"]] = counts.get(model["name"], 0) + 1
+    for model in found:
+        if counts[model["name"]] > 1:
+            model["label"] = f"{model['name']} / {model['container']}"
+    sources = [model for model in found if model.pop("_tifa_profile_source", False)]
+    for model in sources:
+        found.extend(_tifa_profile_variants(model))
+    labels = {}
+    for model in found: labels[model["label"]] = labels.get(model["label"], 0) + 1
+    for model in found:
+        if labels[model["label"]] > 1:
+            model["label"] += f" [{model['id'][:8]}]"
+    return found
+
+
+def _container_path_for(toc, packages):
+    pathof = {v["name"]: os.path.splitext(toc.paths[v["chunk"]])[0] for v in packages.values()}
+    prefix = next((path[:-len(name) + 6] for name, path in pathof.items()
+                   if name.startswith("/Game/") and path.endswith(name[6:])), None)
+
+    def path_for(name):
+        if name in pathof: return pathof[name]
+        if prefix is not None and name.startswith("/Game/"): return prefix + name[6:]
+        raise RuntimeError(f"can't place {name} in this container (unexpected mount layout)")
+
+    return path_for
+
+
+def _model_asset_paths(model):
+    prefix = f"/Game/WardrobeVII/PhysicsModels/{model['id']}"
+    return {path.rsplit("/", 1)[-1]: prefix + "/" + path.rsplit("/", 1)[-1]
+            for path in model["targets"]}
+
+
+def _verify_tifa_profile_container(toc, model, packages):
+    profile = model.get("profile")
+    if not profile: return
+    by_name = {p["name"].casefold(): p for p in packages.values()}
+    expected_names = {path.casefold() for path in _model_asset_paths(model).values()}
+    if set(by_name) != expected_names:
+        raise RuntimeError("namespaced Tifa intensity profile package set is invalid")
+    for path in expected_names:
+        values = _tifa_breast_bounciness(toc.read(by_name[path]["chunk"]))
+        if any(abs(value - profile["bounciness"]) > 1e-6 for value in values):
+            raise RuntimeError("namespaced Tifa intensity profile failed value verification")
+
+
+def _clone_model_container(model, out_dir):
+    """Clone a physics-only IoStore container into a private package namespace."""
+    toc = iostore.Toc(model["utoc"])
+    profile = model.get("profile")
+    try:
+        packages = rename.read_packages(toc)
+        names = {p["name"].casefold(): p["name"] for p in packages.values()}
+        targets = {p.casefold() for p in model["targets"]}
+        extras = sorted(n for n in names.values() if n.casefold() not in targets)
+        if extras:
+            raise RuntimeError("the container also contains non-target packages; cannot isolate it safely: "
+                               + ", ".join(extras[:8]))
+        if set(names) != targets:
+            raise RuntimeError("the model target list changed since it was scanned; rescan installed physics models")
+        redirects = {old.casefold(): _model_asset_paths(model)[old.rsplit("/", 1)[-1]]
+                     for old in model["targets"]}
+        base = "z_WardrobeVII_Model_" + model["id"] + "_P"
+        post_edit = None
+        if profile:
+            known = next((p for p in TIFA_BOUNCINESS_PROFILES if p["id"] == profile.get("id")), None)
+            if (known is None or profile.get("bounciness") != known["bounciness"]
+                    or {target.casefold() for target in model["targets"]}
+                    != {target.casefold() for target in TIFA_PROFILE_TARGETS}):
+                raise RuntimeError("invalid built-in Tifa intensity profile")
+            post_edit = {
+                target.casefold(): functools.partial(
+                    _edit_tifa_breast_bounciness, value=known["bounciness"]
+                )
+                for target in TIFA_PROFILE_TARGETS
+            }
+        written = rename.rename_container(
+            toc, redirects, toc.mount, _container_path_for(toc, packages), out_dir, base,
+            container_name="WardrobeVII_Physics_Model_" + model["id"], quiet=True,
+            post_edit=post_edit,
+        )
+    finally:
+        toc.close()
+    problems = rename.verify(written)
+    if problems:
+        raise RuntimeError("namespaced physics model failed package verification: "
+                           + "; ".join(map(str, problems[:8])))
+    verify_toc = iostore.Toc(written)
+    expected = {p.casefold() for p in redirects.values()}
+    try:
+        verified_packages = rename.read_packages(verify_toc)
+        actual = {p["name"].casefold() for p in verified_packages.values()}
+        if actual != expected:
+            raise RuntimeError("namespaced physics model package verification failed")
+        _verify_tifa_profile_container(verify_toc, model, verified_packages)
+    finally:
+        verify_toc.close()
+
+    source_pak = model["utoc"][:-5] + ".pak"
+    if os.path.isfile(model["utoc"][:-5] + ".sig"):
+        raise RuntimeError("signed physics model containers cannot be namespaced without their signing key")
+    if os.path.isfile(source_pak):
+        with open(source_pak, "rb") as stream:
+            _mount, _seed, files = convert.pakfile.read_entries(stream.read(), iostore.oodle_decompress)
+        if files:
+            raise RuntimeError("the model's .pak sidecar contains files; cannot isolate it safely")
+        shutil.copy2(source_pak, os.path.join(out_dir, base + ".pak"))
+    return written
+
+
+def ensure_model_container(model, game, out_root, log=print):
+    """Install a verified namespaced copy of an external physics model."""
+    root = os.path.join(game, "End", "Content", "Paks", "~mods", "ZZ-WardrobeVII Physics Models")
+    dst = os.path.join(root, model["id"])
+    base = "z_WardrobeVII_Model_" + model["id"] + "_P"
+    if os.path.isdir(dst):
+        installed = os.path.join(dst, base + ".utoc")
+        if os.path.isfile(installed) and os.path.isfile(installed[:-5] + ".ucas") and not rename.verify(installed):
+            toc = iostore.Toc(installed)
+            try:
+                packages = rename.read_packages(toc)
+                actual = {p["name"].casefold() for p in packages.values()}
+                if actual == {p.casefold() for p in _model_asset_paths(model).values()}:
+                    _verify_tifa_profile_container(toc, model, packages)
+            finally: toc.close()
+            expected = {p.casefold() for p in _model_asset_paths(model).values()}
+            if actual == expected: return dst
+        raise RuntimeError(f"an incomplete or invalid physics model already exists at {dst}; it was left unchanged")
+
+    os.makedirs(out_root, exist_ok=True)
+    os.makedirs(root, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="_physics_model_", dir=out_root)
+    stage = os.path.join(root, ".wardrobe-model-stage-" + uuid.uuid4().hex)
+    try:
+        _clone_model_container(model, work)
+        shutil.copytree(work, stage)
+        os.replace(stage, dst)
+    finally:
+        if os.path.isdir(work): shutil.rmtree(work, ignore_errors=True)
+        if os.path.isdir(stage): shutil.rmtree(stage, ignore_errors=True)
+    log(f"Installed isolated physics model {model['name']} at {dst}")
+    return dst
+
+
+def retarget_container(utoc, model, out_dir):
+    """Rewrite a costume container's physics-asset imports to a namespaced model."""
+    asset_paths = _model_asset_paths(model)
+    toc = iostore.Toc(utoc)
+    try:
+        packages = rename.read_packages(toc)
+        redirects, import_ids = {}, {}
+        for p in packages.values():
+            for old, leaf in bnm_refs(toc.read(p["chunk"])).items():
+                target = asset_paths.get(leaf)
+                if target:
+                    redirects[old.casefold()] = target
+                    import_ids[cityhash.object_id(old, leaf)] = cityhash.object_id(target, leaf)
+        if not redirects:
+            raise RuntimeError(f"the costume does not reference any physics targets in {model['name']}")
+
+        owned = [p["name"] for p in packages.values() if p["name"].casefold() in redirects]
+        original_rewrite = rename.rewrite_chunks
+        rename.rewrite_chunks = functools.partial(original_rewrite, extra_imports=import_ids)
+        try:
+            if owned:
+                original_refusal = rename._refuse_if_needed
+                rename._refuse_if_needed = lambda *a: None
+                try:
+                    base = os.path.basename(utoc)[:-5]
+                    written = rename.rename_container(
+                        toc, redirects, toc.mount, _container_path_for(toc, packages),
+                        out_dir, base, drop=owned, quiet=True,
+                    )
+                finally:
+                    rename._refuse_if_needed = original_refusal
+            else:
+                base = os.path.basename(utoc)[:-5]
+                written = rename.rename_container(
+                    toc, redirects, toc.mount, _container_path_for(toc, packages),
+                    out_dir, base, quiet=True,
+                )
+        finally:
+            rename.rewrite_chunks = original_rewrite
+    finally:
+        toc.close()
+
+    problems = rename.verify(written)
+    if problems:
+        raise RuntimeError("costume model selection failed package verification: "
+                           + "; ".join(map(str, problems[:8])))
+    result = iostore.Toc(written)
+    try:
+        refs = {path for p in rename.read_packages(result).values()
+                for path in bnm_refs(result.read(p["chunk"]))}
+    finally:
+        result.close()
+    missing = sorted(set(redirects.values()) - refs)
+    if missing:
+        raise RuntimeError("costume model selection did not preserve all new physics references: "
+                           + ", ".join(missing))
+    return written, sorted(set(redirects.values()))
 
 
 def ensure_container(game, backups, log=print):

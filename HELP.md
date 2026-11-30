@@ -145,6 +145,9 @@ WardrobeVII.exe update <names> | --all           update costumes made before Reb
 WardrobeVII.exe retrofit-list [--all]            which installed costumes can take body physics
 WardrobeVII.exe retrofit <names> | --all-ready   add body physics to installed costumes
 WardrobeVII.exe physics-update                   bring body physics on patched costumes up to date
+WardrobeVII.exe physics-models                   list installed physics mods and supported outfit targets
+WardrobeVII.exe physics-model <model> <names>     select a model for costumes; use 'default' to restore
+WardrobeVII.exe physics-model <model> --character Tifa
 WardrobeVII.exe presets                          BodySliders presets and body types
 WardrobeVII.exe preset <preset> <names>          set a BodySliders preset for costumes
 WardrobeVII.exe inspect <mod>                    what is inside, which character, which mesh, Remake cache needs
@@ -176,6 +179,10 @@ For each region the tool adds a short chain of three bones, places it at the cos
 **Existing physics.** The **Existing physics** dropdown defaults to **Add missing only**. The other choices re-place and re-weight existing chains: **Replace Wardrobe VII-injected chains only** conservatively recognizes injected chains through Wardrobe VII's shared physics asset; **Replace all supported chains** also recalculates native rig chains; **Replace body chains only** updates hips, thighs and belly while leaving chest untouched. Replacements retain the original backup and edit the installed mesh in place. The command-line equivalent is `--overwrite missing|wardrobe|all|body`.
 
 These choices update mesh bone transforms and skin weights, not the cooked Bonamik bodies. They do not rewrite native collision bodies, damping, stiffness or joint limits. **Replace all supported chains** therefore standardizes rig placement and weights, but does not replace native simulation settings.
+
+**Physics model mods.** `physics-models` lists installed IoStore mods whose containers include physics assets for outfits this tool supports. Turn a source mod off globally first, then select one or more costumes in the Costumes page and use **Physics model**, or run `WardrobeVII.exe physics-model "<model name or ID>" <costume names>`. `--character Tifa` applies the selection to all current Tifa costumes with physics targets; `--all` applies it to all current candidates. The command `WardrobeVII.exe physics-model default <costume names>` restores the original physics references. Each selected costume is backed up and points to a separately namespaced copy of the model, so enabling the source mod globally later does not change that costume's selection. Keep the source mod off if you only want the selected costumes affected by its physics. Replacing a model retains the original backup. Only isolated IoStore physics-only containers with supported targets are eligible; mixed-content or signed containers are refused. Legacy `.pak`-only physics mods remain installable and toggleable globally, but their targets cannot currently be inventoried or assigned per costume. The list reports package matches only; it does not certify game-version compatibility or runtime behavior.
+
+**Tifa intensity profiles.** When the disabled source model is the compatible three-outfit Tifa IoStore model with the measured `0.65` breast-body setting, `physics-models` also lists **Realistic (low)** (`0.65`), **Medium** (`0.75`), and **High** (`0.85`). Selecting one creates an isolated copy and changes only the two dynamic breast-body bounciness values in those Tifa assets; damping and other bodies are unchanged. The two higher levels are experimental and have not been validated in-game. These profiles are Tifa-only and appear only when the compatible source model is installed and turned off.
 
 **Which characters.** Any character can have body physics: what decides it is the costume's own rig, not who the character is. A region is only added when the costume's skeleton has the parent bone for it. The log lists the regions added or replaced for each costume.
 

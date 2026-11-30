@@ -16,6 +16,8 @@ turns Rebirth and Remake mods off and on.
     WardrobeVII.bat versions                 DressCode, Reunion Mod Loader, Mesh Patcher, BodySliders versions
     WardrobeVII.bat convert-folder <folder>  convert every Remake mod in a folder of downloads
     WardrobeVII.bat physics-update           bring body physics on patched costumes up to date
+    WardrobeVII.bat physics-models           list installed physics models and Tifa profiles
+    WardrobeVII.bat physics-model <model>    select a model/profile or restore the original
     WardrobeVII.bat installed                costumes this tool installed
     WardrobeVII.bat uninstall <name>         remove one (a copy goes to the backups folder)
     WardrobeVII.bat setup                    download texconv, 7-Zip, .NET 10, numpy, AESDumpster
@@ -640,7 +642,8 @@ def install_mod(mod, log=print):
 def installed():
     """{name: record} for every costume this tool installed that is still there
     (the manifest, plus any End\\Mods folder carrying the tool's marker)."""
-    m = {k: v for k, v in manifest().items() if os.path.isdir(v.get("path", ""))}
+    m = {k: v for k, v in manifest().items()
+         if v.get("kind") != "physics_model" and os.path.isdir(v.get("path", ""))}
     for mk in glob.glob(os.path.join(MODS, "*", MARKER)) + glob.glob(os.path.join(GAME, "End", "WardrobeVII_Disabled", "Mods", "*", MARKER)):
         n = os.path.basename(os.path.dirname(mk))
         m.setdefault(n, dict(path=os.path.dirname(mk)))
@@ -658,11 +661,19 @@ def uninstall(name, restore=False, log=print):
     if rec.get("inplace"):                      # physics or 1.005 update applied to someone else's mod: put its files back
         import retrofit as rf
         if rec.get("kind") == "format":
-            on = [k for k, v in manifest().items() if k != hit and v.get("inplace") and v.get("kind") != "format"
+            on = [k for k, v in manifest().items()
+                  if k != hit and (v.get("inplace") and v.get("kind") != "format"
+                                   or v.get("kind") == "physics_model")
                   and os.path.normcase(v.get("utoc", "")) == os.path.normcase(rec.get("utoc", ""))]
             if on: raise WardrobeError(f"remove the body physics first ({on[0]}): it was added on top of the 1.005 update")
         try: rf.restore(rec, log)
         except RuntimeError as e: raise WardrobeError(str(e))
+        if rec.get("kind") != "format":
+            model_key = f"{hit} (physics model)"
+            model_rec = manifest().get(model_key)
+            if model_rec:
+                m = manifest(); m.pop(model_key, None); _save_manifest(m)
+                _remove_unused_model_container(model_rec.get("model_id"))
         bk, used = rec["backup"], bool(rec.get("body_physics"))
         log(f"{'Undid the 1.005 update of' if rec.get('kind') == 'format' else 'Removed the body physics from'} {dst} "
             f"(the backup stays in {bk})")
@@ -673,9 +684,14 @@ def uninstall(name, restore=False, log=print):
         used = _marker(bk).get("body_physics")
         if rec.get("kind") == "added":
             m = manifest(); pre = os.path.normcase(os.path.abspath(dst)) + os.sep
-            for k in [k for k, v in m.items() if v.get("inplace") and os.path.normcase(os.path.abspath(v.get("utoc") or "")).startswith(pre)]:
+            removed_models = []
+            for k in [k for k, v in m.items()
+                      if (v.get("inplace") or v.get("kind") == "physics_model")
+                      and os.path.normcase(os.path.abspath(v.get("utoc") or "")).startswith(pre)]:
+                if m[k].get("kind") == "physics_model": removed_models.append(m[k].get("model_id"))
                 used = used or _uses_physics(m[k]); m.pop(k)
             _save_manifest(m)
+            for model_id in removed_models: _remove_unused_model_container(model_id)
         if restore and rec.get("backup") and os.path.isdir(rec["backup"]) and not rec.get("first_install", True):
             shutil.copytree(rec["backup"], dst)
             log(f"Restored the earlier copy from {rec['backup']}")
@@ -693,6 +709,131 @@ def uninstall(name, restore=False, log=print):
 
 def record_install(name, rec):
     m = manifest(); m[name] = rec; _save_manifest(m)
+
+
+def _physics_model_key(c):
+    return f"{c['name']} (physics model)"
+
+
+def _physics_model_record(c):
+    rec = manifest().get(_physics_model_key(c))
+    if rec and os.path.normcase(rec.get("utoc", "")) == os.path.normcase(c["utoc"]):
+        return rec
+    return None
+
+
+def _remove_unused_model_container(model_id):
+    if not model_id or not re.fullmatch(r"[A-Za-z0-9_]+", model_id): return
+    if any(v.get("kind") == "physics_model" and v.get("model_id") == model_id
+           for v in manifest().values()):
+        return
+    path = os.path.join(GAME, "End", "Content", "Paks", "~mods",
+                        "ZZ-WardrobeVII Physics Models", model_id)
+    if os.path.isdir(path): shutil.rmtree(path)
+
+
+def apply_physics_model(model_name, costume, log=print, cands=None, models=None):
+    """Assign a disabled IoStore physics mod to one costume, or restore its prior state."""
+    import physics as phys
+    import retrofit as rf
+
+    cands = cands if cands is not None else retrofit_candidates(log)
+    c = costume if isinstance(costume, dict) else _find(costume, cands)
+    key = _physics_model_key(c)
+    previous = _physics_model_record(c)
+    if model_name.casefold() == "default":
+        if not previous:
+            log(f"{c['label']}: already using its original physics model")
+            return c
+        try: rf.restore(previous, log)
+        except (RuntimeError, OSError) as exc: raise WardrobeError(str(exc)) from exc
+        m = manifest(); m.pop(key, None); _save_manifest(m)
+        _remove_unused_model_container(previous.get("model_id"))
+        log(f"{c['label']}: restored its physics model")
+        return c
+
+    _on(c)
+    if c.get("format") == OLD_FORMAT:
+        raise WardrobeError(f"{c['label']} uses the pre-1.005 format; update it before assigning a physics model")
+    models = models if models is not None else phys.model_candidates(GAME, log=log)
+    matches = [m for m in models if model_name.casefold() in (
+        m["name"].casefold(), m.get("label", m["name"]).casefold(), m["id"].casefold())]
+    if not matches:
+        raise WardrobeError(f"no installed IoStore physics model matches {model_name!r} (see: {CMD} physics-models)")
+    if len(matches) > 1:
+        raise WardrobeError(f"{model_name!r} matches several physics models: " + ", ".join(m["name"] for m in matches))
+    model = matches[0]
+    if model["enabled"]:
+        raise WardrobeError(f"{model['name']} is globally enabled; turn it off first with {CMD} off {model['name']} "
+                            "to use it only on selected costumes")
+    if previous and previous.get("model_id") == model["id"]:
+        log(f"{c['label']}: already using {model['name']}")
+        return c
+    if previous and not os.path.isdir(previous.get("backup", "")):
+        raise WardrobeError(f"the original physics-model backup for {c['label']} is missing; nothing was changed")
+
+    os.makedirs(OUT, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix="_physics_model_costume_", dir=OUT)
+    try:
+        _, targets = phys.retarget_container(c["utoc"], model, tmp)
+        phys.ensure_model_container(model, GAME, OUT, log)
+        files = rf._container_files(c["utoc"])
+        if len(files) != 2:
+            raise WardrobeError(f"{c['label']}: expected both .utoc and .ucas files")
+        if previous:
+            backup = previous["backup"]
+        else:
+            backup = os.path.join(BACKUPS, f"{c['name']}_before_physics_model_{time.strftime('%Y%m%d_%H%M%S')}")
+            rf._backup_files(c["path"], files, backup, log)
+        pairs = [(os.path.join(tmp, os.path.basename(path)), path) for path in files]
+        if any(not os.path.isfile(src) for src, _ in pairs):
+            raise WardrobeError(f"{c['label']}: staged physics-model container is incomplete")
+        rf._replace_all(pairs)
+        record_install(key, dict(
+            path=c["path"], utoc=c["utoc"], kind="physics_model", costume=c["name"],
+            label=f"{c['label']} ({model['name']})", character=c.get("character"),
+            backup=backup, files=[os.path.relpath(path, c["path"]) for path in files],
+            model_id=model["id"], model=model["name"], targets=targets,
+            time=time.strftime("%Y-%m-%d %H:%M"),
+        ))
+    except (RuntimeError, ValueError, OSError) as exc:
+        _remove_unused_model_container(model["id"])
+        raise WardrobeError(str(exc)) from exc
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if previous: _remove_unused_model_container(previous.get("model_id"))
+    log(f"{c['label']}: selected {model['name']} for {len(targets)} physics target(s)")
+    return c
+
+
+def apply_physics_model_many(model_name, names=(), characters=(), all_costumes=False, log=print):
+    """Apply a model to named costumes, current costumes of selected characters, or all."""
+    cands = retrofit_candidates(log)
+    todo = [_find(name, cands) for name in names]
+    wanted = {re.sub(r"[^a-z0-9]", "", name.casefold()) for name in characters}
+    if wanted:
+        todo.extend(c for c in cands
+                    if re.sub(r"[^a-z0-9]", "", (c.get("character") or "").casefold()) in wanted)
+    if all_costumes:
+        todo.extend(c for c in cands if c.get("status") in ("ready", "has physics", "native", "retrofitted"))
+    if not todo:
+        raise WardrobeError("Name a costume, use --character, or use --all.")
+    seen, models = set(), None
+    done, failed = [], []
+    for c in todo:
+        if c["utoc"] in seen: continue
+        seen.add(c["utoc"])
+        if models is None and model_name.casefold() != "default":
+            import physics
+            models = physics.model_candidates(GAME, log=log)
+        try:
+            apply_physics_model(model_name, c, log, cands, models)
+            done.append(c)
+        except WardrobeError as exc:
+            log(f"{c['label']}: {exc}")
+            failed.append(c)
+    log(f"Physics model selection: {len(done)} updated" + (f", {len(failed)} failed" if failed else ""))
+    return done, failed
 
 
 def _uses_physics(rec):
@@ -745,6 +886,9 @@ def retrofit(name, log=print, cands=None, redo=False, preset=None, regions=None,
     if overwrite not in OVERWRITE_MODES: raise WardrobeError(f"unknown physics overwrite mode: {overwrite}")
     cands = cands if cands is not None else retrofit_candidates()
     c = _on(name if isinstance(name, dict) else _find(name, cands))
+    if _physics_model_record(c):
+        raise WardrobeError(f"{c['label']} has a selected physics model; restore it with "
+                            f"{CMD} physics-model default {c['name']} before changing body physics")
     try:
         if c.get("format") == OLD_FORMAT and c["status"] in (rf.READY, rf.DONE):
             log("This costume was made before Rebirth 1.005; updating it first")
@@ -768,6 +912,8 @@ def refresh_physics(log=print):
     import physics as phys
     n = 0
     for name, rec in installed().items():
+        if manifest().get(f"{name} (physics model)"):
+            log(f"{name}: reset its selected physics model before updating body physics"); continue
         mk = _marker(rec["path"]); ch = mk.get("character")
         if not physics_supported(ch) or not (mk.get("body_physics") or physics_default(ch)): continue
         bk = os.path.join(BACKUPS, f"{name}_before_physics_{time.strftime('%Y%m%d_%H%M%S')}")
@@ -823,6 +969,9 @@ def update_format(name, log=print, cands=None):
     to the current mesh format, in place. Its files are backed up first; Uninstall undoes it."""
     import retrofit as rf
     c = _on(name if isinstance(name, dict) else _find(name, cands if cands is not None else retrofit_candidates()))
+    if _physics_model_record(c):
+        raise WardrobeError(f"{c['label']} has a selected physics model; restore it with "
+                            f"{CMD} physics-model default {c['name']} before updating its format")
     try: rf.update_format(c, OUT, BACKUPS, PATCHER, record_install, log)
     except RuntimeError as e: raise WardrobeError(str(e))
     return c
@@ -1187,6 +1336,12 @@ def main(argv=None):
     rt.add_argument("--redo", action="store_true", help="rebuild costumes that already had physics added (from the original backup)")
     rt.add_argument("--preset", help=f"also set this BodySliders preset or body type (see: {CMD} presets)")
     sub.add_parser("physics-update", help="update the body physics of costumes this tool converted (backed up first)")
+    sub.add_parser("physics-models", help="list installed physics models and compatible Tifa intensity profiles")
+    pm = sub.add_parser("physics-model", help="select an installed physics model/profile for costumes")
+    pm.add_argument("model", help="physics model/profile name or ID, or 'default' to restore the previous model")
+    pm.add_argument("names", nargs="*", help="costume names; use --character or --all to select a group")
+    pm.add_argument("--character", action="append", help="apply to all current costumes for this character (repeatable)")
+    pm.add_argument("--all", action="store_true", help="apply to all current costumes with physics targets")
     sub.add_parser("presets", help="list the BodySliders presets and body types")
     ap = sub.add_parser("preset", help="set a BodySliders preset for installed costumes")
     ap.add_argument("preset", help="preset name, or a body type listed by 'presets' (each character uses their own version of it)")
@@ -1233,6 +1388,11 @@ def main(argv=None):
             import manage
             cands = retrofit_candidates()
             pool = [c for c in cands if (c.get("enabled", True) is False) == (x.cmd == "on")]
+            if x.game == "rebirth":
+                import physics as phys
+                pool.extend(dict(model, kind="replacer", label=model["label"])
+                            for model in phys.model_candidates(GAME)
+                            if model["enabled"] == (x.cmd == "off"))
             mine = {k.lower(): v for k, v in installed().items() if not v.get("inplace") and v.get("game", "Rebirth") == "Rebirth"}
             for n in x.names:
                 manage.set_enabled(dict(mine[n.lower()], label=n) if n.lower() in mine else _find(n, pool), x.cmd == "on")
@@ -1316,6 +1476,19 @@ def main(argv=None):
             if bad: sys.exit(1)
         elif x.cmd == "physics-update":
             refresh_physics()
+        elif x.cmd == "physics-models":
+            import physics
+            models = physics.model_candidates(GAME, log=print)
+            if not models:
+                print("No installed IoStore physics mods match the bundled outfit targets.")
+                print("Legacy .pak-only mods can still be managed with add/on/off, but their targets cannot be listed here.")
+            for model in models:
+                state = "on" if model["enabled"] else "off"
+                outfits = ", ".join(t.split("/Model/", 1)[0].rsplit("/", 1)[-1] for t in model["targets"])
+                print(f"{state:<3} {model['label']:<44} {model['id']}  {', '.join(model['characters'])}: {outfits}")
+        elif x.cmd == "physics-model":
+            _, failed = apply_physics_model_many(x.model, x.names, x.character, x.all)
+            if failed: sys.exit(1)
         elif x.cmd == "presets":
             for p in presets(): print(p)
         elif x.cmd == "preset":

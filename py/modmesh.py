@@ -1,6 +1,6 @@
 """
 modmesh.py -- full parser/writer for the skeletal-mesh layout that FFVII Rebirth
-1.005 costume mods use (UE 4.26 cooked, one inlined LOD, 4-byte tangents).
+1.005 costume mods use (UE 4.26 cooked, one inlined LOD; accepts 4-byte and 8-byte tangent streams).
 
 parse(payload) splits one SkeletalMesh export into named byte ranges and decoded
 fields; build(parsed, ...) reassembles it with new geometry.
@@ -60,6 +60,14 @@ def write_section(s):
     out += struct.pack("<I", s["disabled"])
     return bytes(out)
 
+def parse_tangent_data(es, n, data, nv):
+    """Decode supported UE tangent bulk layouts without changing their bytes."""
+    if es not in (4, 8):
+        raise ValueError(f"unsupported tangent element size {es} (expected 4 or 8)")
+    if n != nv or len(data) != es * nv:
+        raise ValueError(f"invalid tangent buffer: elem={es}, count={n}, vertices={nv}, bytes={len(data)}")
+    return np.frombuffer(data, "<u4")
+
 def parse(d):
     m = {}
     b = find_bounds(d)
@@ -83,7 +91,14 @@ def parse(d):
     stride, nv = r.u32(), r.u32(); es, n, data = r.bulk(); assert es == 12
     m["pos"] = np.frombuffer(data, "<f4").reshape(-1, 3); m["posStride"] = stride
     m["smvbStrip"] = r.raw(2); m["nTex"] = r.u32(); nv2 = r.u32(); m["fullUV"] = r.u32(); m["highTan"] = r.u32()
-    es, n, data = r.bulk(); assert es == 4, f"tangent elem {es}"; m["tangent"] = np.frombuffer(data, "<u4")   # 4 bytes per vertex (1.005)
+    es, n, data = r.bulk()
+    # Rebirth templates are not all identical: some use packed 4-byte tangents,
+    # while others retain the 8-byte FPackedNormal pair (TangentX + TangentZ).
+    # Conversion replaces this template stream with Remake's tangents in the
+    # 4-byte Rebirth 1.005 format, so parsing must preserve either input layout
+    # long enough for build.build() to replace it.
+    m["tangentElem"] = es
+    m["tangent"] = parse_tangent_data(es, n, data, nv)
     es, n, data = r.bulk(); m["uvElem"] = es
     m["uv"] = np.frombuffer(data, "<f2" if es == 4 else "<f4").reshape(nv, m["nTex"], 2).astype(np.float32)
     # skin weights

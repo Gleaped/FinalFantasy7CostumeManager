@@ -22,7 +22,6 @@ if not LIB:
 sys.path.insert(0, LIB)
 sys.path.append(os.path.join(LIB, "formats"))
 import numpy as np
-import registry
 import iostore, zen, rename, pakfile, conheader, loosepak, cityhash, dirindex, writer
 import modmesh, build, readerio, tex, dds, props
 
@@ -727,6 +726,15 @@ def convert(template_dir, mesh_dir, texture_dir, out_root, new, display_name=Non
     utoc = write_container(order, records, paks, f"{new}End-WindowsNoEditor", toc,
                            f"../../../End/Mods/{new}/Content/", root)
     tpak = glob.glob(os.path.join(template_dir, "Content", "Paks", "WindowsNoEditor", "*.pak"))[0]
+    # AssetRegistry support is only needed when building a new DressCode plugin. Keep
+    # it lazy so physics retrofits, mesh scans and the GUI can run without this optional
+    # converter-only dependency being present in the Mesh Patcher library.
+    try:
+        import registry
+    except ModuleNotFoundError as e:
+        if e.name == "assetreg":
+            raise RuntimeError("The Mesh Patcher library is missing assetreg.py. Reinstall/update the FFVII Rebirth Mesh Patcher library, then retry the conversion.") from e
+        raise
     pak, reg_rows = registry.carry_over(tpak, old, new, {r["name"].lower() for r in records.values()},
                                         {nname: pk[spid]["name"].replace(f"/{old}/", f"/{new}/")
                                          for spid, nname in clones.values()})

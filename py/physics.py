@@ -10,7 +10,7 @@ Two parts:
      physics-asset import is pointed at the matching BNM in the container. BodySliders'
      groups drive those same bones.
 """
-import os, sys, re, glob, shutil, functools, hashlib, time
+import struct, os, sys, re, glob, shutil, functools, hashlib, time, tempfile, uuid
 HERE = os.path.dirname(os.path.abspath(__file__))
 import convert                                   # sets up the Mesh Patcher lib path
 from convert import iostore, rename, cityhash, modmesh, build, template_looks, export_payload, splice_export
@@ -55,17 +55,48 @@ def container_status(game):
 
 
 def ensure_container(game, backups, log=print):
-    """Install (or update) the shared injected-BNM container. Returns its folder."""
+    """Install/update the shared physics container as one directory transaction.
+
+    The complete bundle is staged and hash-checked before the live folder is moved. If the
+    final directory swap fails, the previous folder is put back. A costume is never allowed
+    to commit references before this function has completed successfully.
+    """
     dst = os.path.join(game, "End", "Content", "Paks", "~mods", CONTAINER_DIR)
     st = container_status(game)
     if st == "unbundled": raise RuntimeError(f"the physics container is missing from {BUNDLE}")
     if st == "ok": return dst
-    if st == "old":
-        bk = os.path.join(backups, f"bodyphysics_before_update_{time.strftime('%Y%m%d_%H%M%S')}")
-        shutil.copytree(dst, bk); log(f"Backed up the older physics container to {bk}")
-    os.makedirs(dst, exist_ok=True)
-    for e in (".pak", ".ucas", ".utoc"): shutil.copy2(os.path.join(BUNDLE, BASE + e), dst)
-    log(f"Installed the body physics container to {dst}")
+    parent = os.path.dirname(dst)
+    os.makedirs(parent, exist_ok=True)
+    stage = os.path.join(parent, ".wardrobe-physics-stage-" + uuid.uuid4().hex)
+    displaced = os.path.join(parent, ".wardrobe-physics-old-" + uuid.uuid4().hex)
+    had_old = os.path.isdir(dst)
+    try:
+        shutil.copytree(BUNDLE, stage, ignore=shutil.ignore_patterns("__pycache__"))
+        for ext in (".pak", ".ucas", ".utoc"):
+            src = os.path.join(BUNDLE, BASE + ext)
+            staged = os.path.join(stage, BASE + ext)
+            if not os.path.isfile(staged) or _sha(src) != _sha(staged):
+                raise RuntimeError(f"staged shared physics file failed SHA-256 verification: {BASE + ext}")
+        if had_old:
+            os.makedirs(backups, exist_ok=True)
+            bk = os.path.join(backups, f"bodyphysics_before_update_{time.strftime('%Y%m%d_%H%M%S')}")
+            if os.path.exists(bk): bk += "_" + uuid.uuid4().hex[:8]
+            shutil.copytree(dst, bk)
+            log(f"Backed up the previous shared physics container to {bk}")
+            os.replace(dst, displaced)
+        try:
+            os.replace(stage, dst)
+        except Exception:
+            if had_old and os.path.isdir(displaced) and not os.path.exists(dst):
+                os.replace(displaced, dst)
+            raise
+        if os.path.isdir(displaced): shutil.rmtree(displaced, ignore_errors=True)
+    finally:
+        if os.path.isdir(stage): shutil.rmtree(stage, ignore_errors=True)
+        if os.path.isdir(displaced):
+            # This should only remain if the new folder committed and cleanup was interrupted.
+            if os.path.isdir(dst): shutil.rmtree(displaced, ignore_errors=True)
+    log(f"Installed/updated the verified body physics container at {dst}")
     return dst
 
 
@@ -92,12 +123,24 @@ def _has_chain(raw, regions=None):
     return not inject.addable_regions(modmesh.parse(pay), z.names, regions)
 
 
-def _can_chain(raw):
-    """True when the rig already has a chain or can take one. A weapon or prop that
-    shares the body's physics asset has neither, and must not be pointed at it."""
-    z, pay = export_payload(raw, mesh_export(raw)); m = modmesh.parse(pay)
-    have = {b["name"] for b in inject.bone_list(m, z.names)}
-    return any(v in have for v in inject.MARKERS.values()) or bool(inject.addable_regions(m, z.names))
+def _can_chain(raw, log=None, package_name=None):
+    """True only when a parseable skeletal mesh has, or can accept, body chains.
+
+    Some exports reference the same BNM as a character but are not skeletal meshes
+    (weapons, props, helper assets), and some mesh layouts are not supported by this
+    version of modmesh. Neither case should abort a full costume retrofit.
+    """
+    try:
+        z, pay = export_payload(raw, mesh_export(raw))
+        m = modmesh.parse(pay)
+        have = {b["name"] for b in inject.bone_list(m, z.names)}
+        return (any(v in have for v in inject.MARKERS.values())
+                or bool(inject.addable_regions(m, z.names)))
+    except (ValueError, AssertionError, IndexError, KeyError, struct.error) as exc:
+        if log:
+            label = package_name or "unidentified export"
+            log(f"  {label} is not a supported skeletal mesh ({exc}); skipped")
+        return False
 
 
 def _is_mesh(raw):
@@ -143,10 +186,16 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None, r
             if not hit: continue
             # every mesh pointing at the physics asset gets bones too, not only the listed
             # ones: the rename repoints them all (e.g. a mod's _Condition variant)
-            if p["name"].lower() not in meshes and not _is_mesh(raw): continue
-            if not _can_chain(raw):                    # a weapon or prop sharing the body's physics asset:
-                log(f"  {p['name'].rsplit('/', 1)[-1]} has no body bones (weapon or prop); left as it is")
-                continue                               # the rename still repoints it, like the game's own BNM
+            # Validate the export before parsing it, even when its package name is in
+            # the costume mesh list. Props/helper exports must not abort the full retrofit.
+            if not _is_mesh(raw):
+                log(f"  {p['name'].rsplit('/', 1)[-1]} is not a supported skeletal mesh; skipped")
+                continue
+            # Every valid mesh pointing at the physics asset gets bones too, not only
+            # explicitly listed meshes (e.g. a mod's _Condition variant).
+            if not _can_chain(raw, log=log, package_name=p["name"]):
+                log(f"  {p['name'].rsplit('/', 1)[-1]} has no compatible body rig; left unchanged")
+                continue
             stale = {old: nm for old, nm in hit.items() if old != LEAF[nm]}
             if not stale and _has_chain(raw, regions): continue           # already up to date
             for old, nm in stale.items():

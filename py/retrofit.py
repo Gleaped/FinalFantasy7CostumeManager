@@ -24,7 +24,7 @@ BodySliders presets are applied by writing BodySliders' own per-outfit file
 (BodySliders Presets\\_characters\\<mesh path>.json), which it loads when that outfit
 appears. The preset files themselves are only read.
 """
-import os, re, glob, json, shutil, time
+import os, re, glob, json, shutil, time, tempfile
 import convert                                   # sets up the Mesh Patcher lib path
 from convert import iostore, rename
 import physics
@@ -32,12 +32,18 @@ import meshformat as mf
 
 PC = {"PC0000": "Cloud", "PC0001": "Barret", "PC0002": "Tifa", "PC0003": "Aerith", "PC0004": "Red XIII",
       "PC0005": "Yuffie", "PC0006": "Cait Sith", "PC0007": "Vincent", "PC0008": "Cid"}
+# The bundled physics target table is the authoritative list of supported player rigs.
+# Populate IDs not in the original hard-coded roster (currently Zack and Sephiroth).
+for _target in physics.TARGETS:
+    _m = re.search(r"/(PC\d{4})_\d\d_([A-Za-z0-9]+)_", _target)
+    if _m:
+        PC.setdefault(_m.group(1), _m.group(2))
 SKIP_MODS = {"dresscode", "ff7rml", "ff7rmodmenu", "ff7rmodtoolsapi", "partymodmenu"}
 BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+?(PC\d{4})_\d\d[A-Za-z0-9_]*_BNM")
 VANILLA_MESH = re.compile(r"^/Game/Character/Player/PC\d{4}_\d\d_[A-Za-z0-9]+_[A-Za-z0-9_]+/Model/PC\d{4}_\d\d[A-Za-z0-9_]*$")
 MARKER_BYTES = {k: v.encode() for k, v in physics.inject.MARKERS.items()}
 
-SCAN_VERSION = 6                                  # bump when what a scan records changes
+SCAN_VERSION = 9                                  # invalidate older cached scan results after validation changes
 READY, HAS, NATIVE, UNSUPPORTED, STREAMED, NOPHYS, DONE = (
     "ready", "has physics", "native", "unsupported", "vanilla LODs", "no physics", "retrofitted")
 
@@ -249,13 +255,55 @@ def _check_unlocked(files):
 
 
 def _replace_all(pairs):
-    """Replace several files (src, dst) as one step: every dst is checked for a lock first, so
-    a running game can't leave a costume half replaced."""
+    """Commit a set of container files transactionally.
+
+    New bytes are staged beside each destination and checked before any destination is
+    replaced. If a later os.replace fails, every destination already swapped is restored
+    from a same-directory rollback copy. This avoids a .utoc/.ucas mismatch on failure.
+    """
     _check_unlocked([d for _, d in pairs])
-    for src, dst in pairs:
-        try: _replace_file(src, dst)
-        except PermissionError as e: raise RuntimeError(f"{dst} could not be replaced ({e.strerror}). Close the game and try again; "
-                                                        "the original is in the backup") from None
+    staged, rollback, committed = [], {}, []
+    try:
+        for src, dst in pairs:
+            parent = os.path.dirname(dst) or "."
+            fd, tmp = tempfile.mkstemp(prefix=".wardrobe-stage-", dir=parent)
+            os.close(fd)
+            shutil.copy2(src, tmp)
+            if os.path.getsize(tmp) != os.path.getsize(src):
+                raise RuntimeError(f"staged file size check failed for {os.path.basename(dst)}")
+            staged.append((tmp, dst))
+            if os.path.isfile(dst):
+                fd, rb = tempfile.mkstemp(prefix=".wardrobe-rollback-", dir=parent)
+                os.close(fd)
+                shutil.copy2(dst, rb)
+                rollback[dst] = rb
+            else:
+                rollback[dst] = None
+        for tmp, dst in staged:
+            os.replace(tmp, dst)
+            committed.append(dst)
+    except Exception as e:
+        failed_dst = locals().get("dst", "container file")
+        for dst in reversed(committed):
+            rb = rollback.get(dst)
+            try:
+                if rb and os.path.isfile(rb): os.replace(rb, dst)
+                elif os.path.exists(dst): os.remove(dst)
+            except OSError:
+                pass
+        if isinstance(e, PermissionError):
+            reason = e.strerror or str(e)
+            raise RuntimeError(f"{failed_dst} could not be replaced ({reason}). Close the game; originals remain in the backup") from None
+        raise
+    finally:
+        for tmp, _ in staged:
+            try:
+                if os.path.exists(tmp): os.remove(tmp)
+            except OSError: pass
+        for rb in rollback.values():
+            try:
+                if rb and os.path.exists(rb): os.remove(rb)
+            except OSError: pass
 
 
 def _container_files(utoc):
@@ -290,7 +338,12 @@ def update_format(c, out_root, backups, lib, record, log=print):
         if not mf.convert_container(u, tmp, lib, log=lambda s: log("  " + s)):
             raise RuntimeError("the Mesh Patcher found nothing to convert")
         nu = os.path.join(tmp, os.path.basename(u))
-        if mf.utoc_format(nu) == mf.OLD: raise RuntimeError("the converted copy still reads as 1.004; nothing was changed")
+        detected = mf.utoc_format(nu)
+        if detected != mf.NEW:
+            raise RuntimeError(f"the staged copy did not validate as the current 1.005 mesh format (detected {detected!r}); nothing was changed")
+        problems = rename.verify(nu)
+        if problems:
+            raise RuntimeError("the staged current-build container failed package verification: " + "; ".join(map(str, problems[:8])))
         keep = files[:2]                                     # .pak is unchanged and stays as it is
         _replace_all([(os.path.join(tmp, os.path.basename(f)), f) for f in keep])
         rel = [os.path.relpath(f, folder) for f in keep]
@@ -347,12 +400,21 @@ def retrofit(c, game, out_root, backups, record, prev=None, log=print, regions=N
     try:
         w = physics.inject_container(u, set(c["meshes"]), tmp, base, log, regions=regions)
         if w is None: raise RuntimeError("no mesh uses a supported physics asset")
+        detected = mf.utoc_format(w)
+        if detected != mf.NEW:
+            raise RuntimeError(f"physics output is not in the current 1.005 mesh format (detected {detected!r}); installed files were not changed")
+        problems = rename.verify(w)
+        if problems:
+            raise RuntimeError("physics output failed package verification: " + "; ".join(map(str, problems[:8])))
+        # Install/update the shared BNM container BEFORE any costume starts referencing it.
+        # A failed dependency copy must never leave the game with dangling physics imports.
+        shared_path = physics.ensure_container(game, backups, log)
         cf = _container_files(u)
         _replace_all([(os.path.join(tmp, os.path.basename(f)), f) for f in cf])
         files = [os.path.relpath(f, folder) for f in cf]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    shared = [physics.ensure_container(game, backups, log)]
+    shared = [shared_path]
     record(c["name"], dict(path=folder, utoc=u, inplace=True, kind=c["kind"], label=c["label"],
                            character=c["character"], backup=bk, files=files, body_physics=True,
                            first_install=False, shared=shared, time=time.strftime("%Y-%m-%d %H:%M")))

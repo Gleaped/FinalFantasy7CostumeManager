@@ -44,7 +44,7 @@ if os.name == "nt":
         _Popen_init(self, *a, **kw)
     subprocess.Popen.__init__ = _quiet_popen_init
 
-VERSION = "1.6.3"
+VERSION = "1.6.8"
 APP_NAME = "Wardrobe VII"
 APP_TAGLINE = "FF7 Costume Manager"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -138,6 +138,41 @@ def physics_supported(character):
     only on its rig (see retrofit-list)."""
     import physics as phys
     return _key(character) in {_key(c) for c in phys.CHARACTERS}
+
+
+def bulk_repair_characters():
+    """Return the character names represented by the bundled physics target table.
+
+    Read the small JSON directly so the GUI can populate its checkboxes even when the
+    external Mesh Patcher library is not installed yet.
+    """
+    path = os.path.join(ROOT, "physics", "targets.json")
+    try:
+        with open(path, encoding="utf-8") as stream:
+            targets = json.load(stream)
+    except (OSError, ValueError):
+        return []
+    names = set()
+    for package in targets:
+        match = re.search(r"/PC\d{4}_\d{2}_([A-Za-z0-9]+)_", package)
+        if match:
+            names.add(match.group(1))
+    return sorted(names, key=str.casefold)
+
+
+def _bulk_repair_scope(characters=None):
+    """Resolve user-selected character names to canonical names and normalized keys."""
+    available = bulk_repair_characters()
+    wanted = {_key(c) for c in (characters if characters is not None else available) if c}
+    selected = [c for c in available if _key(c) in wanted]
+    if not selected:
+        raise WardrobeError("Select at least one supported character before running bulk repair.")
+    return selected, {_key(c) for c in selected}
+
+
+def _candidate_in_bulk_scope(candidate, selected_keys):
+    """Unknown and unselected characters are deliberately outside bulk-repair scope."""
+    return bool(candidate.get("character")) and _key(candidate.get("character")) in selected_keys
 
 
 def parse_regions(spec):
@@ -794,6 +829,90 @@ def update_many(names=(), all_old=False, log=print):
     if all_old and not todo: log("Every installed costume is already in the 1.005 format.")
     else: log(f"Done: updated {len(ok)}" + (f", {len(bad)} failed" if bad else ""))
     return ok, bad
+
+
+def repair_all_bodies(log=print, characters=None):
+    """Bring selected enabled character meshes to 1.005 and add physics where supported.
+
+    `characters` is an iterable of names from bulk_repair_characters(). None means all
+    bundled target characters. Unknown-character mods are deliberately excluded rather
+    than guessed. Static validation cannot certify a live game launch.
+    """
+    import retrofit as rf
+    selected_names, selected_keys = _bulk_repair_scope(characters)
+    in_scope = lambda c: _candidate_in_bulk_scope(c, selected_keys)
+
+    changed_format, format_failed = [], []
+    changed_physics, physics_failed = [], []
+
+    # Keep the complete candidate list for update/retrofit routines that cross-reference
+    # sibling packages, but only mutate entries whose detected character is selected.
+    cands = retrofit_candidates(log)
+    enabled = [c for c in cands if c.get("enabled", True)]
+    scoped = [c for c in enabled if in_scope(c)]
+    skipped_unknown = [c for c in enabled if not c.get("character")]
+    skipped_other = [c for c in enabled if c.get("character") and not in_scope(c)]
+    log("Bulk repair character scope: " + ", ".join(selected_names))
+    log(f"Scope contains {len(scoped)} enabled mod(s); excluded {len(skipped_other)} other-character and {len(skipped_unknown)} unknown-character mod(s).")
+
+    # Phase 1: update only selected enabled pre-1.005 meshes.
+    outdated = [c for c in scoped if c.get("format") == OLD_FORMAT]
+    log(f"Phase 1/3: current-build conversion for {len(outdated)} selected outdated mod(s)")
+    for i, c in enumerate(outdated, 1):
+        log(f"[{i}/{len(outdated)}] {c['label']}")
+        try:
+            update_format(c, log=lambda s: log("  " + s), cands=cands)
+            changed_format.append(c)
+        except WardrobeError as e:
+            log(f"  FAILED: {e}"); format_failed.append(c)
+
+    # Phase 2: refresh scan; only selected, supported and eligible body meshes are touched.
+    cands = retrofit_candidates(log)
+    scoped = [c for c in cands if c.get("enabled", True) and in_scope(c)]
+    dependency_error = None
+    if any(c.get("status") == rf.DONE for c in scoped):
+        try:
+            import physics as phys
+            phys.ensure_container(GAME, BACKUPS, log)
+        except Exception as e:
+            dependency_error = f"shared physics container could not be verified/updated: {type(e).__name__}: {e}"
+            log("WARNING: " + dependency_error)
+    eligible = [c for c in scoped if physics_supported(c.get("character")) and c.get("status") == rf.READY]
+    if dependency_error:
+        log("New physics injection skipped until the shared dependency is repaired.")
+        physics_failed.extend(eligible)
+        eligible = []
+    log(f"Phase 2/3: body physics for {len(eligible)} selected eligible costume(s); already-physics, unsupported, disabled and non-body mods are left alone")
+    for i, c in enumerate(eligible, 1):
+        log(f"[{i}/{len(eligible)}] {c['label']} ({c.get('character') or 'unknown character'})")
+        try:
+            retrofit(c, log=lambda s: log("  " + s), cands=cands, redo=False, regions=None)
+            changed_physics.append(c)
+        except WardrobeError as e:
+            log(f"  FAILED: {e}"); physics_failed.append(c)
+
+    # Phase 3: invalidate cache, rescan disk and report only selected characters.
+    try:
+        if os.path.isfile(SCAN_CACHE): os.remove(SCAN_CACHE)
+    except OSError: pass
+    final_all = retrofit_candidates(log)
+    final = [c for c in final_all if c.get("enabled", True) and in_scope(c)]
+    old_left = [c for c in final if c.get("format") == OLD_FORMAT]
+    unreadable = [c for c in final if c.get("format") == "?"]
+    physics_errors = [c for c in final if c.get("status") in (rf.UNSUPPORTED, rf.STREAMED)]
+    not_supported = [c for c in final if c.get("status") == rf.NOPHYS]
+    log("Phase 3/3: on-disk verification of selected characters")
+    log(f"Current format: {len(final) - len(old_left) - len(unreadable)} current/no-mesh; {len(old_left)} outdated remain; {len(unreadable)} unreadable")
+    log(f"Physics: {len(changed_physics)} newly patched; {sum(1 for c in final if c.get('status') in (rf.DONE, rf.HAS, rf.NATIVE))} already/native; {len(physics_errors)} unsupported/streamed; {len(not_supported)} no supported body physics asset")
+    if old_left: log("WARNING: outdated mods remain: " + ", ".join(c['label'] for c in old_left[:20]))
+    if unreadable: log("WARNING: unreadable mods remain: " + ", ".join(c['label'] for c in unreadable[:20]))
+    if physics_errors: log("INFO: not modified (unsupported/streamed): " + ", ".join(c['label'] for c in physics_errors[:20]))
+    return dict(characters=selected_names, candidates=final, format_updated=changed_format,
+                format_failed=format_failed, physics_updated=changed_physics, physics_failed=physics_failed,
+                outdated_remaining=old_left, unreadable=unreadable,
+                unsupported_physics=physics_errors, no_physics_asset=not_supported,
+                dependency_error=dependency_error, excluded_other=skipped_other,
+                excluded_unknown=skipped_unknown)
 
 
 def presets():

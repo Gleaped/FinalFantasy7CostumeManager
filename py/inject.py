@@ -32,19 +32,22 @@ SKIP_SLOTS = ("Hair", "Head", "Eye", "Lash", "Brow", "Mouth", "Teeth", "Tongue")
 ARM_BONES = ("UpperArm", "Elbow", "ForeArm", "Hand", "Finger", "Thumb", "Neck", "Head")
 # Chest weight profile, from a converted Remake body that moves well:
 # ~0.9 on a_Phy within 7 of the tip, fading to nothing by 14.
-W_MAX, R0, R1 = 0.85, 6.5, 13.5
-MAX_SHIFT = 10.0
-W_TOTAL = 0.85                                        # most any vertex gives to all chains together
+# Conservative v1.6.7 skin influence profiles. These tune how much of the existing
+# body follows each added chain; actual Bonamik damping/limits live in the opaque
+# bundled BNM assets and are deliberately not guessed here.
+W_MAX, R0, R1 = 0.68, 6.5, 14.0
+MAX_SHIFT = 8.0
+W_TOTAL = 0.76                                        # hard cap across all added chains
 
 # key, bone prefix, parent bone ({s} = side), sides, BNM group, falloff (W_MAX, R0, R1)
 REGIONS = [
-    dict(key="chest", part="Breast", parent="C_Spine_d", sides="LR", group="Bust", fall=(W_MAX, R0, R1)),
-    dict(key="hips", part="Butt", parent="C_Hip_a", sides="LR", group="Butt", fall=(0.8, 7.0, 15.0),
-         cone=dict(mLimitY=8.0, mLimitZ=6.0)),
-    dict(key="thighs", part="Thigh", parent="{s}_UpperLeg_a", sides="LR", group="Thigh", fall=(0.55, 5.0, 11.0),
+    dict(key="chest", part="Breast", parent="C_Spine_d", sides="LR", group="Bust", fall=(W_MAX, 6.0, 14.0)),
+    dict(key="hips", part="Butt", parent="C_Hip_a", sides="LR", group="Butt", fall=(0.72, 6.0, 17.0),
+         cone=dict(mLimitY=7.0, mLimitZ=5.5)),
+    dict(key="thighs", part="Thigh", parent="{s}_UpperLeg_a", sides="LR", group="Thigh", fall=(0.62, 5.0, 13.0),
          cone=dict(mLimitY=5.0, mLimitZ=5.0)),
-    dict(key="belly", part="Belly", parent="C_Spine_a", sides="C", group="Belly", fall=(0.5, 5.0, 12.0),
-         cone=dict(mLimitY=5.0, mLimitZ=5.0)),
+    dict(key="belly", part="Belly", parent="C_Spine_a", sides="C", group="Belly", fall=(0.32, 5.0, 11.0),
+         cone=dict(mLimitY=4.0, mLimitZ=4.0)),
 ]
 REGION_KEYS = ("chest", "hips", "thighs", "belly")
 REGION_NAMES = {"chest": "Chest", "hips": "Hips", "thighs": "Thighs", "belly": "Belly"}
@@ -212,7 +215,23 @@ def _quant(ws):
     return q
 
 def _smooth(d, r0, r1):
-    f = np.clip((r1 - d) / (r1 - r0), 0, 1); return f * f * (3 - 2 * f)
+    """Smooth radial falloff: full influence inside r0, zero outside r1."""
+    f = np.clip((r1 - d) / (r1 - r0), 0, 1)
+    return f * f * (3 - 2 * f)
+
+
+def _gate_above(v, start, end):
+    """Continuous 0->1 mask as v moves from start to end."""
+    return 1.0 - _smooth(np.asarray(v, dtype=float), start, end)
+
+
+def _gate_below(v, full, zero):
+    """Continuous 1->0 mask as v moves from full to zero."""
+    return _smooth(np.asarray(v, dtype=float), full, zero)
+
+
+def _side_gate(pos, side, inner=-1.5, outer=1.5):
+    return _gate_above(pos[:, 1] * (-1 if side == "L" else 1), inner, outer)
 
 
 def inject_mesh(m, names, log=print, regions=None):
@@ -256,25 +275,24 @@ def inject_mesh(m, names, log=print, regions=None):
                 b = np.array([tip[0], sg * tip[1], tip[2]]) - (TIFA_TIP - TIFA_B) * np.array([1, sg, 1])
                 pl[side] = (b, np.array(TIFA_SPO_WQ[side]), np.array([tip[0], sg * tip[1], tip[2]]))
             place[k] = pl
-            masks[k] = lambda sg, _st=st: keep & (pos[:, 0] > _st[0]) & (armw < 0.25) & np.clip((pos[:, 1] * sg + 1.5) / 3.0, 0, 1).astype(bool)
+            masks[k] = lambda sg, _st=st: keep.astype(float) * _gate_above(pos[:, 0], _st[0] - 2.0, _st[0] + 2.0) * (armw < 0.25) * _side_gate(pos, "L" if sg < 0 else "R")
             continue
         if k == "hips":
             hip = P("C_Hip_a"); tips = hips_tips(pos, keep2, hip)
             dirs = {s: np.array([-0.93, sg * 0.25, -0.25]) for s, sg in (("L", -1), ("R", 1))}
-            masks[k] = lambda sg, _h=hip: keep2 & (pos[:, 0] < _h[0] + 2) & (pos[:, 2] < _h[2] + 6) & (pos[:, 1] * sg > -1.5)
+            masks[k] = lambda sg, _h=hip: keep2.astype(float) * _gate_below(pos[:, 0], _h[0] + 1.0, _h[0] + 6.0) * _gate_below(pos[:, 2], _h[2] + 5.0, _h[2] + 10.0) * _side_gate(pos, "L" if sg < 0 else "R", -2.5, 1.5)
         elif k == "thighs":
             legs = [(P(f"{s}_UpperLeg_a"), P(f"{s}_Foreleg_a") if f"{s}_Foreleg_a" in idx else P(f"{s}_UpperLeg_a") - [0, 0, 36])
                     for s in "LR"]
             tips = thigh_tips(pos, keep2, legs); hip = P("C_Hip_a")
             dirs = {s: THIGH_DIR * [1, sg, 1] for s, sg in (("L", -1), ("R", 1))}
-            masks[k] = lambda sg, _h=hip, _l=legs: keep2 & (pos[:, 1] * sg > 1.0) & (pos[:, 2] < _h[2] - 4) & \
-                (np.linalg.norm(pos[:, :2] - _l[(sg + 1) // 2][0][:2], axis=1) < 14)
+            masks[k] = lambda sg, _h=hip, _l=legs: keep2.astype(float) * _side_gate(pos, "L" if sg < 0 else "R", -0.5, 3.0) * _gate_below(pos[:, 2], _h[2] - 3.0, _h[2] + 1.0) * _gate_below(np.linalg.norm(pos[:, :2] - _l[(sg + 1) // 2][0][:2], axis=1), 12.0, 17.0)
         else:   # belly
             hip, spa = P("C_Hip_a"), P("C_Spine_a")
             spb = P("C_Spine_b") if "C_Spine_b" in idx else spa + [0, 0, 8]
             tips = belly_tip(pos, keep2, hip, spa, spb)
             dirs = {"C": np.array([1.0, 0, -0.15])}
-            masks[k] = lambda sg, _h=hip, _a=spa: keep2 & (pos[:, 0] > _a[0]) & (pos[:, 2] > _h[2])
+            masks[k] = lambda sg, _h=hip, _a=spa: keep2.astype(float) * _gate_above(pos[:, 0], _a[0] - 2.0, _a[0] + 2.0) * _gate_above(pos[:, 2], _h[2] - 2.0, _h[2] + 3.0)
         par0 = P(r["parent"].format(s=r["sides"][0]))
         if tips is None or any(np.linalg.norm(tips[s] - P(r["parent"].format(s=s))) > 30 for s in tips):
             log(f"  {REGION_NAMES[k].lower()}: could not find that part of the body; bones added without weight")
@@ -323,9 +341,10 @@ def inject_mesh(m, names, log=print, regions=None):
             if c is None: continue
             sg = -1 if s == "L" else 1
             f = _smooth(np.linalg.norm(pos - c, axis=1), r0, r1)
-            if r["key"] == "chest": f = f * np.clip((pos[:, 1] * sg + 1.5) / 3.0, 0, 1)
-            elif r["sides"] != "C": f = f * np.clip((pos[:, 1] * sg + 1.5) / 3.0, 0, 1)
-            wa[new_idx[chain_names(r, s)[1]]] = np.where(masks[r["key"]](sg), wmax * f, 0.0)
+            # Region masks are continuous floats, not boolean cut-outs: this avoids
+            # visible weight seams at the pelvis, side split and thigh boundary.
+            gate = np.asarray(masks[r["key"]](sg), dtype=float)
+            wa[new_idx[chain_names(r, s)[1]]] = wmax * f * np.clip(gate, 0.0, 1.0)
     if wa:
         tot = sum(wa.values()); over = tot > W_TOTAL
         for g in wa: wa[g][over] *= W_TOTAL / tot[over]
@@ -364,7 +383,7 @@ def inject_mesh(m, names, log=print, regions=None):
         s["maxInf"] = min(K, mx)
     m["swData"] = sw.tobytes()
     log(f"  added {len(new_idx)} bones ({', '.join(REGION_NAMES[r['key']].lower() for r in todo)}); "
-        f"{moved} vertices now follow them")
+        f"{moved} vertices now follow them; total added influence capped at {W_TOTAL:.2f}")
     return True
 
 

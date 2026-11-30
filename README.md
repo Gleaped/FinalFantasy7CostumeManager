@@ -29,8 +29,8 @@ See [HELP.md](HELP.md) for the full guide.
 The Python side runs as is: double-click `WardrobeVII.bat`, or run `python py\wardrobe.py gui`. To build the exe:
 
 ```
-pip install pyinstaller numpy
-python -m PyInstaller WardrobeVII.spec
+python -m pip install -r requirements-build.txt
+python -m PyInstaller --clean --noconfirm WardrobeVII.spec
 ```
 
 `dist\WardrobeVII.exe` then goes next to `HELP.md`, `physics\` and `reader\`.
@@ -38,11 +38,23 @@ python -m PyInstaller WardrobeVII.spec
 The reader is a small .NET 10 program built on CUE4Parse:
 
 ```
-cd reader
-dotnet build -c Release -p:DebugType=None
+dotnet publish reader/WardrobeReader.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -o reader/bin/Release/net10.0
 ```
 
 The output goes to `reader\bin\Release\net10.0`, where the Python code expects it.
+
+
+## Bulk repair by character
+
+On the Costumes page, the **Bulk repair characters** checkboxes scope **Repair & validate all** to the selected characters. Use **All** or **None** to change the selection quickly. Both the pre-1.005 format update and physics retrofit are restricted to checked characters; mods with unknown character identity are excluded rather than guessed. The report lists only the selected character scope. This is an offline structural check, not a guarantee of game-launch compatibility.
+
+## Body-physics tuning (1.6.7)
+
+Version 1.6.7 uses smoother, region-aware skin-weight falloffs, reduces chest and belly influence, modestly increases thigh influence, broadens buttock blending and caps the combined influence of added chains. See [PHYSICS_TUNING_1.6.7.md](PHYSICS_TUNING_1.6.7.md) for the exact tuning and important collision/clipping limitations. These changes do not modify cooked Bonamik damping or add unverified collision bodies.
+
+## Automated Windows releases
+
+Merging a pull request into `main` (or pushing directly to `main`) runs `.github/workflows/release.yml`. Pull requests build and test the Windows x64 package but do not publish a release. Successful commits to `main` publish a versioned GitHub Release containing `WardrobeVII.exe`, the self-contained `WardrobeReader` runtime, the complete `physics` payload, documentation and a SHA-256 checksum. The build uses Python 3.12 and .NET 10 on `windows-2022`.
 
 ## Layout
 
@@ -57,3 +69,15 @@ The output goes to `reader\bin\Release\net10.0`, where the Python code expects i
 Wardrobe VII is a fan-made tool and is not affiliated with or endorsed by Square Enix. It ships no game files apart from the small physics container described in THIRD_PARTY.txt, and no encryption keys. Only use it with games you own.
 
 Licensed under the MIT License (see LICENSE). Third-party components keep their own licenses (see THIRD_PARTY.txt).
+
+
+### Repair & validate all (Rebirth)
+
+The Costumes page includes **Repair & validate all**. With the game closed, it updates every enabled pre-1.005 skeletal-mesh mod to the repository's current 1.005 layout, then adds body physics only to supported costumes whose rigs pass the eligibility scan. Disabled mods, unsupported rigs, streamed-LOD meshes, unreadable packages and meshes that already have physics are not force-patched.
+
+Each conversion is built in a temporary directory, checked for the expected 1.005 format and package verification, and backed up before commit. Physics output is checked before commit, and the shared physics container is installed or updated before the costume files are allowed to reference it. Multi-file replacements are staged and rolled back if a replacement fails. A final on-disk scan reports remaining outdated or unreadable mods. This is structural validation, not a guarantee of runtime stability: a clean launch still needs to be tested in the game with other mods isolated.
+
+
+## Costume character filtering (1.6.8)
+
+The character control in the Costumes filter row is a multi-select menu. Select any combination of characters, use Select all or Clear selection, and the table refreshes after every change. Selections persist across rescans; newly discovered characters are included by default. The separate bulk-repair character checkbox panel has been removed. Bulk repair continues to cover all supported characters.

@@ -1,0 +1,141 @@
+name: Build and release Wardrobe VII
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    name: Windows x64 build, tests and release
+    runs-on: windows-2022
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-build.txt
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Python build dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-build.txt
+
+      - name: Compile Python sources
+        shell: pwsh
+        run: |
+          python -m compileall -q py tests
+
+      - name: Run unit tests
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -v
+
+      - name: Validate bundled physics payload
+        shell: pwsh
+        run: |
+          $required = @(
+            'physics/targets.json',
+            'physics/z_WardrobePhysics_P.pak',
+            'physics/z_WardrobePhysics_P.ucas',
+            'physics/z_WardrobePhysics_P.utoc'
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path $file -PathType Leaf)) { throw "Required release file missing: $file" }
+          }
+          $targets = Get-Content 'physics/targets.json' -Raw | ConvertFrom-Json
+          if ($targets.PSObject.Properties.Count -lt 1) { throw 'Physics targets table is empty.' }
+
+      - name: Publish self-contained WardrobeReader
+        shell: pwsh
+        run: |
+          dotnet publish reader/WardrobeReader.csproj `
+            --configuration Release `
+            --runtime win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:DebugType=None `
+            --output reader/bin/Release/net10.0
+          if (-not (Test-Path 'reader/bin/Release/net10.0/WardrobeReader.exe')) {
+            throw 'WardrobeReader.exe was not produced.'
+          }
+
+      - name: Build WardrobeVII.exe
+        shell: pwsh
+        run: |
+          python -m PyInstaller --clean --noconfirm WardrobeVII.spec
+          if (-not (Test-Path 'dist/WardrobeVII.exe')) { throw 'PyInstaller did not produce WardrobeVII.exe.' }
+
+      - name: Assemble complete portable release
+        id: package
+        shell: pwsh
+        run: |
+          $version = python -c "import sys; sys.path.insert(0, 'py'); import wardrobe; print(wardrobe.VERSION)"
+          $tag = "v$version-main.$env:GITHUB_RUN_NUMBER"
+          $root = Join-Path $PWD 'release/WardrobeVII'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Copy-Item 'dist/WardrobeVII.exe' $root
+          Copy-Item 'HELP.md','README.md','PHYSICS_TUNING_1.6.7.md','THIRD_PARTY.txt','LICENSE','WardrobeVII.bat' $root
+          Copy-Item 'physics' (Join-Path $root 'physics') -Recurse
+          $readerDest = Join-Path $root 'reader/bin/Release/net10.0'
+          New-Item -ItemType Directory -Force -Path $readerDest | Out-Null
+          Copy-Item 'reader/bin/Release/net10.0/*' $readerDest -Recurse -Force
+          if (-not (Test-Path (Join-Path $readerDest 'WardrobeReader.exe'))) { throw 'Reader missing from release layout.' }
+          $zip = "release/WardrobeVII-$version-windows-x64.zip"
+          Compress-Archive -Path (Join-Path $root '*') -DestinationPath $zip -CompressionLevel Optimal -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path $zip -Leaf)" | Set-Content 'release/SHA256SUMS.txt' -Encoding ascii
+          "version=$version" | Out-File $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File $env:GITHUB_OUTPUT -Append
+          "zip=$zip" | Out-File $env:GITHUB_OUTPUT -Append
+
+      - name: Upload build artifact (including pull requests)
+        uses: actions/upload-artifact@v4
+        with:
+          name: WardrobeVII-windows-x64-${{ steps.package.outputs.version }}
+          path: |
+            release/WardrobeVII-${{ steps.package.outputs.version }}-windows-x64.zip
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub release for main-branch commits
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.package.outputs.tag }}
+          name: Wardrobe VII ${{ steps.package.outputs.version }} (main build ${{ github.run_number }})
+          body: |
+            Automated Windows x64 release built from commit ${{ github.sha }}.
+
+            **Included**
+            - WardrobeVII.exe (PyInstaller, windowed application)
+            - Self-contained WardrobeReader.exe and runtime dependencies
+            - Bundled physics containers and target manifest
+            - HELP.md, README.md, license and third-party notices
+
+            Extract the complete ZIP as a folder. Keep the `reader` and `physics` directories beside `WardrobeVII.exe`.
+            Verify the ZIP using `SHA256SUMS.txt`.
+
+            Build and static tests run in GitHub Actions; the release has not been tested against a live game installation.
+          files: |
+            ${{ steps.package.outputs.zip }}
+            release/SHA256SUMS.txt
+          draft: false
+          prerelease: false
+          make_latest: true

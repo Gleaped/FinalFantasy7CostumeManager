@@ -9,6 +9,7 @@ from tkinter import ttk, filedialog, messagebox
 import tkinter.font as tkfont
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wardrobe
+from character_filter import matches_character_filter, update_character_selection
 import manage
 import remakemods
 
@@ -570,9 +571,16 @@ class App(tk.Tk):
         se = ttk.Entry(top, textvariable=self.jsearch, width=22); se.pack(side="left", padx=10)
         self._placeholder(se, self.jsearch, self.JPH)
         self.jfilter.trace_add("write", lambda *a: self.fill_costumes()); self.jsearch.trace_add("write", lambda *a: self.fill_costumes())
-        self.jchar = tk.StringVar(value=self.JALLCHARS)
-        self.jcbox = ttk.Combobox(top, textvariable=self.jchar, values=(self.JALLCHARS,), state="readonly", width=16)
-        self.jcbox.pack(side="left"); self.jchar.trace_add("write", lambda *a: self.fill_costumes())
+        # Character filtering belongs to the main filter row. Keep a persistent
+        # multi-selection and rebuild its menu when a scan discovers new characters.
+        self.jchar_selected = set()
+        self.jchar_vars = {}
+        self.jchar_values = ()
+        self.jcbox = ttk.Menubutton(top, text="Characters: All", style="Ghost.TButton")
+        self.jcmenu = tk.Menu(self.jcbox, tearoff=False, bg=CARD2, fg=TEXT,
+                              activebackground=ACCENT_LO, activeforeground=TEXT)
+        self.jcbox["menu"] = self.jcmenu
+        self.jcbox.pack(side="left", padx=(0, 6))
         self.jcount = tk.Label(top, text="", bg=BG, fg=MUTED, font=self.f_small); self.jcount.pack(side="left", padx=6)
         self.jrescan = ttk.Button(top, text="Scan again", style="Ghost.TButton", command=self.do_jscan); self.jrescan.pack(side="right")
         self.addphys = tk.BooleanVar(value=False)
@@ -602,6 +610,7 @@ class App(tk.Tk):
         self.jpreset.trace_add("write", lambda *a: self.jsel_changed())
         self.jpgo = ttk.Button(opt, text="Apply preset to selected", style="Ghost.TButton", command=self.do_jpreset, state="disabled")
         self.jpgo.pack(side="left", padx=8)
+
         body = self.card(c, fill="both", expand=True); self.jbody = body.master.master
         pv = tk.Frame(body, bg=CARD, width=270); pv.pack(side="right", fill="y", padx=(14, 0)); pv.pack_propagate(False)
         box = tk.Frame(pv, bg=CARD2, width=256, height=256); box.pack(anchor="n", pady=(2, 10)); box.pack_propagate(False)
@@ -633,6 +642,8 @@ class App(tk.Tk):
         self.fgo = ttk.Button(bar, text="Update to 1.005", style="Accent.TButton", command=self.do_update, state="disabled"); self.fgo.pack(side="left", padx=(0, 8))
         self.jgo = ttk.Button(bar, text="Add physics", style="Accent.TButton", command=self.do_physics, state="disabled"); self.jgo.pack(side="left")
         self.ongo = ttk.Button(bar, text="Turn off", style="Ghost.TButton", command=self.do_toggle, state="disabled"); self.ongo.pack(side="left", padx=(8, 0))
+        self.jrepair = ttk.Button(bar, text="Repair & validate selected", style="Ghost.TButton", command=self.do_repair_all)
+        self.jrepair.pack(side="left", padx=(12, 0))
         self.addgo = ttk.Button(bar, text="Add downloaded mod…", style="Accent.TButton", command=self.do_add); self.addgo.pack(side="right")
         self.jwith = ttk.Checkbutton(bar, text="with physics", variable=self.addphys, style="Bg.TCheckbutton")
         self.jwith.pack(side="right", padx=(0, 12))
@@ -653,7 +664,6 @@ class App(tk.Tk):
             if not var.get(): var.set(text); entry.config(foreground=FAINT)
         entry.bind("<FocusIn>", on); entry.bind("<FocusOut>", off); off()
 
-    JALLCHARS = "All characters"
     JCOLS = ("#0", "on", "format", "status", "character", "kind", "detail")
 
     def _set_regions(self, on):
@@ -698,11 +708,68 @@ class App(tk.Tk):
         m.tk_popup(e.x_root, e.y_root)
 
     def _colfilter(self, col, v):
-        if col is None: self.jcolf.clear()
-        elif v is None: self.jcolf.pop(col, None)
-        else: self.jcolf[col] = v
-        if col == "character": self.jchar.set(v or self.JALLCHARS)
-        else: self.fill_costumes()
+        if col is None:
+            self.jcolf.clear()
+            self._select_all_characters()
+        elif col == "character":
+            if v is None:
+                self._select_all_characters()
+            else:
+                self.jchar_selected = {v}
+                self._sync_character_menu()
+        elif v is None:
+            self.jcolf.pop(col, None)
+        else:
+            self.jcolf[col] = v
+        self.fill_costumes()
+
+    def _refresh_character_filter(self, chars):
+        """Keep selections across rescans and include newly discovered characters."""
+        chars = tuple(chars)
+        if chars != self.jchar_values:
+            self.jchar_selected = update_character_selection(
+                self.jchar_selected, self.jchar_values, chars)
+            self.jchar_values = chars
+            self.jchar_vars = {name: tk.BooleanVar(value=name in self.jchar_selected) for name in chars}
+            self.jcmenu.delete(0, "end")
+            self.jcmenu.add_command(label="Select all", command=self._select_all_characters)
+            self.jcmenu.add_command(label="Clear selection", command=self._clear_character_selection)
+            self.jcmenu.add_separator()
+            for name in chars:
+                self.jcmenu.add_checkbutton(label=name, variable=self.jchar_vars[name],
+                                            command=lambda n=name: self._toggle_character(n))
+        self._sync_character_menu()
+
+    def _sync_character_menu(self):
+        for name, var in self.jchar_vars.items():
+            var.set(name in self.jchar_selected)
+        if not self.jchar_values or set(self.jchar_values).issubset(self.jchar_selected):
+            label = "Characters: All"
+        elif not self.jchar_selected:
+            label = "Characters: None"
+        elif len(self.jchar_selected) == 1:
+            label = "Characters: " + next(iter(self.jchar_selected))
+        else:
+            label = f"Characters: {len(self.jchar_selected)} selected"
+        self.jcbox.configure(text=label)
+
+    def _toggle_character(self, name):
+        if name in self.jchar_selected:
+            self.jchar_selected.remove(name)
+        else:
+            self.jchar_selected.add(name)
+        self._sync_character_menu()
+        self.fill_costumes()
+
+    def _select_all_characters(self):
+        self.jchar_selected = set(self.jchar_values)
+        self._sync_character_menu()
+        self.fill_costumes()
+
+    def _clear_character_selection(self):
+        self.jchar_selected.clear()
+        self._sync_character_menu()
+        self.fill_costumes()
 
     def _jvalues(self, c):
         """What each column shows for costume c (also used to sort and filter)."""
@@ -748,12 +815,13 @@ class App(tk.Tk):
 
     def game_changed(self):
         rm = self._remake()
-        for w in (self.jopt, self.fgo, self.jgo, self.jwith, self.jall, self.fall): w.pack_forget()
+        for w in (self.jopt, self.fgo, self.jgo, self.jwith, self.jall, self.fall, self.jrepair): w.pack_forget()
         if not rm:
-            self.jopt.pack(fill="x", pady=(0, 10), before=self.jbody)
+            self.jopt.pack(fill="x", pady=(0, 8), before=self.jbody)
             self.fgo.pack(side="left", padx=(0, 8), before=self.ongo); self.jgo.pack(side="left", before=self.ongo)
             self.jwith.pack(side="right", padx=(0, 12))
             self.jall.pack(side="right", padx=8); self.fall.pack(side="right")
+            self.jrepair.pack(side="left", padx=(12, 0))
         self.ongo.pack_configure(padx=(0 if rm else 8, 0))
         self.jtree.column("#0", width=220 if rm else 320)
         self.jdesc["text"] = self.JDESC_RM if rm else self.jdesc_rb
@@ -780,13 +848,16 @@ class App(tk.Tk):
             if f == self.JFILTERS[3]: return on and bool(c.get("conflicts"))
             return True
         chars = sorted({c["character"] for c in self.jcands if c.get("character")}, key=str.lower)
-        self.jcbox["values"] = (self.JALLCHARS,) + tuple(chars)
-        ch = self.jchar.get()
-        if ch != self.JALLCHARS: self.jcolf["character"] = ch
-        else: self.jcolf.pop("character", None)
+        self._refresh_character_filter(chars)
+        # Character filtering is exclusively managed by the multi-select control;
+        # discard any stale legacy single-value column filter.
+        self.jcolf.pop("character", None)
+        selected_chars = set(self.jchar_selected)
         vals = {id(c): self._jvalues(c) for c in self.jcands}
-        rows = [c for c in self.jcands if keep(c) and (not q or q in c["label"].lower() or q in str(c["character"]).lower())
-                and all(vals[id(c)][k] == v for k, v in self.jcolf.items())]
+        rows = [c for c in self.jcands if keep(c) and
+                matches_character_filter(c.get("character"), selected_chars, chars) and
+                (not q or q in c["label"].lower() or q in str(c["character"]).lower()) and
+                all(vals[id(c)][k] == v for k, v in self.jcolf.items() if k != "character")]
         rows.sort(key=lambda c: (c.get("format") != OLD, order.get(c["status"], 9), c["label"].lower()))
         if self.jsort:
             col, desc = self.jsort
@@ -804,8 +875,8 @@ class App(tk.Tk):
             self.jtree.insert("", "end", iid=iid, text="  " + c["label"], tags=(tag,),
                               values=tuple(v[k] for k in self.JCOLS[1:]), **kw)
         if not rows and self.jcands:
-            self.jtree.insert("", "end", iid="__none", text="   Nothing matches. Try Everything" +
-                              (", All characters or right-click a heading → Show all." if self.jcolf else "."), tags=("dim",))
+            hint = " Select at least one character." if not selected_chars else "."
+            self.jtree.insert("", "end", iid="__none", text="   Nothing matches. Try Everything" + hint, tags=("dim",))
         ready = sum(1 for c in self.jcands if c["status"] == "ready")
         old = sum(1 for c in self.jcands if c.get("format") == OLD)
         off = sum(1 for c in self.jcands if c.get("enabled") is False)
@@ -1062,6 +1133,38 @@ class App(tk.Tk):
         self.say(self.jlog, "Updating to the 1.005 format", "head")
         self.fgo["state"] = "normal"; self.job(run, self.jlog, [self.fgo, self.jgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
 
+    def do_repair_all(self):
+        """Repair enabled Rebirth body mods across all supported characters."""
+        if self.jbusy or self._remake(): return
+        if not messagebox.askyesno(APP,
+            "Repair and validate enabled Rebirth body mods for all supported characters?\n\n"
+            "This will:\n"
+            "• Convert detected pre-1.005 meshes for all identifiable characters.\n"
+            "• Add chest, hips, thighs and belly physics to supported costumes that can accept it.\n"
+            "• Exclude costumes whose character cannot be identified.\n"
+            "• Leave disabled, unsupported, unreadable, streamed-LOD and already-physics assets alone.\n"
+            "• Back up originals before changing files and validate staged containers before committing.\n\n"
+            "Close Final Fantasy VII Rebirth and let Vortex finish deploying first. This checks asset structure; it cannot guarantee a successful game launch or compatibility with unrelated mods."):
+            return
+        self.jbusy = True
+        self.say(self.jlog, "Repairing Rebirth body mods across supported characters", "head")
+        def run(lg):
+            return wardrobe.repair_all_bodies(log=lg)
+        def finished(result):
+            self.jbusy = False
+            if result:
+                nf = len(result.get("format_failed", []))
+                np = len(result.get("physics_failed", []))
+                old = len(result.get("outdated_remaining", []))
+                unread = len(result.get("unreadable", []))
+                if nf or np or old or unread:
+                    self.say(self.jlog, f"Completed with warnings: {nf} format conversion failures, {np} physics failures, {old} outdated and {unread} unreadable mod(s). See the log; these were not reported as safe.", "warn")
+                else:
+                    self.say(self.jlog, "Static validation completed for all supported characters: readable enabled meshes are current-format; eligible physics updates were validated. A live game launch is still required to confirm runtime stability.", "ok")
+            self.do_jscan()
+            self.fill_installed()
+        self.job(run, self.jlog, [self.jrepair, self.jgo, self.fgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
+
     def do_jpreset(self):
         if self.jbusy: return
         preset = self._jpreset()
@@ -1205,7 +1308,7 @@ class App(tk.Tk):
         rbar = ttk.Frame(rb, style="Card.TFrame"); rbar.pack(fill="x", pady=(10, 0))
         self.rbgo = ttk.Button(rbar, text="Cache Rebirth outfits", style="Small.Ghost.TButton", command=self.do_rbcache); self.rbgo.pack(side="left")
         self.rbclr = ttk.Button(rbar, text="Clear", style="Small.Ghost.TButton", command=self.do_rbclear); self.rbclr.pack(side="left", padx=6)
-        ttk.Button(rbar, text="Folder", style="Small.Ghost.TButton", command=lambda: self.open_dir(__import__("rb2rm").REBIRTH_CACHE)).pack(side="right")
+        ttk.Button(rbar, text="Folder", style="Small.Ghost.TButton", command=self.open_rb_cache_folder).pack(side="right")
         self.clog = self.logbox(right)
         self.say(self.clog, "Scan downloads checks a folder of Remake costume downloads and marks which ones need the cache.", "dim")
         self.cache_status()
@@ -1213,20 +1316,37 @@ class App(tk.Tk):
     def cache_status(self):
         have = wardrobe.remake_cache_info()
         self.cstat["text"] = (", ".join(have)) if have else "Nothing cached yet."
-        import rb2rm
-        try: rb = rb2rm.rebirth_cache_info()
-        except Exception: rb = {}
-        self.rbstat["text"] = ("  ·  ".join(f"{f.split('/')[-1].split('_')[2]} ({b / 1e6:.0f} MB)" if f.count("_") >= 3 else f.split("/")[-1]
-                                            for f, (n, b) in rb.items()) if rb else "Nothing cached yet.")
+        try:
+            import rb2rm
+            rb = rb2rm.rebirth_cache_info()
+            self.rbgo["state"] = self.rbclr["state"] = "normal"
+            self.rbstat["text"] = ("  ·  ".join(f"{f.split('/')[-1].split('_')[2]} ({b / 1e6:.0f} MB)" if f.count("_") >= 3 else f.split("/")[-1]
+                                                for f, (n, b) in rb.items()) if rb else "Nothing cached yet.")
+        except Exception as e:
+            # The cache/port subsystem uses the external Mesh Patcher library. Keep the
+            # main wardrobe/physics UI available if that optional dependency is absent.
+            self.rbstat["text"] = f"Rebirth cache tools unavailable: {type(e).__name__}: {e}\nInstall/repair the FFVII Rebirth Mesh Patcher library to enable porting and cache tools."
+            self.rbgo["state"] = self.rbclr["state"] = "disabled"
+
+    def open_rb_cache_folder(self):
+        try:
+            import rb2rm
+            self.open_dir(rb2rm.REBIRTH_CACHE)
+        except Exception as e:
+            messagebox.showerror(APP, f"Rebirth cache tools are unavailable: {e}")
 
     def do_rbcache(self):
-        import rb2rm
+        try: import rb2rm
+        except Exception as e:
+            messagebox.showerror(APP, f"Rebirth cache tools are unavailable. Repair the Mesh Patcher library first.\n\n{e}"); return
         self.say(self.clog, "Caching the Rebirth standard outfits", "head")
         self.job(lambda lg: rb2rm.cache_rebirth(list(wardrobe.CHARACTERS.values()), lg), self.clog, [self.rbgo, self.rbclr, self.cgo],
                  self.cprog, lambda r: self.cache_status())
 
     def do_rbclear(self):
-        import rb2rm
+        try: import rb2rm
+        except Exception as e:
+            messagebox.showerror(APP, f"Rebirth cache tools are unavailable. Repair the Mesh Patcher library first.\n\n{e}"); return
         if not messagebox.askyesno(APP, "Delete the Rebirth cache?\n\nIt only holds copies of your own game files and is read "
                                         "again when a port needs it."): return
         self.bg(lambda: rb2rm.clear_rebirth_cache(log=lambda s: self.q.put(("log", self.clog, s))), lambda r: self.cache_status())

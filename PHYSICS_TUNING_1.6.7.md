@@ -1,0 +1,29 @@
+# Wardrobe VII 1.6.7 – body-physics tuning notes
+
+This release changes the **mesh skin-weight distribution** used when Wardrobe VII adds its chest, hips, thigh and belly physics chains.
+
+## Tuning in this build
+
+- Chest influence is reduced to 0.68 maximum, with a wider smooth falloff. This reduces how much breast mesh follows the added chain; it does not change the underlying Bonamik spring/damping constants.
+- Buttock influence is set to 0.72 maximum and given a wider 6–17 unit falloff, with continuous pelvis/side gates to reduce abrupt weight boundaries.
+- Thigh influence is raised to 0.62 maximum and its lateral/radial boundaries are blended rather than cut off.
+- Belly influence is reduced to 0.32 maximum and its front/vertical boundaries are blended.
+- The total influence assigned to all added chains is capped at 0.76 per vertex. Existing skin weights are proportionally retained.
+- Chest placement fallback is constrained to an 8-unit offset instead of 10.
+
+## Important limitations
+
+1. These changes affect **newly injected chains**. A mesh that already contains the Wardrobe VII chain is not silently rewritten by `inject_mesh`; existing installed costumes need to be rebuilt from their original backup/source using the tool's supported redo/reinstall workflow before the new weighting is present.
+2. The bundled `.pak/.ucas/.utoc` physics payload contains cooked game assets. The source repository does not include the editable original Bonamik source trees or verified collision-body definitions. This release therefore does not invent or inject collision bodies, and does not claim to eliminate all clipping.
+3. Breast/belly motion energy and true collision response are controlled by the cooked Bonamik asset, not just skin weights. Without the matching editable source asset and in-game validation, changing damping, stiffness, collision radii or joint limits would be guesswork and could destabilize all supported characters.
+4. No guarantee of zero clipping is possible across all costumes, body-slider presets, animation poses and characters. Costumes with unusual geometry still require per-costume testing and potentially custom collision support.
+
+## Safe testing procedure
+
+1. Keep the original mod and Wardrobe VII backups.
+2. Test one costume and one character first; do not bulk-retrofit the entire library immediately.
+3. Test idle, walk, run, crouch, stairs, combat, dodge and extreme body-slider values.
+4. Check for weight spill into neighbouring sections and for intersections with the base body.
+5. If a costume deforms badly, restore its original backup and report the conversion/retrofit log plus the affected mesh.
+
+This is a source-level tuning release. GitHub Actions must build the Windows executable, and live FFVII Rebirth testing is still required.

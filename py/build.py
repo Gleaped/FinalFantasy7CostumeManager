@@ -169,6 +169,7 @@ def build(tpl, tpl_bones, src, log=print, colored_slots=("Skin", "Head", "Mouth"
     m["indices"] = src["index"].astype(np.uint32)
     m["indexSize"] = 4 if nv > 65535 or tpl["indexSize"] == 4 else 2
     m["tangent"] = tangents_from_packed(src["tangent"])
+    m["tangentElem"] = 4  # output is always Rebirth 1.005 packed 4-byte tangents
     uv = src["uv"]
     if uv.shape[1] < tpl["nTex"]: uv = np.concatenate([uv, np.repeat(uv[:, :1], tpl["nTex"] - uv.shape[1], 1)], 1)
     m["uv"] = uv[:, :tpl["nTex"]].astype(np.float32)

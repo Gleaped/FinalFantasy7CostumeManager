@@ -1,3 +1,4 @@
+import json
 import pathlib
 import struct
 import sys
@@ -46,45 +47,67 @@ import wardrobe
 
 class PhysicsProfileTests(unittest.TestCase):
     @staticmethod
-    def _tifa_bnm_fixture():
-        raw = bytearray(2200)
-        locations = (
-            (32, 600, physics._TIFA_BREAST_BODIES[0]),
-            (1000, 1600, physics._TIFA_BREAST_BODIES[1]),
-        )
-        for first, duplicate, marker in locations:
-            raw[first:first + len(marker)] = marker
-            raw[duplicate:duplicate + len(marker)] = marker
-            struct.pack_into("<f", raw, first + physics._TIFA_BOUNCINESS_OFFSET, 0.65)
-            struct.pack_into("<f", raw, duplicate + physics._TIFA_BOUNCINESS_OFFSET, 0.95)
-        return bytes(raw)
+    def _tagged_bnm_fixture(values):
+        names = {
+            0: "mBodies", 1: "ArrayProperty", 2: "StructProperty", 3: "None",
+            4: "BonamikBody", 5: "m_Bounciness", 6: "FloatProperty",
+        }
 
-    def test_tifa_bounciness_profiles_only_edit_the_active_breast_fields(self):
-        source = self._tifa_bnm_fixture()
-        edited = physics._edit_tifa_breast_bounciness(source, 0.75)
+        def fname(index):
+            return struct.pack("<II", index, 0)
 
-        self.assertEqual(physics._tifa_breast_bounciness(edited), (0.75, 0.75))
-        for duplicate in (600, 1600):
-            self.assertAlmostEqual(
-                struct.unpack_from("<f", edited, duplicate + physics._TIFA_BOUNCINESS_OFFSET)[0],
-                0.95,
+        bodies = []
+        for value in values:
+            bodies.append(
+                fname(5) + fname(6) + struct.pack("<iiBf", 4, 0, 0, value) + fname(3)
             )
-        with self.assertRaisesRegex(RuntimeError, "measured 0.65"):
-            physics._edit_tifa_breast_bounciness(edited, 0.85)
+        array = (
+            struct.pack("<i", len(values)) + fname(3) + fname(2) + struct.pack("<ii", 0, 0)
+            + fname(4) + b"\0" * 17 + b"".join(bodies)
+        )
+        raw = fname(0) + fname(1) + struct.pack("<ii", len(array), 0) + fname(2) + b"\0" + array + fname(3)
 
-    def test_disabled_improved_tifa_model_exposes_three_intensity_variants(self):
+        class FixtureZen:
+            def __init__(self, _raw):
+                self.names = names
+                self.exports = [{"size": len(raw)}]
+            def name_at(self, index, number=0):
+                name = self.names[index & 0x3fffffff]
+                return name if not number else f"{name}_{number - 1}"
+            def export_data_start(self):
+                return 0
+
+        return raw, FixtureZen
+
+    def test_generic_profiles_raise_dynamic_bodies_and_preserve_static_bodies(self):
+        source, fixture_zen = self._tagged_bnm_fixture([0.65, 0.95, 0.0])
+        with mock.patch.object(physics.zen, "ZenPackage", fixture_zen, create=True):
+            fields = physics._body_bounciness_fields(source)
+            realistic = physics._edit_body_bounciness(source, 0.0)
+            medium = physics._edit_body_bounciness(source, 0.10)
+            high = physics._edit_body_bounciness(source, 0.20)
+
+        self.assertEqual(realistic, source)
+        np.testing.assert_allclose([value for _, value in fields], [0.65, 0.95, 0.0], atol=1e-6)
+        with mock.patch.object(physics.zen, "ZenPackage", fixture_zen, create=True):
+            medium_values = [value for _, value in physics._body_bounciness_fields(medium)]
+            high_values = [value for _, value in physics._body_bounciness_fields(high)]
+        np.testing.assert_allclose(medium_values, [0.75, 1.0, 0.0], atol=1e-6)
+        np.testing.assert_allclose(high_values, [0.85, 1.0, 0.0], atol=1e-6)
+
+    def test_disabled_models_for_any_character_expose_three_intensity_variants(self):
         with tempfile.TemporaryDirectory() as game:
-            root = pathlib.Path(game) / "End" / "WardrobeVII_Disabled" / "~mods" / "ImprovedTifa"
+            root = pathlib.Path(game) / "End" / "WardrobeVII_Disabled" / "~mods" / "CommunityPhysics"
             root.mkdir(parents=True)
             utoc = root / "Improved.utoc"
             utoc.write_bytes(b"test toc")
             utoc.with_suffix(".ucas").write_bytes(b"test data")
-            packages = {
-                i: {"name": target, "chunk": i}
-                for i, target in enumerate(physics.TIFA_PROFILE_TARGETS, 1)
-            }
-            raw = self._tifa_bnm_fixture()
-            package_data = {i: raw for i in packages}
+            targets = (
+                "/Game/Character/Player/PC0000_00_Cloud_Standard/Model/PC0000_00_BNM",
+                "/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM",
+            )
+            packages = {i: {"name": target, "chunk": i} for i, target in enumerate(targets, 1)}
+            package_data = {1: b"cloud", 2: b"tifa"}
 
             class Toc:
                 def __init__(self, path):
@@ -94,14 +117,18 @@ class PhysicsProfileTests(unittest.TestCase):
                 def close(self): pass
 
             with mock.patch.object(physics.iostore, "Toc", side_effect=Toc), \
-                 mock.patch.object(physics.rename, "read_packages", return_value=packages):
+                 mock.patch.object(physics.rename, "read_packages", return_value=packages), \
+                 mock.patch.object(physics, "_body_bounciness_fields",
+                                   side_effect=lambda raw: [(0, 0.0)] if raw == b"cloud"
+                                   else [(0, 0.65)] if raw == b"tifa" else []):
                 models = physics.model_candidates(game)
 
-        self.assertEqual(len(models), 4)
+        self.assertEqual(len(models), 3)
         variants = [model for model in models if model.get("profile")]
-        self.assertEqual([model["profile"]["bounciness"] for model in variants], [0.65, 0.75, 0.85])
+        self.assertEqual(len(variants), 3)
+        self.assertEqual([model["profile"]["increment"] for model in variants], [0.0, 0.10, 0.20])
         self.assertEqual([model["profile"]["id"] for model in variants], ["realistic", "medium", "high"])
-        self.assertTrue(all(model["characters"] == ["Tifa"] and not model["enabled"] for model in variants))
+        self.assertTrue(all(model["characters"] == ["Cloud", "Tifa"] and not model["enabled"] for model in variants))
 
     def test_physics_model_targets_are_matched_case_insensitively(self):
         names = [
@@ -110,19 +137,22 @@ class PhysicsProfileTests(unittest.TestCase):
         ]
         self.assertEqual(
             physics.supported_model_targets(names),
-            ("/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM",),
+            (
+                "/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM",
+                "/Game/Character/Player/PC0099_00_Unknown/Model/PC0099_00_BNM",
+            ),
         )
 
-    def test_model_compatibility_requires_every_costume_rig_to_match(self):
+    def test_model_is_available_for_any_detected_character_rig(self):
         model = dict(
             characters=["Tifa"],
             targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"],
         )
-        self.assertTrue(physics.model_compatible_with_costume(model, {"characters": ["Tifa"]}))
-        self.assertFalse(physics.model_compatible_with_costume(
+        self.assertTrue(physics.model_available_for_costume(model, {"characters": ["Tifa"]}))
+        self.assertTrue(physics.model_available_for_costume(
             model, {"character": "Tifa", "characters": ["Tifa", "Cloud"]}))
-        self.assertFalse(physics.model_compatible_with_costume(model, {"characters": []}))
-        self.assertFalse(physics.model_compatible_with_costume(model, {"character": "Cloud"}))
+        self.assertTrue(physics.model_available_for_costume(model, {"character": "Cloud"}))
+        self.assertFalse(physics.model_available_for_costume(model, {"characters": []}))
 
     def test_model_retarget_inventory_finds_unlisted_costume_targets(self):
         reference = "/Game/Character/Player/PC0002_11_Tifa_NewOutfit/Model/PC0002_11_BNM"
@@ -138,6 +168,57 @@ class PhysicsProfileTests(unittest.TestCase):
             status, _primary, _detail, characters = retrofit.mesh_status(object(), 1, {"chunk": 1})
         self.assertEqual(status, retrofit.UNSUPPORTED)
         self.assertEqual(characters, ["Cloud", "Tifa"])
+
+    def test_scan_cache_migrates_rig_metadata_without_invalidating_entries(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = pathlib.Path(temp) / "scan_cache.json"
+            original = {
+                "v": 9,
+                "mods": {
+                    "tifa": {"sig": [12, 34], "c": {"character": "Tifa", "status": "ready"}},
+                    "unknown": {"sig": [56, 78], "c": {"character": None, "status": "unsupported"}},
+                },
+            }
+            path.write_text(json.dumps(original), encoding="utf-8")
+
+            migrated = retrofit._load_cache(str(path))
+
+            self.assertEqual(migrated["tifa"]["sig"], [12, 34])
+            self.assertEqual(migrated["tifa"]["c"]["characters"], ["Tifa"])
+            self.assertEqual(migrated["unknown"]["c"]["characters"], [])
+            original["v"] = 8
+            path.write_text(json.dumps(original), encoding="utf-8")
+            self.assertEqual(retrofit._load_cache(str(path)), {})
+
+    def test_scan_reuses_unchanged_v9_entries_after_cache_migration(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            game = root / "game"
+            mod = game / "End" / "Mods" / "TifaCostume"
+            containers = mod / "Content" / "Paks" / "WindowsNoEditor"
+            containers.mkdir(parents=True)
+            utoc = containers / "costume.utoc"
+            utoc.write_bytes(b"unchanged")
+            candidate = {
+                "kind": "dresscode", "name": "TifaCostume", "label": "TifaCostume",
+                "path": str(mod), "utoc": str(utoc), "status": "ready", "character": "Tifa",
+                "detail": "", "meshes": [], "models": [], "format": "1.005", "made": False,
+            }
+            cache_path = root / "scan_cache.json"
+            cache_path.write_text(json.dumps({
+                "v": 9,
+                "mods": {
+                    str(utoc).lower(): {"sig": retrofit._sig(str(utoc)), "c": candidate},
+                },
+            }), encoding="utf-8")
+            messages = []
+
+            candidates = retrofit.candidates(str(game), log=messages.append, cache=str(cache_path))
+
+            self.assertEqual(len(candidates), 1)
+            self.assertEqual(candidates[0]["characters"], ["Tifa"])
+            self.assertNotIn("Reading new or changed mods...", messages)
+            self.assertEqual(json.loads(cache_path.read_text(encoding="utf-8"))["v"], retrofit.SCAN_VERSION)
 
     def test_alternate_outfit_uses_same_character_target_but_never_another_rig(self):
         model = {
@@ -160,30 +241,22 @@ class PhysicsProfileTests(unittest.TestCase):
             physics._model_asset_path_for_reference(model, alternate, asset_paths),
             "/Game/WardrobeVII/PhysicsModels/TifaModel_a1/PC0002_00_BNM",
         )
-        self.assertIsNone(physics._model_asset_path_for_reference(model, cloud, asset_paths))
+        self.assertEqual(
+            physics._model_asset_path_for_reference(model, cloud, asset_paths),
+            "/Game/WardrobeVII/PhysicsModels/TifaModel_a1/PC0002_00_BNM",
+        )
 
-    def test_retarget_refuses_a_mixed_character_costume_even_if_other_refs_match(self):
+    def test_cross_character_reference_uses_a_model_physics_target(self):
         model = dict(
             id="TifaModel_a1",
             name="TifaModel",
             targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"],
         )
-
-        class Toc:
-            def __init__(self, _path): pass
-            def read(self, _chunk): return b"fixture"
-            def close(self): pass
-
-        refs = {
-            "/Game/Character/Player/PC0001_00_Cloud_Standard/Model/PC0001_00_BNM": "PC0001_00_BNM",
-        }
-        with tempfile.TemporaryDirectory() as output, \
-             mock.patch.object(physics.iostore, "Toc", Toc), \
-             mock.patch.object(physics.rename, "read_packages",
-                               return_value={1: {"name": "/Game/Costume/Mesh", "chunk": 1}}), \
-             mock.patch.object(physics, "_model_bnm_refs", return_value=refs):
-            with self.assertRaisesRegex(RuntimeError, "PC0001"):
-                physics.retarget_container("costume.utoc", model, output)
+        reference = "/Game/Character/Player/PC0003_08_Aerith_CostaClothing2/Model/PC0003_08_BNM"
+        self.assertEqual(
+            physics._model_asset_path_for_reference(model, reference, physics._model_asset_paths(model)),
+            "/Game/WardrobeVII/PhysicsModels/TifaModel_a1/PC0002_00_BNM",
+        )
 
     def test_model_inventory_reports_supported_targets_and_disabled_state(self):
         with tempfile.TemporaryDirectory() as game:
@@ -297,7 +370,7 @@ class PhysicsProfileTests(unittest.TestCase):
                 self.assertEqual(utoc.read_bytes(), b"original toc")
                 self.assertEqual(wardrobe.manifest(), {})
 
-    def test_physics_model_assignment_refuses_unverified_character_rigs(self):
+    def test_physics_model_assignment_allows_cross_character_use(self):
         with tempfile.TemporaryDirectory() as temp:
             root = pathlib.Path(temp)
             game = root / "game"
@@ -312,14 +385,26 @@ class PhysicsProfileTests(unittest.TestCase):
             model = dict(name="TifaModel", id="TifaModel_a1", enabled=False, characters=["Tifa"],
                          targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"])
 
+            def stage_container(source, _model, directory):
+                result = pathlib.Path(directory) / pathlib.Path(source).name
+                result.write_bytes(b"cross-character toc")
+                result.with_suffix(".ucas").write_bytes(b"cross-character data")
+                return str(result), [_model["targets"][0]]
+
+            def install_model(_model, game_path, _out_root, _log):
+                target = pathlib.Path(game_path) / "End" / "Content" / "Paks" / "~mods" / "ZZ-WardrobeVII Physics Models" / _model["id"]
+                target.mkdir(parents=True, exist_ok=True)
+                return str(target)
+
             with mock.patch.multiple(wardrobe, GAME=str(game), OUT=str(root / "out"), BACKUPS=str(root / "backups"),
                                      MANIFEST=str(root / "installed.json")), \
-                 mock.patch.object(physics, "retarget_container") as retarget:
-                with self.assertRaisesRegex(wardrobe.WardrobeError, "not verified"):
-                    wardrobe.apply_physics_model("TifaModel", c, log=lambda _: None, cands=[c], models=[model])
-                retarget.assert_not_called()
-                self.assertEqual(utoc.read_bytes(), b"original toc")
-                self.assertEqual(wardrobe.manifest(), {})
+                 mock.patch.object(physics, "retarget_container", side_effect=stage_container) as retarget, \
+                 mock.patch.object(physics, "ensure_model_container", side_effect=install_model):
+                wardrobe.apply_physics_model("TifaModel", c, log=lambda _: None, cands=[c], models=[model])
+
+                retarget.assert_called_once()
+                self.assertEqual(utoc.read_bytes(), b"cross-character toc")
+                self.assertEqual(wardrobe.manifest()["CloudCostume (physics model)"]["model_id"], model["id"])
 
     def test_smooth_radial_falloff_is_bounded_and_monotonic(self):
         d = np.array([0.0, 6.0, 10.0, 17.0, 30.0])

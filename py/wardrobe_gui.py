@@ -1185,28 +1185,29 @@ class App(tk.Tk):
 
         def scanned(models):
             self.jbusy = False
-            compatible = [m for m in models
-                          if all(physics.model_compatible_with_costume(m, c) for c in sel)]
-            if not compatible:
-                self.say(self.jlog, "No installed physics model matches every selected costume's detected rig. "
-                                    "Cross-character assignment is blocked.", "warn")
+            available = [m for m in models
+                         if all(physics.model_available_for_costume(m, c) for c in sel)]
+            if not available:
+                self.say(self.jlog, "Physics models are available only when every selected costume has a detected rig.",
+                         "warn")
             choices = ["Default — restore the original physics model"]
             choices.extend(f"{m['label']} — {'on globally' if m['enabled'] else 'off'}; "
-                           f"{', '.join(m['characters'])}: {len(m['targets'])} target(s)" for m in compatible)
+                           f"{', '.join(m['characters'])}: {len(m['targets'])} target(s)" for m in available)
             selected = self.choose("Choose a physics model for the selected costumes:", choices)
             if selected is None:
                 self.jsel_changed()
                 return
             index = choices.index(selected)
-            model_name = "default" if index == 0 else compatible[index - 1]["id"]
-            if index and compatible[index - 1]["enabled"]:
-                messagebox.showwarning(APP, f"{compatible[index - 1]['label']} is enabled globally. Turn it off in Installed or Vortex first, then select it here.")
+            model_name = "default" if index == 0 else available[index - 1]["id"]
+            if index and available[index - 1]["enabled"]:
+                messagebox.showwarning(APP, f"{available[index - 1]['label']} is enabled globally. Turn it off in Installed or Vortex first, then select it here.")
                 self.jsel_changed()
                 return
             if model_name != "default" and not messagebox.askyesno(
                     APP, f"Assign this model to {len(sel)} selected costume{'s' if len(sel) != 1 else ''}?\n\n"
                          f"Each costume's original .utoc and .ucas are backed up to {wardrobe.BACKUPS}. "
-                         "The costumes use isolated copies; keep the source mod off if you only want these costumes affected."):
+                         "The costumes use isolated copies; keep the source mod off if you only want these costumes affected. "
+                         "Cross-character use may produce unsuitable motion if the rigs differ."):
                 self.jsel_changed()
                 return
             self.jbusy = True
@@ -1214,10 +1215,10 @@ class App(tk.Tk):
             def run(lg):
                 done, failed = [], []
                 for c in sel:
-                    lg(f"{c['label']}: assigning {compatible[index - 1]['label'] if index else 'original model'}")
+                    lg(f"{c['label']}: assigning {available[index - 1]['label'] if index else 'original model'}")
                     try:
                         wardrobe.apply_physics_model(model_name, c, log=lambda s: lg("  " + s),
-                                                     cands=self.jcands, models=compatible)
+                                                     cands=self.jcands, models=available)
                         done.append(c)
                     except wardrobe.WardrobeError as exc:
                         lg(f"  Error: {exc}")

@@ -10,7 +10,7 @@ Two parts:
      mesh's physics-asset import is pointed at the matching BNM in the container. BodySliders'
      groups drive those same bones.
 """
-import struct, os, sys, re, glob, shutil, functools, hashlib, time, tempfile, uuid
+import struct, os, sys, re, glob, shutil, functools, hashlib, math, time, tempfile, uuid
 HERE = os.path.dirname(os.path.abspath(__file__))
 import convert                                   # sets up the Mesh Patcher lib path
 from convert import iostore, rename, cityhash, modmesh, build, template_looks, export_payload, splice_export
@@ -32,20 +32,13 @@ LEAF = {old.split("/")[-1]: new for old, new in TARGETS.items()}    # BNM leaf n
 _BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+(" + b"|".join(re.escape(k.encode()) for k in LEAF) + rb")") if LEAF else None
 _MODEL_BNM_RE = re.compile(rb"(/Game/(?:[A-Za-z0-9_]+/)+PC\d{4}_\d\d(?:_[A-Za-z0-9]+)*_BNM)")
 _INJECTED_BNM_REGIONS = None
-TIFA_PROFILE_TARGETS = (
-    "/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM",
-    "/Game/Character/Player/PC0002_08_Tifa_CostaClothing/Model/PC0002_08_BNM",
-    "/Game/Character/Player/PC0002_09_Tifa_CostaClothing2/Model/PC0002_09_BNM",
+PHYSICS_INTENSITY_PROFILES = (
+    {"id": "realistic", "label": "Realistic (low)", "increment": 0.0},
+    {"id": "medium", "label": "Medium", "increment": 0.10},
+    {"id": "high", "label": "High", "increment": 0.20},
 )
-_TIFA_BREAST_BODIES = (
-    b"Bdy_Tifa_L_Breast_b_Phy_0_1",
-    b"Bdy_Tifa_R_Breast_b_Phy_0_1",
-)
-_TIFA_BOUNCINESS_OFFSET = 396
-TIFA_BOUNCINESS_PROFILES = (
-    {"id": "realistic", "label": "Realistic (low)", "bounciness": 0.65},
-    {"id": "medium", "label": "Medium", "bounciness": 0.75},
-    {"id": "high", "label": "High", "bounciness": 0.85},
+_PLAYER_BNM_PATH = re.compile(
+    r"^/Game/(?:[A-Za-z0-9_]+/)+PC\d{4}_\d{2}(?:_[A-Za-z0-9]+)*_BNM$", re.IGNORECASE
 )
 
 
@@ -80,9 +73,15 @@ def container_status(game):
 
 
 def supported_model_targets(package_names):
-    """Canonical supported outfit physics assets present in a mod container."""
+    """Player physics assets present in a mod container."""
     known = {path.casefold(): path for path in TARGETS}
-    return tuple(sorted({known[name.casefold()] for name in package_names if name.casefold() in known}))
+    targets = set()
+    for name in package_names:
+        if name.casefold() in known:
+            targets.add(known[name.casefold()])
+        elif _PLAYER_BNM_PATH.fullmatch(name):
+            targets.add(name)
+    return tuple(sorted(targets, key=str.casefold))
 
 
 def _model_id(name, paths):
@@ -96,74 +95,135 @@ def _model_id(name, paths):
     return f"{slug[:32]}_{digest.hexdigest()[:12]}"
 
 
-def _tifa_breast_bounciness(raw):
-    """Read the two breast-body values in the supported Tifa package layout."""
-    values = []
-    for marker in _TIFA_BREAST_BODIES:
-        positions = []
-        at = 0
-        while True:
-            at = raw.find(marker, at)
-            if at < 0: break
-            positions.append(at)
-            at += len(marker)
-        if len(positions) < 2:
-            raise RuntimeError(
-                f"unsupported Tifa Bonamik layout: expected repeated {marker.decode()} records, found {len(positions)}"
-            )
-        value_at = positions[0] + _TIFA_BOUNCINESS_OFFSET
-        if value_at + 4 > len(raw):
-            raise RuntimeError("unsupported Tifa Bonamik layout: breast-body settings are truncated")
-        values.append(struct.unpack_from("<f", raw, value_at)[0])
-    return tuple(values)
+def _read_name(raw, offset, z):
+    index, number = struct.unpack_from("<II", raw, offset)
+    return z.name_at(index, number), offset + 8
 
 
-def _edit_tifa_breast_bounciness(raw, value):
-    """Adjust only the two breast bounciness fields in the recognized Tifa package layout."""
-    if value not in {profile["bounciness"] for profile in TIFA_BOUNCINESS_PROFILES}:
-        raise ValueError(f"unsupported Tifa bounciness profile value: {value}")
-    values = _tifa_breast_bounciness(raw)
-    if any(abs(current - 0.65) > 1e-6 for current in values):
-        raise RuntimeError("Tifa breast bodies do not match the measured 0.65 source profile")
+def _read_tagged_property_list(raw, z, offset, limit):
+    properties = []
+    while offset <= limit - 8:
+        name, offset = _read_name(raw, offset, z)
+        if name == "None":
+            return properties, offset
+        if offset > limit - 17:
+            raise RuntimeError("truncated tagged property header")
+        kind, offset = _read_name(raw, offset, z)
+        size = struct.unpack_from("<i", raw, offset)[0]
+        offset += 8
+        metadata = None
+        if kind == "StructProperty":
+            metadata, offset = _read_name(raw, offset, z)
+            offset += 16
+        elif kind in ("ArrayProperty", "SetProperty", "EnumProperty", "ByteProperty"):
+            metadata, offset = _read_name(raw, offset, z)
+        elif kind == "MapProperty":
+            first, offset = _read_name(raw, offset, z)
+            second, offset = _read_name(raw, offset, z)
+            metadata = (first, second)
+        elif kind == "BoolProperty":
+            offset += 1
+        offset += 1                            # HasPropertyGuid
+        end = offset + size
+        if size < 0 or end > limit:
+            raise RuntimeError("tagged property exceeds its export")
+        properties.append(dict(name=name, type=kind, metadata=metadata, start=offset, end=end))
+        offset = end
+    raise RuntimeError("tagged property list has no None terminator")
+
+
+def _body_bounciness_fields(raw):
+    """Return (value offset, value) pairs for m_Bounciness fields in mBodies arrays."""
+    z = zen.ZenPackage(raw)
+    start = z.export_data_start()
+    fields = []
+    for export in z.exports:
+        end = start + export["size"]
+        top, _ = _read_tagged_property_list(raw, z, start, end)
+        for array in top:
+            if array["name"] != "mBodies" or array["type"] != "ArrayProperty" or array["metadata"] != "StructProperty":
+                continue
+            count = struct.unpack_from("<i", raw, array["start"])[0]
+            if count < 0 or count > 100000:
+                raise RuntimeError("invalid mBodies array length")
+            offset = array["start"] + 4
+            _inner_name, offset = _read_name(raw, offset, z)
+            inner_type, offset = _read_name(raw, offset, z)
+            offset += 8
+            _struct_name, offset = _read_name(raw, offset, z)
+            offset += 17                       # struct GUID and HasPropertyGuid
+            if inner_type != "StructProperty" or offset > array["end"]:
+                raise RuntimeError("unsupported mBodies array layout")
+            for _ in range(count):
+                body, offset = _read_tagged_property_list(raw, z, offset, array["end"])
+                for prop in body:
+                    if prop["name"] != "m_Bounciness":
+                        continue
+                    if prop["type"] != "FloatProperty" or prop["end"] - prop["start"] != 4:
+                        raise RuntimeError("unsupported m_Bounciness property format")
+                    value = struct.unpack_from("<f", raw, prop["start"])[0]
+                    if not math.isfinite(value):
+                        raise RuntimeError("non-finite m_Bounciness value")
+                    fields.append((prop["start"], value))
+        start = end
+    if not fields:
+        raise RuntimeError("no m_Bounciness fields found in mBodies")
+    return fields
+
+
+def _edit_body_bounciness(raw, increment):
+    """Raise every positive body bounciness while preserving static bodies and package size."""
+    if increment not in {profile["increment"] for profile in PHYSICS_INTENSITY_PROFILES}:
+        raise ValueError(f"unsupported physics intensity increment: {increment}")
+    fields = _body_bounciness_fields(raw)
     out = bytearray(raw)
-    for marker in _TIFA_BREAST_BODIES:
-        at = out.find(marker)
-        struct.pack_into("<f", out, at + _TIFA_BOUNCINESS_OFFSET, value)
+    for offset, value in fields:
+        if value > 0.0 and increment:
+            struct.pack_into("<f", out, offset, min(value + increment, 1.0))
     result = bytes(out)
-    if any(abs(current - value) > 1e-6 for current in _tifa_breast_bounciness(result)):
-        raise RuntimeError("Tifa breast bounciness profile verification failed")
+    edited = _body_bounciness_fields(result)
+    if len(edited) != len(fields):
+        raise RuntimeError("physics intensity profile changed the body count")
+    for (_, original), (_, value) in zip(fields, edited):
+        expected = min(original + increment, 1.0) if original > 0.0 and increment else original
+        if abs(value - expected) > 1e-6:
+            raise RuntimeError("physics intensity profile failed value verification")
     return result
 
 
-def _supports_tifa_profiles(toc, packages, targets):
-    expected = {target.casefold() for target in TIFA_PROFILE_TARGETS}
+def _read_profile_baselines(toc, packages, targets):
+    """Return body bounciness values for isolated, tagged physics-only models."""
     package_names = {p["name"].casefold(): p for p in packages.values()}
-    if {target.casefold() for target in targets} != expected or set(package_names) != expected:
-        return False
-    for target in TIFA_PROFILE_TARGETS:
-        values = _tifa_breast_bounciness(toc.read(package_names[target.casefold()]["chunk"]))
-        if any(abs(value - 0.65) > 1e-6 for value in values):
-            return False
-    return True
+    if {target.casefold() for target in targets} != set(package_names):
+        return None
+    baselines = {}
+    has_dynamic_body = False
+    for target in targets:
+        fields = _body_bounciness_fields(toc.read(package_names[target.casefold()]["chunk"]))
+        values = [value for _, value in fields]
+        has_dynamic_body |= any(value > 0.0 for value in values)
+        baselines[target.casefold()] = values
+    return baselines if has_dynamic_body else None
 
 
-def _tifa_profile_variants(model):
+def _profile_variants(model, baselines):
     variants = []
-    for profile in TIFA_BOUNCINESS_PROFILES:
+    for profile in PHYSICS_INTENSITY_PROFILES:
         variant = dict(model)
         profile_id = hashlib.sha256(f"{model['id']}:{profile['id']}".encode("utf-8")).hexdigest()[:12]
         variant.update(
-            id=f"Tifa_{profile['id']}_{profile_id}",
+            id=f"Physics_{profile['id']}_{profile_id}",
             name=f"{model['name']} - {profile['label']}",
-            label=f"{model['label']} - {profile['label']} ({profile['bounciness']:.2f})",
+            label=f"{model['label']} - {profile['label']}",
             profile=dict(profile),
+            _profile_baselines=baselines,
         )
         variants.append(variant)
     return variants
 
 
 def model_candidates(game, log=lambda s: None):
-    """Installed IoStore mods that contain physics assets for bundled outfit targets.
+    """Installed IoStore mods that contain player physics assets.
 
     Legacy .pak-only physics mods remain installable/toggleable as ordinary mods, but
     cannot be inventoried here because they do not expose an IoStore package table.
@@ -177,16 +237,16 @@ def model_candidates(game, log=lambda s: None):
             relative = os.path.relpath(u, root)
             mod_name = relative.split(os.sep, 1)[0]
             if mod_name.startswith(("ZZ-", "ZZZ-")): continue
-            toc, profile_source = None, False
+            toc, profile_baselines = None, None
             try:
                 toc = iostore.Toc(u)
                 packages = rename.read_packages(toc)
                 targets = supported_model_targets(p["name"] for p in packages.values())
                 if not enabled:
                     try:
-                        profile_source = _supports_tifa_profiles(toc, packages, targets)
-                    except (RuntimeError, ValueError, KeyError, IndexError, struct.error) as exc:
-                        log(f"Tifa intensity profiles unavailable for {mod_name}: {exc}")
+                        profile_baselines = _read_profile_baselines(toc, packages, targets)
+                    except (RuntimeError, ValueError, KeyError, IndexError, AttributeError, struct.error) as exc:
+                        log(f"Physics intensity profiles unavailable for {mod_name}: {exc}")
             except Exception as exc:
                 log(f"Could not inspect physics model container {u}: {type(exc).__name__}: {exc}")
                 continue
@@ -202,15 +262,20 @@ def model_candidates(game, log=lambda s: None):
                                 key=str.casefold)
             found.append(dict(name=mod_name, path=os.path.dirname(u), utoc=u, enabled=enabled,
                               container=os.path.basename(u), label=mod_name, targets=targets, characters=characters,
-                              id=_model_id(mod_name, (u, ucas)), _tifa_profile_source=profile_source))
+                              id=_model_id(mod_name, (u, ucas)), _profile_baselines=profile_baselines))
     counts = {}
     for model in found: counts[model["name"]] = counts.get(model["name"], 0) + 1
     for model in found:
         if counts[model["name"]] > 1:
             model["label"] = f"{model['name']} / {model['container']}"
-    sources = [model for model in found if model.pop("_tifa_profile_source", False)]
-    for model in sources:
-        found.extend(_tifa_profile_variants(model))
+    expanded = []
+    for model in found:
+        baselines = model.pop("_profile_baselines", None)
+        if baselines:
+            expanded.extend(_profile_variants(model, baselines))
+        else:
+            expanded.append(model)
+    found = expanded
     labels = {}
     for model in found: labels[model["label"]] = labels.get(model["label"], 0) + 1
     for model in found:
@@ -247,21 +312,14 @@ def _character_key(name):
     return re.sub(r"[^a-z0-9]", "", (name or "").casefold())
 
 
-def model_compatible_with_costume(model, costume):
-    """Only permit model use when every detected costume rig matches its character targets."""
+def model_available_for_costume(model, costume):
+    """Permit cross-character use for detected rigs when the model has player BNM targets."""
     if "characters" in costume:
         costume_characters = costume.get("characters") or ()
     else:
         costume_characters = [costume.get("character")]
-    model_characters = set(model.get("characters") or ())
-    if not model_characters:
-        model_characters = {
-            match.group(1) for target in model.get("targets", ())
-            if (match := re.search(r"/PC\d{4}_\d{2}_([A-Za-z0-9]+)_", target, re.IGNORECASE))
-        }
-    required = {_character_key(name) for name in costume_characters if name}
-    available = {_character_key(name) for name in model_characters if name}
-    return bool(required) and required.issubset(available)
+    detected = any(_character_key(name) for name in costume_characters if name)
+    return detected and bool(model.get("targets"))
 
 
 def _model_asset_path_for_reference(model, reference, asset_paths):
@@ -278,25 +336,43 @@ def _model_asset_path_for_reference(model, reference, asset_paths):
         if _target_character_id(target) == character_id
     ]
     same_character.sort(key=lambda target: (
-        0 if re.search(rf"/{character_id}_00_", target, re.IGNORECASE) else 1,
+        0 if character_id and re.search(rf"/{character_id}_00_", target, re.IGNORECASE) else 1,
         target.casefold(),
     ))
+    if not same_character:
+        same_character = list(model.get("targets", ()))
+        same_character.sort(key=lambda target: (
+            0 if re.search(r"/PC\d{4}_00_", target, re.IGNORECASE) else 1,
+            target.casefold(),
+        ))
     if not same_character:
         return None
     return by_leaf.get(same_character[0].rsplit("/", 1)[-1].casefold())
 
 
-def _verify_tifa_profile_container(toc, model, packages):
+def _verify_profile_container(toc, model, packages):
     profile = model.get("profile")
     if not profile: return
     by_name = {p["name"].casefold(): p for p in packages.values()}
     expected_names = {path.casefold() for path in _model_asset_paths(model).values()}
     if set(by_name) != expected_names:
-        raise RuntimeError("namespaced Tifa intensity profile package set is invalid")
-    for path in expected_names:
-        values = _tifa_breast_bounciness(toc.read(by_name[path]["chunk"]))
-        if any(abs(value - profile["bounciness"]) > 1e-6 for value in values):
-            raise RuntimeError("namespaced Tifa intensity profile failed value verification")
+        raise RuntimeError("namespaced physics intensity profile package set is invalid")
+    baselines = model.get("_profile_baselines") or {}
+    increment = profile.get("increment")
+    asset_paths = _model_asset_paths(model)
+    for target in model["targets"]:
+        path = asset_paths[target.rsplit("/", 1)[-1]]
+        baseline = baselines.get(target.casefold())
+        if baseline is None:
+            raise RuntimeError("physics intensity profile is missing its source body values")
+        fields = _body_bounciness_fields(toc.read(by_name[path.casefold()]["chunk"]))
+        values = [value for _, value in fields]
+        if len(values) != len(baseline):
+            raise RuntimeError("namespaced physics intensity profile body count changed")
+        for original, value in zip(baseline, values):
+            expected = min(original + increment, 1.0) if original > 0.0 and increment else original
+            if abs(value - expected) > 1e-6:
+                raise RuntimeError("namespaced physics intensity profile failed value verification")
 
 
 def _clone_model_container(model, out_dir):
@@ -318,16 +394,16 @@ def _clone_model_container(model, out_dir):
         base = "z_WardrobeVII_Model_" + model["id"] + "_P"
         post_edit = None
         if profile:
-            known = next((p for p in TIFA_BOUNCINESS_PROFILES if p["id"] == profile.get("id")), None)
-            if (known is None or profile.get("bounciness") != known["bounciness"]
-                    or {target.casefold() for target in model["targets"]}
-                    != {target.casefold() for target in TIFA_PROFILE_TARGETS}):
-                raise RuntimeError("invalid built-in Tifa intensity profile")
+            known = next((p for p in PHYSICS_INTENSITY_PROFILES if p["id"] == profile.get("id")), None)
+            baselines = model.get("_profile_baselines") or {}
+            if (known is None or profile.get("increment") != known["increment"]
+                    or set(baselines) != targets):
+                raise RuntimeError("invalid physics intensity profile")
             post_edit = {
                 target.casefold(): functools.partial(
-                    _edit_tifa_breast_bounciness, value=known["bounciness"]
+                    _edit_body_bounciness, increment=known["increment"]
                 )
-                for target in TIFA_PROFILE_TARGETS
+                for target in model["targets"]
             }
         written = rename.rename_container(
             toc, redirects, toc.mount, _container_path_for(toc, packages), out_dir, base,
@@ -347,7 +423,7 @@ def _clone_model_container(model, out_dir):
         actual = {p["name"].casefold() for p in verified_packages.values()}
         if actual != expected:
             raise RuntimeError("namespaced physics model package verification failed")
-        _verify_tifa_profile_container(verify_toc, model, verified_packages)
+        _verify_profile_container(verify_toc, model, verified_packages)
     finally:
         verify_toc.close()
 
@@ -376,7 +452,7 @@ def ensure_model_container(model, game, out_root, log=print):
                 packages = rename.read_packages(toc)
                 actual = {p["name"].casefold() for p in packages.values()}
                 if actual == {p.casefold() for p in _model_asset_paths(model).values()}:
-                    _verify_tifa_profile_container(toc, model, packages)
+                    _verify_profile_container(toc, model, packages)
             finally: toc.close()
             expected = {p.casefold() for p in _model_asset_paths(model).values()}
             if actual == expected: return dst
@@ -413,7 +489,7 @@ def retarget_container(utoc, model, out_dir):
                 else:
                     unmatched.add(_target_character_id(old) or old)
         if unmatched:
-            raise RuntimeError("the model has no verified compatible physics asset for costume rig(s): "
+            raise RuntimeError("the model has no physics asset target for costume reference(s): "
                                + ", ".join(sorted(unmatched)))
         if not redirects:
             raise RuntimeError(f"the costume does not reference any physics targets in {model['name']}")

@@ -16,7 +16,7 @@ turns Rebirth and Remake mods off and on.
     WardrobeVII.bat versions                 DressCode, Reunion Mod Loader, Mesh Patcher, BodySliders versions
     WardrobeVII.bat convert-folder <folder>  convert every Remake mod in a folder of downloads
     WardrobeVII.bat physics-update           bring body physics on patched costumes up to date
-    WardrobeVII.bat physics-models           list installed physics models and Tifa profiles
+    WardrobeVII.bat physics-models           list installed physics models and intensity profiles
     WardrobeVII.bat physics-model <model>    select a model/profile or restore the original
     WardrobeVII.bat installed                costumes this tool installed
     WardrobeVII.bat uninstall <name>         remove one (a copy goes to the backups folder)
@@ -786,12 +786,12 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None)
     if len(matches) > 1:
         raise WardrobeError(f"{model_name!r} matches several physics models: " + ", ".join(m["name"] for m in matches))
     model = matches[0]
-    if not phys.model_compatible_with_costume(model, c):
+    if not phys.model_available_for_costume(model, c):
         characters = c.get("characters") if "characters" in c else [c.get("character")]
         detected = ", ".join(str(name) for name in characters or () if name) or "unknown"
         raise WardrobeError(
-            f"{model['name']} is not verified for {c['label']}'s detected rig(s) ({detected}); "
-            "physics models can only be assigned to matching character rigs"
+            f"{model['name']} cannot be assigned to {c['label']}: its physics rig could not be identified "
+            f"({detected})"
         )
     if model["enabled"]:
         raise WardrobeError(f"{model['name']} is globally enabled; turn it off first with {CMD} off {model['name']} "
@@ -1366,7 +1366,7 @@ def main(argv=None):
     rt.add_argument("--redo", action="store_true", help="rebuild costumes that already had physics added (from the original backup)")
     rt.add_argument("--preset", help=f"also set this BodySliders preset or body type (see: {CMD} presets)")
     sub.add_parser("physics-update", help="update the body physics of costumes this tool converted (backed up first)")
-    sub.add_parser("physics-models", help="list installed physics models and compatible Tifa intensity profiles")
+    sub.add_parser("physics-models", help="list installed physics models and intensity profiles")
     pm = sub.add_parser("physics-model", help="select an installed physics model/profile for costumes")
     pm.add_argument("model", help="physics model/profile name or ID, or 'default' to restore the previous model")
     pm.add_argument("names", nargs="*", help="costume names; use --character or --all to select a group")
@@ -1510,7 +1510,7 @@ def main(argv=None):
             import physics
             models = physics.model_candidates(GAME, log=print)
             if not models:
-                print("No installed IoStore physics mods match the bundled outfit targets.")
+                print("No installed IoStore physics mods contain player physics targets.")
                 print("Legacy .pak-only mods can still be managed with add/on/off, but their targets cannot be listed here.")
             for model in models:
                 state = "on" if model["enabled"] else "off"

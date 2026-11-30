@@ -170,8 +170,19 @@ def _sig(u):
 
 def _load_cache(path):
     try:
-        c = json.load(open(path, encoding="utf-8"))
-        return c["mods"] if c.get("v") == SCAN_VERSION else {}
+        with open(path, encoding="utf-8") as f:
+            c = json.load(f)
+        mods = c["mods"]
+        if c.get("v") == SCAN_VERSION:
+            return mods
+        if c.get("v") == 9:
+            for entry in mods.values():
+                candidate = entry.get("c") if isinstance(entry, dict) else None
+                if isinstance(candidate, dict) and "characters" not in candidate:
+                    character = candidate.get("character")
+                    candidate["characters"] = [character] if character else []
+            return mods
+        return {}
     except (OSError, ValueError, KeyError, TypeError):
         return {}
 

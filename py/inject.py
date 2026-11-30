@@ -18,7 +18,7 @@ Two parts, built only from the game's own data:
 
 Positions are measured on each mesh, so the chains sit on that body's own shape.
 """
-import struct, copy
+import struct, copy, re
 import numpy as np
 
 # Tifa_Integrade (game rig), measured 2026-11-27 -- world space, +x forward, L is -y, +z up
@@ -153,12 +153,26 @@ def body_mask(m, slots, spine_z=None):
     keep = np.zeros(len(m["pos"]), bool)
     for s in m["sections"]:
         sl = slots[s["material"]] if s["material"] < len(slots) else ""
+        sl = sl.casefold()
         a, b = s["baseVertex"], s["baseVertex"] + s["vertices"]
-        if any(k in sl for k in SKIP_SLOTS):
-            if not ("Head" in sl and spine_z is not None and b > a and m["pos"][a:b, 2].min() < spine_z - 20):
+        if any(k.casefold() in sl for k in SKIP_SLOTS):
+            if not ("head" in sl and spine_z is not None and b > a and m["pos"][a:b, 2].min() < spine_z - 20):
                 continue
         keep[a:b] = True
     return keep
+
+
+def anatomical_mask(m, slots, allowed):
+    """Prefer body/skin sections for locating chains; garments remain weight targets."""
+    anchors = np.zeros(len(m["pos"]), bool)
+    for s in m["sections"]:
+        sl = slots[s["material"]] if s["material"] < len(slots) else ""
+        if not {"body", "skin", "nude"}.intersection(re.findall(r"[a-z0-9]+", sl.casefold())):
+            continue
+        a, b = s["baseVertex"], s["baseVertex"] + s["vertices"]
+        anchors[a:b] = allowed[a:b]
+    return anchors if anchors.sum() >= 20 else allowed
+
 
 def chest_tip(m, spine, keep):
     """Symmetric chest tip (x, |y|, z): mean of the most forward chest points per side."""
@@ -230,6 +244,10 @@ def _gate_below(v, full, zero):
     return _smooth(np.asarray(v, dtype=float), full, zero)
 
 
+def _body_influence_gate(armw, hairw):
+    return _gate_below(armw, 0.0, 0.25) * _gate_below(hairw, 0.0, 0.05)
+
+
 def _side_gate(pos, side, inner=-1.5, outer=1.5):
     return _gate_above(pos[:, 1] * (-1 if side == "L" else 1), inner, outer)
 
@@ -258,7 +276,13 @@ def inject_mesh(m, names, log=print, regions=None):
     slots = slot_names(m, names); keep = body_mask(m, slots, st[2]); pos = m["pos"]
     gb, w = skin(m)
     bad = np.array([any(k in b["name"] for k in ARM_BONES) for b in bones])
-    armw = (w * bad[gb]).sum(1); keep2 = keep & (armw < 0.25)
+    armw = (w * bad[gb]).sum(1)
+    hair = np.array(["hair" in b["name"].casefold() for b in bones])
+    hairw = (w * hair[gb]).sum(1)
+    body_gate = _body_influence_gate(armw, hairw)
+    keep2 = keep & (body_gate >= 0.5)
+    anchors = anatomical_mask(m, slots, keep2)
+    body = keep.astype(float) * body_gate
     P = lambda n: W[idx[n]][1]
 
     # -- where each chain goes: {region key: {side: (b_world, world rotation)}} -----------
@@ -266,7 +290,7 @@ def inject_mesh(m, names, log=print, regions=None):
     for r in todo:
         k = r["key"]
         if k == "chest":
-            tip = chest_tip(m, st, keep)
+            tip = chest_tip(m, st, anchors)
             if tip is None:
                 log("  could not find the chest on this mesh; using Tifa's position"); tip = TIFA_TIP.copy()
             shift = np.clip(tip - TIFA_TIP, -MAX_SHIFT, MAX_SHIFT); tip = TIFA_TIP + shift
@@ -275,24 +299,24 @@ def inject_mesh(m, names, log=print, regions=None):
                 b = np.array([tip[0], sg * tip[1], tip[2]]) - (TIFA_TIP - TIFA_B) * np.array([1, sg, 1])
                 pl[side] = (b, np.array(TIFA_SPO_WQ[side]), np.array([tip[0], sg * tip[1], tip[2]]))
             place[k] = pl
-            masks[k] = lambda sg, _st=st: keep.astype(float) * _gate_above(pos[:, 0], _st[0] - 2.0, _st[0] + 2.0) * (armw < 0.25) * _side_gate(pos, "L" if sg < 0 else "R")
+            masks[k] = lambda sg, _st=st: body * _gate_above(pos[:, 0], _st[0] - 2.0, _st[0] + 2.0) * _side_gate(pos, "L" if sg < 0 else "R")
             continue
         if k == "hips":
-            hip = P("C_Hip_a"); tips = hips_tips(pos, keep2, hip)
+            hip = P("C_Hip_a"); tips = hips_tips(pos, anchors, hip)
             dirs = {s: np.array([-0.93, sg * 0.25, -0.25]) for s, sg in (("L", -1), ("R", 1))}
-            masks[k] = lambda sg, _h=hip: keep2.astype(float) * _gate_below(pos[:, 0], _h[0] + 1.0, _h[0] + 6.0) * _gate_below(pos[:, 2], _h[2] + 5.0, _h[2] + 10.0) * _side_gate(pos, "L" if sg < 0 else "R", -2.5, 1.5)
+            masks[k] = lambda sg, _h=hip: body * _gate_below(pos[:, 0], _h[0] + 1.0, _h[0] + 6.0) * _gate_below(pos[:, 2], _h[2] + 5.0, _h[2] + 10.0) * _side_gate(pos, "L" if sg < 0 else "R", -2.5, 1.5)
         elif k == "thighs":
             legs = [(P(f"{s}_UpperLeg_a"), P(f"{s}_Foreleg_a") if f"{s}_Foreleg_a" in idx else P(f"{s}_UpperLeg_a") - [0, 0, 36])
                     for s in "LR"]
-            tips = thigh_tips(pos, keep2, legs); hip = P("C_Hip_a")
+            tips = thigh_tips(pos, anchors, legs); hip = P("C_Hip_a")
             dirs = {s: THIGH_DIR * [1, sg, 1] for s, sg in (("L", -1), ("R", 1))}
-            masks[k] = lambda sg, _h=hip, _l=legs: keep2.astype(float) * _side_gate(pos, "L" if sg < 0 else "R", -0.5, 3.0) * _gate_below(pos[:, 2], _h[2] - 3.0, _h[2] + 1.0) * _gate_below(np.linalg.norm(pos[:, :2] - _l[(sg + 1) // 2][0][:2], axis=1), 12.0, 17.0)
+            masks[k] = lambda sg, _h=hip, _l=legs: body * _side_gate(pos, "L" if sg < 0 else "R", -0.5, 3.0) * _gate_below(pos[:, 2], _h[2] - 3.0, _h[2] + 1.0) * _gate_below(np.linalg.norm(pos[:, :2] - _l[(sg + 1) // 2][0][:2], axis=1), 12.0, 17.0)
         else:   # belly
             hip, spa = P("C_Hip_a"), P("C_Spine_a")
             spb = P("C_Spine_b") if "C_Spine_b" in idx else spa + [0, 0, 8]
-            tips = belly_tip(pos, keep2, hip, spa, spb)
+            tips = belly_tip(pos, anchors, hip, spa, spb)
             dirs = {"C": np.array([1.0, 0, -0.15])}
-            masks[k] = lambda sg, _h=hip, _a=spa: keep2.astype(float) * _gate_above(pos[:, 0], _a[0] - 2.0, _a[0] + 2.0) * _gate_above(pos[:, 2], _h[2] - 2.0, _h[2] + 3.0)
+            masks[k] = lambda sg, _h=hip, _a=spa: body * _gate_above(pos[:, 0], _a[0] - 2.0, _a[0] + 2.0) * _gate_above(pos[:, 2], _h[2] - 2.0, _h[2] + 3.0)
         par0 = P(r["parent"].format(s=r["sides"][0]))
         if tips is None or any(np.linalg.norm(tips[s] - P(r["parent"].format(s=s))) > 30 for s in tips):
             log(f"  {REGION_NAMES[k].lower()}: could not find that part of the body; bones added without weight")
@@ -356,11 +380,11 @@ def inject_mesh(m, names, log=print, regions=None):
     moved = 0
     for s in m["sections"]:
         a, b = s["baseVertex"], s["baseVertex"] + s["vertices"]
-        vs = [v for v in range(a, b) if tot[v] > 0.02]
+        vs = [v for v in range(a, b) if tot[v] > 0.0]
         if not vs: continue
         loc = {}
         for g in wa:
-            if any(wa[g][v] > 0.02 for v in vs):
+            if any(wa[g][v] > 0.0 for v in vs):
                 if g not in s["boneMap"]:
                     if len(s["boneMap"]) >= 255: raise ValueError("section bone map full")
                     s["boneMap"].append(g)
@@ -373,7 +397,7 @@ def inject_mesh(m, names, log=print, regions=None):
             keep_w = 1 - tot[v]
             inf = {k: x * keep_w for k, x in inf.items()}
             for g, li in loc.items():
-                if wa[g][v] > 0.02: inf[li] = inf.get(li, 0) + wa[g][v]
+                if wa[g][v] > 0.0: inf[li] = inf.get(li, 0) + wa[g][v]
             top = sorted(inf.items(), key=lambda kv: -kv[1])[:K]
             tw = sum(x for _, x in top); q = _quant([x / tw for _, x in top])
             row = [0] * (2 * K)

@@ -10,6 +10,9 @@ This release changes the **mesh skin-weight distribution** used when Wardrobe VI
 - Belly influence is reduced to 0.32 maximum and its front/vertical boundaries are blended.
 - The total influence assigned to all added chains is capped at 0.76 per vertex. Existing skin weights are proportionally retained.
 - Chest placement fallback is constrained to an 8-unit offset instead of 10.
+- When a mesh has a named skin/body section, region landmarks come from that section rather than costume geometry; clothes remain eligible for blended weights.
+- Head, arm and hair-bone influence fades out continuously, and hair/head material sections are excluded case-insensitively.
+- Small positive falloff weights are retained through blending and left to the mesh's byte-weight quantization, avoiding the previous 0.02 hard cutoff.
 
 ## Important limitations
 

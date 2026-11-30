@@ -786,6 +786,13 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None)
     if len(matches) > 1:
         raise WardrobeError(f"{model_name!r} matches several physics models: " + ", ".join(m["name"] for m in matches))
     model = matches[0]
+    if not phys.model_compatible_with_costume(model, c):
+        characters = c.get("characters") if "characters" in c else [c.get("character")]
+        detected = ", ".join(str(name) for name in characters or () if name) or "unknown"
+        raise WardrobeError(
+            f"{model['name']} is not verified for {c['label']}'s detected rig(s) ({detected}); "
+            "physics models can only be assigned to matching character rigs"
+        )
     if model["enabled"]:
         raise WardrobeError(f"{model['name']} is globally enabled; turn it off first with {CMD} off {model['name']} "
                             "to use it only on selected costumes")

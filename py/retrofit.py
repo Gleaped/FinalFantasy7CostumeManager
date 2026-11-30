@@ -43,7 +43,7 @@ BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+?(PC\d{4})_\d\d[A-Za-z0-9_]*_BNM
 VANILLA_MESH = re.compile(r"^/Game/Character/Player/PC\d{4}_\d\d_[A-Za-z0-9]+_[A-Za-z0-9_]+/Model/PC\d{4}_\d\d[A-Za-z0-9_]*$")
 MARKER_BYTES = {k: v.encode() for k, v in physics.inject.MARKERS.items()}
 
-SCAN_VERSION = 9                                  # invalidate older cached scan results after validation changes
+SCAN_VERSION = 10                                 # cache detected physics rigs for model compatibility checks
 READY, HAS, NATIVE, UNSUPPORTED, STREAMED, NOPHYS, DONE = (
     "ready", "has physics", "native", "unsupported", "vanilla LODs", "no physics", "retrofitted")
 
@@ -77,28 +77,30 @@ def _has_bulk(toc, pid):
 
 
 def mesh_status(toc, pid, p):
-    """(status, character, detail) of one skeletal mesh package."""
+    """(status, primary character, detail, detected characters) of one mesh package."""
     h = _head(toc, p["chunk"])
     hits = BNM_RE.findall(h)
-    char = PC.get(hits[0].decode()) if hits else None
+    characters = sorted({PC[hit.decode()] for hit in hits if hit.decode() in PC}, key=str.casefold)
+    char = characters[0] if characters else None
     have = [k for k, b in MARKER_BYTES.items() if b in h]
-    if len(have) == len(MARKER_BYTES): return HAS, char, "already has body physics"
+    if len(have) == len(MARKER_BYTES): return HAS, char, "already has body physics", characters
     if physics.bnm_refs(h):
         if _has_bulk(toc, pid):
-            return STREAMED, char, "vanilla-style mesh with streamed LODs (not supported yet)"
+            return STREAMED, char, "vanilla-style mesh with streamed LODs (not supported yet)", characters
         miss = [physics.inject.REGION_NAMES[k].lower() for k in MARKER_BYTES if k not in have]
-        return READY, char, "physics can be added (" + ", ".join(miss) + ")"
-    if have: return HAS, char, "has its own " + ", ".join(physics.inject.REGION_NAMES[k].lower() for k in have) + " physics"
+        return READY, char, "physics can be added (" + ", ".join(miss) + ")", characters
+    if have:
+        return HAS, char, "has its own " + ", ".join(physics.inject.REGION_NAMES[k].lower() for k in have) + " physics", characters
     if hits:
         leaf = re.search(rb"PC\d{4}_\d\d[A-Za-z0-9_]*_BNM", h).group().decode()
-        return UNSUPPORTED, char, WHY.get(leaf[:9], f"uses {leaf}, which the physics container does not cover")
-    return NOPHYS, None, "no physics asset found"
+        return UNSUPPORTED, char, WHY.get(leaf[:9], f"uses {leaf}, which the physics container does not cover"), characters
+    return NOPHYS, None, "no physics asset found", characters
 
 
 def _summary(rows):
     order = [READY, STREAMED, UNSUPPORTED, HAS, NATIVE, NOPHYS]
     rows.sort(key=lambda r: order.index(r[0]))
-    return rows[0] if rows else (NOPHYS, None, "no mesh found")
+    return rows[0][:3] if rows else (NOPHYS, None, "no mesh found")
 
 
 def _scan_dresscode(d, made=False):
@@ -116,16 +118,18 @@ def _scan_dresscode(d, made=False):
         toc.close()
     if not meshes:
         if fmt != mf.OLD: return None
-        rows = [(NOPHYS, None, "not a costume (no outfit list)")]
+        rows = [(NOPHYS, None, "not a costume (no outfit list)", [])]
     st, char, detail = _summary(rows)
     char = char or next((r[1] for r in rows if r[1]), None)
+    characters = sorted({name for r in rows for name in r[3]}, key=str.casefold)
     if made:                                 # converted by this tool: its own record names the character
         try: mk = json.load(open(os.path.join(d, "wardrobe.json"), encoding="utf-8"))
         except (OSError, ValueError): mk = {}
         char = mk.get("character") or char
         detail = "converted by Wardrobe VII" + (f"; {detail}" if detail else "")
     return dict(kind="dresscode", name=name, label=name, path=d, utoc=us[0], status=st, character=char,
-                detail=detail, meshes=sorted(meshes), models=sorted(p["name"] for _, p in listed), format=fmt, made=made)
+                characters=characters, detail=detail, meshes=sorted(meshes),
+                models=sorted(p["name"] for _, p in listed), format=fmt, made=made)
 
 
 def _label(u):
@@ -145,12 +149,14 @@ def _scan_replacer(u):
         toc.close()
     if not hits:
         if fmt != mf.OLD: return None
-        rows = [(NOPHYS, None, "not an outfit replacer")]
+        rows = [(NOPHYS, None, "not an outfit replacer", [])]
     stem = os.path.basename(u)[:-5]
     st, char, detail = _summary(rows)
     char = char or next((r[1] for r in rows if r[1]), None)
+    characters = sorted({name for r in rows for name in r[3]}, key=str.casefold)
     return dict(kind="replacer", name=stem, label=f"{_label(u)} ({stem})", path=os.path.dirname(u), utoc=u,
-                status=st, character=char, detail=detail, meshes=sorted(p["name"].lower() for p in hits.values()),
+                status=st, character=char, characters=characters, detail=detail,
+                meshes=sorted(p["name"].lower() for p in hits.values()),
                 models=sorted(p["name"] for p in hits.values()), format=fmt)
 
 

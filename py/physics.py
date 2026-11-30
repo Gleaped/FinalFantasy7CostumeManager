@@ -30,6 +30,7 @@ except (OSError, ValueError):
 CHARACTERS = {m.group(1) for m in (re.search(r"/PC\d+_\d\d_([A-Za-z0-9]+)_", k) for k in TARGETS) if m}
 LEAF = {old.split("/")[-1]: new for old, new in TARGETS.items()}    # BNM leaf name -> container path
 _BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+(" + b"|".join(re.escape(k.encode()) for k in LEAF) + rb")") if LEAF else None
+_MODEL_BNM_RE = re.compile(rb"(/Game/(?:[A-Za-z0-9_]+/)+PC\d{4}_\d\d(?:_[A-Za-z0-9]+)*_BNM)")
 _INJECTED_BNM_REGIONS = None
 TIFA_PROFILE_TARGETS = (
     "/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM",
@@ -53,6 +54,14 @@ def bnm_refs(raw):
     they point (the game's own folder or an earlier injected copy): {path: leaf}."""
     if _BNM_RE is None: return {}
     return {m.group(0).decode(): m.group(1).decode() for m in _BNM_RE.finditer(raw)}
+
+
+def _model_bnm_refs(raw):
+    """All player physics-asset references, including outfit targets outside the bundled list."""
+    return {
+        match.group(1).decode(): match.group(1).decode().rsplit("/", 1)[-1]
+        for match in _MODEL_BNM_RE.finditer(raw)
+    }
 
 
 def _sha(p):
@@ -229,6 +238,54 @@ def _model_asset_paths(model):
             for path in model["targets"]}
 
 
+def _target_character_id(path):
+    match = re.search(r"/(PC\d{4})_\d{2}_", path, re.IGNORECASE)
+    return match.group(1).upper() if match else None
+
+
+def _character_key(name):
+    return re.sub(r"[^a-z0-9]", "", (name or "").casefold())
+
+
+def model_compatible_with_costume(model, costume):
+    """Only permit model use when every detected costume rig matches its character targets."""
+    if "characters" in costume:
+        costume_characters = costume.get("characters") or ()
+    else:
+        costume_characters = [costume.get("character")]
+    model_characters = set(model.get("characters") or ())
+    if not model_characters:
+        model_characters = {
+            match.group(1) for target in model.get("targets", ())
+            if (match := re.search(r"/PC\d{4}_\d{2}_([A-Za-z0-9]+)_", target, re.IGNORECASE))
+        }
+    required = {_character_key(name) for name in costume_characters if name}
+    available = {_character_key(name) for name in model_characters if name}
+    return bool(required) and required.issubset(available)
+
+
+def _model_asset_path_for_reference(model, reference, asset_paths):
+    by_leaf = {leaf.casefold(): path for leaf, path in asset_paths.items()}
+    leaf = reference.rsplit("/", 1)[-1].casefold()
+    if leaf in by_leaf:
+        return by_leaf[leaf]
+
+    character_id = _target_character_id(reference)
+    if not character_id:
+        return None
+    same_character = [
+        target for target in model.get("targets", ())
+        if _target_character_id(target) == character_id
+    ]
+    same_character.sort(key=lambda target: (
+        0 if re.search(rf"/{character_id}_00_", target, re.IGNORECASE) else 1,
+        target.casefold(),
+    ))
+    if not same_character:
+        return None
+    return by_leaf.get(same_character[0].rsplit("/", 1)[-1].casefold())
+
+
 def _verify_tifa_profile_container(toc, model, packages):
     profile = model.get("profile")
     if not profile: return
@@ -346,13 +403,18 @@ def retarget_container(utoc, model, out_dir):
     toc = iostore.Toc(utoc)
     try:
         packages = rename.read_packages(toc)
-        redirects, import_ids = {}, {}
+        redirects, import_ids, unmatched = {}, {}, set()
         for p in packages.values():
-            for old, leaf in bnm_refs(toc.read(p["chunk"])).items():
-                target = asset_paths.get(leaf)
+            for old, leaf in _model_bnm_refs(toc.read(p["chunk"])).items():
+                target = _model_asset_path_for_reference(model, old, asset_paths)
                 if target:
                     redirects[old.casefold()] = target
                     import_ids[cityhash.object_id(old, leaf)] = cityhash.object_id(target, leaf)
+                else:
+                    unmatched.add(_target_character_id(old) or old)
+        if unmatched:
+            raise RuntimeError("the model has no verified compatible physics asset for costume rig(s): "
+                               + ", ".join(sorted(unmatched)))
         if not redirects:
             raise RuntimeError(f"the costume does not reference any physics targets in {model['name']}")
 

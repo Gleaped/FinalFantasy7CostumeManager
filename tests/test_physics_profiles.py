@@ -40,6 +40,7 @@ def _load_physics_module():
 
 
 physics = _load_physics_module()
+import retrofit
 import wardrobe
 
 
@@ -111,6 +112,78 @@ class PhysicsProfileTests(unittest.TestCase):
             physics.supported_model_targets(names),
             ("/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM",),
         )
+
+    def test_model_compatibility_requires_every_costume_rig_to_match(self):
+        model = dict(
+            characters=["Tifa"],
+            targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"],
+        )
+        self.assertTrue(physics.model_compatible_with_costume(model, {"characters": ["Tifa"]}))
+        self.assertFalse(physics.model_compatible_with_costume(
+            model, {"character": "Tifa", "characters": ["Tifa", "Cloud"]}))
+        self.assertFalse(physics.model_compatible_with_costume(model, {"characters": []}))
+        self.assertFalse(physics.model_compatible_with_costume(model, {"character": "Cloud"}))
+
+    def test_model_retarget_inventory_finds_unlisted_costume_targets(self):
+        reference = "/Game/Character/Player/PC0002_11_Tifa_NewOutfit/Model/PC0002_11_BNM"
+        self.assertEqual(physics._model_bnm_refs(reference.encode()), {reference: "PC0002_11_BNM"})
+
+    def test_costume_scan_records_every_detected_character_rig(self):
+        raw = (
+            b"/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM "
+            b"/Game/Character/Player/PC0000_00_Cloud_Standard/Model/PC0000_00_BNM"
+        )
+        with mock.patch.object(retrofit, "_head", return_value=raw), \
+             mock.patch.object(physics, "bnm_refs", return_value={}):
+            status, _primary, _detail, characters = retrofit.mesh_status(object(), 1, {"chunk": 1})
+        self.assertEqual(status, retrofit.UNSUPPORTED)
+        self.assertEqual(characters, ["Cloud", "Tifa"])
+
+    def test_alternate_outfit_uses_same_character_target_but_never_another_rig(self):
+        model = {
+            "id": "TifaModel_a1",
+            "targets": [
+                "/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM",
+                "/Game/Character/Player/PC0002_08_Tifa_CostaClothing/Model/PC0002_08_BNM",
+            ],
+        }
+        asset_paths = physics._model_asset_paths(model)
+        exact = "/Game/Character/Player/PC0002_08_Tifa_CostaClothing/Model/PC0002_08_BNM"
+        alternate = "/Game/Character/Player/PC0002_09_Tifa_AnotherOutfit/Model/PC0002_09_BNM"
+        cloud = "/Game/Character/Player/PC0001_09_Cloud_AnotherOutfit/Model/PC0001_09_BNM"
+
+        self.assertEqual(
+            physics._model_asset_path_for_reference(model, exact, asset_paths),
+            "/Game/WardrobeVII/PhysicsModels/TifaModel_a1/PC0002_08_BNM",
+        )
+        self.assertEqual(
+            physics._model_asset_path_for_reference(model, alternate, asset_paths),
+            "/Game/WardrobeVII/PhysicsModels/TifaModel_a1/PC0002_00_BNM",
+        )
+        self.assertIsNone(physics._model_asset_path_for_reference(model, cloud, asset_paths))
+
+    def test_retarget_refuses_a_mixed_character_costume_even_if_other_refs_match(self):
+        model = dict(
+            id="TifaModel_a1",
+            name="TifaModel",
+            targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"],
+        )
+
+        class Toc:
+            def __init__(self, _path): pass
+            def read(self, _chunk): return b"fixture"
+            def close(self): pass
+
+        refs = {
+            "/Game/Character/Player/PC0001_00_Cloud_Standard/Model/PC0001_00_BNM": "PC0001_00_BNM",
+        }
+        with tempfile.TemporaryDirectory() as output, \
+             mock.patch.object(physics.iostore, "Toc", Toc), \
+             mock.patch.object(physics.rename, "read_packages",
+                               return_value={1: {"name": "/Game/Costume/Mesh", "chunk": 1}}), \
+             mock.patch.object(physics, "_model_bnm_refs", return_value=refs):
+            with self.assertRaisesRegex(RuntimeError, "PC0001"):
+                physics.retarget_container("costume.utoc", model, output)
 
     def test_model_inventory_reports_supported_targets_and_disabled_state(self):
         with tempfile.TemporaryDirectory() as game:
@@ -220,6 +293,30 @@ class PhysicsProfileTests(unittest.TestCase):
                  mock.patch.object(physics, "retarget_container") as retarget:
                 with self.assertRaisesRegex(wardrobe.WardrobeError, "globally enabled"):
                     wardrobe.apply_physics_model("ModelA", c, log=lambda _: None, cands=[c], models=[model])
+                retarget.assert_not_called()
+                self.assertEqual(utoc.read_bytes(), b"original toc")
+                self.assertEqual(wardrobe.manifest(), {})
+
+    def test_physics_model_assignment_refuses_unverified_character_rigs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            game = root / "game"
+            costume = game / "End" / "Content" / "Paks" / "~mods" / "CloudCostume"
+            costume.mkdir(parents=True)
+            utoc = costume / "costume.utoc"
+            ucas = costume / "costume.ucas"
+            utoc.write_bytes(b"original toc")
+            ucas.write_bytes(b"original data")
+            c = dict(name="CloudCostume", label="Cloud costume", path=str(costume), utoc=str(utoc),
+                     enabled=True, format="1.005", character="Cloud", characters=["Cloud"])
+            model = dict(name="TifaModel", id="TifaModel_a1", enabled=False, characters=["Tifa"],
+                         targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"])
+
+            with mock.patch.multiple(wardrobe, GAME=str(game), OUT=str(root / "out"), BACKUPS=str(root / "backups"),
+                                     MANIFEST=str(root / "installed.json")), \
+                 mock.patch.object(physics, "retarget_container") as retarget:
+                with self.assertRaisesRegex(wardrobe.WardrobeError, "not verified"):
+                    wardrobe.apply_physics_model("TifaModel", c, log=lambda _: None, cands=[c], models=[model])
                 retarget.assert_not_called()
                 self.assertEqual(utoc.read_bytes(), b"original toc")
                 self.assertEqual(wardrobe.manifest(), {})

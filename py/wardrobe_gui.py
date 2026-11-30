@@ -41,7 +41,7 @@ class App(tk.Tk):
         self.title(f"{APP}  ·  {TAGLINE}  ·  {VERSION}")
         self.configure(bg=BG)
         self.geometry("1320x900"); self.minsize(1080, 820)
-        self.q = queue.Queue(); self.jobs = 0
+        self.q = queue.Queue(); self.jobs = 0; self._busy_buttons = set()
         self._fonts(); self._style()
         self.pages = {}; self.nav = {}
         side = tk.Frame(self, bg=SIDE, width=220); side.pack(side="left", fill="y"); side.pack_propagate(False)
@@ -240,9 +240,11 @@ class App(tk.Tk):
         return bar, prog
 
     def job(self, fn, box, buttons, prog, done=None):
-        """Run fn(log) on a worker thread; the log lines and the result come back through the queue."""
-        if any(str(b["state"]) == "disabled" for b in buttons): return
-        for b in buttons: b["state"] = "disabled"
+        """Run fn(log) on a worker thread; track jobs separately from eligibility-based widget state."""
+        if any(b in self._busy_buttons for b in buttons): return
+        for b in buttons:
+            self._busy_buttons.add(b)
+            b["state"] = "disabled"
         prog.config(mode="indeterminate"); prog.start(10); self.jobs += 1
         def work():
             res = None
@@ -259,7 +261,9 @@ class App(tk.Tk):
                 if kind == "log": self.say(a, b)
                 elif kind == "end":
                     buttons, prog, done, res = a
-                    for w in buttons: w["state"] = "normal"
+                    for w in buttons:
+                        self._busy_buttons.discard(w)
+                        w["state"] = "normal"
                     prog.stop(); prog.config(mode="determinate", value=0); self.jobs -= 1
                     if done: done(res)
                 elif kind == "call": a(b)

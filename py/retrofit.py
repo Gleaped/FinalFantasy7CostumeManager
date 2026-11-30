@@ -376,14 +376,14 @@ def restore(rec, log=print):
     return n
 
 
-def retrofit(c, game, out_root, backups, record, prev=None, log=print, regions=None):
+def retrofit(c, game, out_root, backups, record, prev=None, log=print, regions=None, overwrite="missing"):
     """Add body physics to candidate `c` (from candidates()) in place: back up its folder,
-    then replace its .utoc/.ucas. prev = the manifest record of an earlier retrofit of the
-    same costume; the costume is then rebuilt from that original backup (redo)."""
+    then replace its .utoc/.ucas. prev is the original backup record for earlier retrofits;
+    add-only redo restores it, while explicit overwrite modes edit the current patched mesh."""
     if c["status"] == DONE:
         if not prev: raise RuntimeError(f"{c['label']}: physics was added, but the record of it is missing")
-        restore(prev, log)
-    elif c["status"] != READY:
+        if overwrite == "missing": restore(prev, log)
+    elif c["status"] not in (READY, HAS):
         raise RuntimeError(f"{c['label']}: {c['detail']}")
     folder = c["path"]
     _check_unlocked(_container_files(c["utoc"]))
@@ -396,10 +396,14 @@ def retrofit(c, game, out_root, backups, record, prev=None, log=print, regions=N
         log(f"Backup: {bk}")
     u = c["utoc"]; base = os.path.basename(u)[:-5]
     tmp = os.path.join(out_root, "_physics_tmp_" + re.sub(r"[^A-Za-z0-9_]", "_", c["name"]))
-    log(f"Adding physics bones to {c['label']}")
+    log(f"{'Updating' if overwrite != 'missing' else 'Adding'} physics bones in {c['label']}")
     try:
-        w = physics.inject_container(u, set(c["meshes"]), tmp, base, log, regions=regions)
-        if w is None: raise RuntimeError("no mesh uses a supported physics asset")
+        w = physics.inject_container(u, set(c["meshes"]), tmp, base, log, regions=regions,
+                                     overwrite=overwrite)
+        if w is None:
+            if overwrite == "wardrobe":
+                raise RuntimeError("no selected Wardrobe VII-injected chains or missing chains were found; no costume files changed")
+            raise RuntimeError("no mesh uses a supported physics asset or needs the selected update")
         detected = mf.utoc_format(w)
         if detected != mf.NEW:
             raise RuntimeError(f"physics output is not in the current 1.005 mesh format (detected {detected!r}); installed files were not changed")

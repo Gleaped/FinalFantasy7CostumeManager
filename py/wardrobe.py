@@ -122,6 +122,12 @@ AESDUMPSTER_SHA256 = "2C0C0DE4853EB4988C4739C9714F6960A928B61527B9C98A7BADCA7291
 CHARACTERS = {"PC0000": "Cloud", "PC0001": "Barret", "PC0002": "Tifa", "PC0003": "Aerith", "PC0005": "Yuffie"}
 FEMALE = {"Tifa", "Aerith", "Yuffie"}       # body physics on by default and in bulk runs; others opt in one by one
 REGIONS = ("chest", "hips", "thighs", "belly")
+OVERWRITE_MODES = {
+    "missing": "Add missing only (default)",
+    "wardrobe": "Replace Wardrobe VII-injected chains only",
+    "all": "Replace all supported chains (including native)",
+    "body": "Replace body chains only (preserve chest)",
+}
 
 
 def _key(character): return re.sub(r"[^a-z0-9]", "", (character or "").lower())
@@ -728,25 +734,30 @@ def _prev(c):
     return r if r and r.get("inplace") and r.get("kind") != "format" and os.path.normcase(r.get("utoc", "")) == os.path.normcase(c["utoc"]) else None
 
 
-def retrofit(name, log=print, cands=None, redo=False, preset=None, regions=None):
+def retrofit(name, log=print, cands=None, redo=False, preset=None, regions=None, overwrite="missing"):
     """Add body physics to an installed costume, in place (the original files are backed up
-    first). Already done: skipped, or rebuilt from the original backup with redo=True.
+    first). Add-only redo restores the original; explicit overwrite modes edit the current
+    mesh while retaining that original backup.
     preset: a BodySliders preset or body type to set for the costume (see presets()).
-    regions: region keys to add (default every region the rig can take)."""
+    regions: region keys to add/replace (default every region the rig can take).
+    overwrite: missing, wardrobe, all, or body; see OVERWRITE_MODES."""
     import retrofit as rf
+    if overwrite not in OVERWRITE_MODES: raise WardrobeError(f"unknown physics overwrite mode: {overwrite}")
     cands = cands if cands is not None else retrofit_candidates()
     c = _on(name if isinstance(name, dict) else _find(name, cands))
     try:
         if c.get("format") == OLD_FORMAT and c["status"] in (rf.READY, rf.DONE):
             log("This costume was made before Rebirth 1.005; updating it first")
             rf.update_format(c, OUT, BACKUPS, PATCHER, record_install, log)
-        if c["status"] == rf.DONE and not redo:
+        if c["status"] == rf.DONE and overwrite == "missing" and not redo:
             log(f"{c['label']} already has body physics added; skipped")
         else:
-            rf.retrofit(c, GAME, OUT, BACKUPS, record_install, _prev(c), log, regions)
-            c["status"], c["detail"] = rf.DONE, "body physics added (original backed up)"
+            prev = _prev(c) if c["status"] == rf.DONE else None
+            rf.retrofit(c, GAME, OUT, BACKUPS, record_install, prev, log, regions, overwrite)
+            action = "updated" if overwrite != "missing" else "added"
+            c["status"], c["detail"] = rf.DONE, f"body physics {action} (original backed up)"
         if preset: rf.apply_preset(c, GAME, preset, BACKUPS, log)
-    except RuntimeError as e:
+    except (RuntimeError, ValueError) as e:
         raise WardrobeError(str(e))
     return c
 
@@ -777,24 +788,27 @@ def refresh_physics(log=print):
     return n
 
 
-def retrofit_many(names=(), all_ready=False, redo=False, preset=None, log=print, regions=None):
+def retrofit_many(names=(), all_ready=False, redo=False, preset=None, log=print, regions=None, overwrite="missing"):
     """Bulk retrofit with one scan. names: costumes to do; all_ready: every Ready costume of
-    Tifa, Aerith and Yuffie (and with redo, every one already done); other characters'
-    costumes are only done when named. Returns (done, failed)."""
+    Tifa, Aerith and Yuffie (and with redo/overwrite, any existing physics); other
+    characters' costumes are only done when named. Returns (done, failed)."""
     import retrofit as rf
+    if overwrite not in OVERWRITE_MODES: raise WardrobeError(f"unknown physics overwrite mode: {overwrite}")
     cands = retrofit_candidates(log)
     todo = [_find(n, cands) for n in names]
     if all_ready:
         todo += [c for c in cands if c.get("enabled", True) and physics_default(c.get("character"))
-                 and (c["status"] == rf.READY or (redo and c["status"] == rf.DONE))]
+                 and (c["status"] == rf.READY or
+                      (redo and c["status"] == rf.DONE) or
+                      (overwrite != "missing" and c["status"] in (rf.DONE, rf.HAS)))]
     seen, ok, bad = set(), [], []
     for c in todo:
         if id(c) in seen: continue
         seen.add(id(c))
-        if c["status"] not in (rf.READY, rf.DONE):
+        if c["status"] not in (rf.READY, rf.DONE) and not (overwrite != "missing" and c["status"] == rf.HAS):
             log(f"{c['label']}: skipped ({c['detail']})"); continue
         log(c["label"])
-        try: retrofit(c, lambda s: log("  " + s), cands, redo, preset, regions); ok.append(c)
+        try: retrofit(c, lambda s: log("  " + s), cands, redo, preset, regions, overwrite); ok.append(c)
         except WardrobeError as e: log(f"  Error: {e}"); bad.append(c)
     log(f"Done: {len(ok)} costume{'s' if len(ok) != 1 else ''}" + (f", {len(bad)} failed" if bad else ""))
     return ok, bad
@@ -1103,6 +1117,8 @@ def main(argv=None):
     rt.add_argument("names", nargs="*", help="mod folder names or parts of the names shown by retrofit-list")
     rt.add_argument("--all-ready", action="store_true", help="every Tifa, Aerith and Yuffie costume that can take physics (name other characters' costumes)")
     rt.add_argument("--regions", help="body physics regions: all (default) or any of chest,hips,thighs,belly")
+    rt.add_argument("--overwrite", choices=tuple(OVERWRITE_MODES), default="missing",
+                    help="existing chain policy: missing (default), wardrobe, all, or body")
     rt.add_argument("--redo", action="store_true", help="rebuild costumes that already had physics added (from the original backup)")
     rt.add_argument("--preset", help=f"also set this BodySliders preset or body type (see: {CMD} presets)")
     sub.add_parser("physics-update", help="update the body physics of costumes this tool converted (backed up first)")
@@ -1230,7 +1246,8 @@ def main(argv=None):
                     print(f"{c['status']:<13} {c['character'] or '?':<9} {c['label']:<60} {c['detail']}")
         elif x.cmd == "retrofit":
             if not x.names and not x.all_ready: raise WardrobeError("name a costume, or use --all-ready")
-            ok, bad = retrofit_many(x.names, x.all_ready, x.redo, x.preset, regions=parse_regions(x.regions))
+            ok, bad = retrofit_many(x.names, x.all_ready, x.redo, x.preset,
+                                    regions=parse_regions(x.regions), overwrite=x.overwrite)
             if bad: sys.exit(1)
         elif x.cmd == "physics-update":
             refresh_physics()

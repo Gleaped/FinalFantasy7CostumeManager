@@ -12,8 +12,8 @@ model (same length and Bonamik settings, turned to face the region):
 
 Two parts, built only from the game's own data:
 
-  inject_mesh(m, names)   adds the chains that are missing and moves the weight of the
-                          skin around each region's measured centre onto its a_Phy bone
+  inject_mesh(m, names)   adds missing chains or refreshes explicitly selected existing
+                          chains, then weights the skin around each region's measured centre
   inject_bnm(tree, tifa)  adds the matching Bonamik bodies, cones and groups to a BNM
 
 Positions are measured on each mesh, so the chains sit on that body's own shape.
@@ -30,24 +30,42 @@ B_LEN = 24.246                                        # a_Phy -> b_Phy along a's
 INSET = float(np.linalg.norm(TIFA_TIP - TIFA_B))      # b_Phy sits this far inside the surface
 SKIP_SLOTS = ("Hair", "Head", "Eye", "Lash", "Brow", "Mouth", "Teeth", "Tongue")
 ARM_BONES = ("UpperArm", "Elbow", "ForeArm", "Hand", "Finger", "Thumb", "Neck", "Head")
-# Conservative visual-response profiles for newly added chains. These tune how much
+# Conservative visual-response profiles for added or replaced chains. These tune how much
 # skin follows each chain; cooked Bonamik damping and limits remain unchanged.
 W_MAX, R0, R1 = 0.36, 5.0, 17.0
 MAX_SHIFT = 8.0
-W_TOTAL = 0.76                                        # hard cap across all added chains
+W_TOTAL = 0.76                                        # hard cap across all targeted chains
 
 # key, bone prefix, parent bone ({s} = side), sides, BNM group, falloff (W_MAX, R0, R1)
 REGIONS = [
     dict(key="chest", part="Breast", parent="C_Spine_d", sides="LR", group="Bust", fall=(W_MAX, 6.0, 14.0)),
     dict(key="hips", part="Butt", parent="C_Hip_a", sides="LR", group="Butt", fall=(0.44, 4.0, 24.0),
          cone=dict(mLimitY=7.0, mLimitZ=5.5)),
-    dict(key="thighs", part="Thigh", parent="{s}_UpperLeg_a", sides="LR", group="Thigh", fall=(0.62, 5.0, 13.0),
+    dict(key="thighs", part="Thigh", parent="{s}_UpperLeg_a", sides="LR", group="Thigh", fall=(0.52, 4.0, 20.0),
          cone=dict(mLimitY=5.0, mLimitZ=5.0)),
     dict(key="belly", part="Belly", parent="C_Spine_a", sides="C", group="Belly", fall=(0.32, 5.0, 11.0),
          cone=dict(mLimitY=4.0, mLimitZ=4.0)),
 ]
 REGION_KEYS = ("chest", "hips", "thighs", "belly")
 REGION_NAMES = {"chest": "Chest", "hips": "Hips", "thighs": "Thighs", "belly": "Belly"}
+
+
+def bnm_injected_regions(raw):
+    """Region keys with a Wardrobe VII-added Bonamik body in this BNM payload."""
+    return {r["key"] for r in REGIONS
+            if re.search(rb"Bdy_Inj_[LRC]_" + re.escape(r["part"].encode()) + rb"_", raw)}
+
+
+def overwrite_region_keys(mode, selected=None, wardrobe_owned=()):
+    """Resolve the selected overwrite scope; additions remain governed by selected."""
+    if mode not in ("missing", "wardrobe", "all", "body"):
+        raise ValueError(f"unknown physics overwrite mode: {mode}")
+    selected = set(REGION_KEYS if selected is None else selected)
+    if selected - set(REGION_KEYS): raise ValueError("unknown physics region")
+    if mode == "all": return selected
+    if mode == "body": return selected & {"hips", "thighs", "belly"}
+    if mode == "wardrobe": return selected & set(wardrobe_owned)
+    return set()
 
 
 def chain_names(r, side):
@@ -249,30 +267,71 @@ def _side_gate(pos, side, inner=-1.5, outer=1.5):
     return _gate_above(pos[:, 1] * (-1 if side == "L" else 1), inner, outer)
 
 
+def _hip_thigh_vertical_gates(z, hip_z):
+    butt = (_gate_above(z, hip_z - 24.0, hip_z - 8.0)
+            * _gate_below(z, hip_z + 1.0, hip_z + 16.0))
+    thigh = _gate_below(z, hip_z - 12.0, hip_z + 8.0)
+    return butt, thigh
+
+
 def _hips_region_gate(pos, hip, side):
+    butt_z, _ = _hip_thigh_vertical_gates(pos[:, 2], hip[2])
     return (_gate_below(pos[:, 0], hip[0] - 2.0, hip[0] + 10.0)
-            * _gate_below(pos[:, 2], hip[2] + 1.0, hip[2] + 16.0)
+            * butt_z
             * _side_gate(pos, side, -5.0, 5.0))
 
 
-def inject_mesh(m, names, log=print, regions=None):
-    """Edit parsed mesh m in place: add every region chain the rig lacks. names: the
-    package name table (list, grown in place). regions: only these region keys (default
-    all). Returns True if bones were added."""
+def _thigh_region_gate(pos, hip, upper_leg, side):
+    _, thigh_z = _hip_thigh_vertical_gates(pos[:, 2], hip[2])
+    radial = np.linalg.norm(pos[:, :2] - upper_leg[:2], axis=1)
+    return _side_gate(pos, side, -3.0, 5.0) * thigh_z * _gate_below(radial, 16.0, 24.0)
+
+
+def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserve_regions=()):
+    """Edit parsed mesh m in place, adding missing chains and optionally replacing
+    existing chains' placement and skin weights. names is the mutable package name table."""
     bones = bone_list(m, names)
     idx = {b["name"]: i for i, b in enumerate(bones)}
+    overwrite_regions = set(overwrite_regions)
+    preserve_regions = set(preserve_regions)
+    if overwrite_regions - set(REGION_KEYS) or preserve_regions - set(REGION_KEYS):
+        raise ValueError("unknown physics overwrite region")
+    if overwrite_regions & preserve_regions: raise ValueError("a region cannot be overwritten and preserved")
+    preserve_ids = {idx[n] for r in REGIONS if r["key"] in preserve_regions
+                    for side in r["sides"] for n in chain_names(r, side) if n in idx}
+    replace_parent = {}
     todo = []
     for r in REGIONS:
-        rb = region_bones(r)
         if regions is not None and r["key"] not in regions: continue
-        if MARKERS[r["key"]] in idx: continue
-        if any(n in idx for n in rb): raise ValueError(f"rig has part of a {r['key']} chain; refusing to guess")
-        par = [r["parent"].format(s=s) for s in r["sides"]]
-        if any(p not in idx for p in par):
-            log(f"  {REGION_NAMES[r['key']].lower()}: no {par[0]} bone, skipped"); continue
-        todo.append(r)
+        sides = []
+        for side in r["sides"]:
+            chain = chain_names(r, side)
+            present = [n in idx for n in chain]
+            if all(present):
+                if r["key"] in overwrite_regions:
+                    parent = r["parent"].format(s=side)
+                    if parent not in idx:
+                        raise ValueError(f"cannot replace {r['key']} chain: no {parent} bone")
+                    sides.append(side)
+                    parent_idx = idx[parent]
+                    for n in chain:
+                        replace_parent[idx[n]] = parent_idx
+                continue
+            if any(present):
+                if r["key"] in overwrite_regions:
+                    raise ValueError(f"rig has part of a {r['key']} {side} chain; refusing to guess")
+                continue
+            parent = r["parent"].format(s=side)
+            if parent not in idx:
+                log(f"  {REGION_NAMES[r['key']].lower()}: no {parent} bone, skipped")
+                continue
+            sides.append(side)
+        if sides:
+            work = dict(r)
+            work["_sides"] = "".join(sides)
+            todo.append(work)
     if not todo:
-        log("  all physics chains already present -- nothing to add"); return False
+        log("  no selected physics chains need changes"); return False
     if "C_Spine_d" not in idx: raise ValueError("no C_Spine_d bone")
     pose = poses(m); W = world(bones, pose)
     st = W[idx["C_Spine_d"]][1]
@@ -313,30 +372,30 @@ def inject_mesh(m, names, log=print, regions=None):
                     for s in "LR"]
             tips = thigh_tips(pos, anchors, legs); hip = P("C_Hip_a")
             dirs = {s: THIGH_DIR * [1, sg, 1] for s, sg in (("L", -1), ("R", 1))}
-            masks[k] = lambda sg, _h=hip, _l=legs: body * _side_gate(pos, "L" if sg < 0 else "R", -0.5, 3.0) * _gate_below(pos[:, 2], _h[2] - 3.0, _h[2] + 1.0) * _gate_below(np.linalg.norm(pos[:, :2] - _l[(sg + 1) // 2][0][:2], axis=1), 12.0, 17.0)
+            masks[k] = lambda sg, _h=hip, _l=legs: body * _thigh_region_gate(pos, _h, _l[(sg + 1) // 2][0], "L" if sg < 0 else "R")
         else:   # belly
             hip, spa = P("C_Hip_a"), P("C_Spine_a")
             spb = P("C_Spine_b") if "C_Spine_b" in idx else spa + [0, 0, 8]
             tips = belly_tip(pos, anchors, hip, spa, spb)
             dirs = {"C": np.array([1.0, 0, -0.15])}
             masks[k] = lambda sg, _h=hip, _a=spa: body * _gate_above(pos[:, 0], _a[0] - 2.0, _a[0] + 2.0) * _gate_above(pos[:, 2], _h[2] - 2.0, _h[2] + 3.0)
-        par0 = P(r["parent"].format(s=r["sides"][0]))
         if tips is None or any(np.linalg.norm(tips[s] - P(r["parent"].format(s=s))) > 30 for s in tips):
-            log(f"  {REGION_NAMES[k].lower()}: could not find that part of the body; bones added without weight")
+            log(f"  {REGION_NAMES[k].lower()}: could not find that part of the body; chain kept without new weights")
             tips = None
         pl = {}
-        for s in r["sides"]:
+        for s in r["_sides"]:
             d = dirs[s] / np.linalg.norm(dirs[s])
             t = tips[s] if tips else P(r["parent"].format(s=s)) + d * 12
             pl[s] = (t - d * INSET, facing(d), t if tips else None)
         place[k] = pl
-        if tips: log(f"  {REGION_NAMES[k].lower()}: centre " + ", ".join(f"{s} {np.round(pl[s][2], 1).tolist()}" for s in r["sides"]))
+        if tips: log(f"  {REGION_NAMES[k].lower()}: centre " + ", ".join(f"{s} {np.round(pl[s][2], 1).tolist()}" for s in r["_sides"]))
 
     # -- bones ------------------------------------------------------------
     nb0 = m["nBones"]; info = bytearray(m["boneInfo"]); bp = bytearray(m["bonePose"]); bmap = bytearray(m["boneMap"])
-    new_idx = {}
+    chain_idx = {}
+    added_bones = updated_bones = 0
     for r in todo:
-        for s in r["sides"]:
+        for s in r["_sides"]:
             par = idx[r["parent"].format(s=s)]; pq, pt = W[par]
             b_world, wq, _ = place[r["key"]][s]
             spo_world = b_world - qrot(wq, [B_LEN, 0, 0])
@@ -347,23 +406,33 @@ def inject_mesh(m, names, log=print, regions=None):
                      (b, None, [0, 0, 0, 1, B_LEN, 0, 0, 1, 1, 1])]
             prev = par
             for n, pp, p in chain:
-                if n not in names: names.append(n)
-                i = nb0 + len(new_idx); new_idx[n] = i
                 pp = prev if pp is None else pp
-                info += struct.pack("<IIi", names.index(n), 0, pp)
-                bp += struct.pack("<10f", *p)
-                bmap += struct.pack("<IIi", names.index(n), 0, i)
+                if n in idx:
+                    i = idx[n]
+                    struct.pack_into("<i", info, i * 12 + 8, pp)
+                    struct.pack_into("<10f", bp, i * 40, *p)
+                    updated_bones += 1
+                else:
+                    if n not in names: names.append(n)
+                    i = nb0 + added_bones
+                    info += struct.pack("<IIi", names.index(n), 0, pp)
+                    bp += struct.pack("<10f", *p)
+                    bmap += struct.pack("<IIi", names.index(n), 0, i)
+                    idx[n] = i
+                    added_bones += 1
+                chain_idx[n] = i
                 prev = i
     m["boneInfo"], m["bonePose"], m["boneMap"] = bytes(info), bytes(bp), bytes(bmap)
-    m["nBones"] = nb0 + len(new_idx)
-    m["required"] = sorted(set(m["required"]) | set(new_idx.values()))
-    m["active"] = sorted(set(m["active"]) | set(new_idx.values()))
+    m["nBones"] = nb0 + added_bones
+    m["required"] = sorted(set(m["required"]) | set(chain_idx.values()))
+    m["active"] = sorted(set(m["active"]) | set(chain_idx.values()))
 
     # -- weights ----------------------------------------------------------
     wa = {}                                          # a_Phy global bone index -> weight per vertex
     for r in todo:
         wmax, r0, r1 = r["fall"]
-        for s in r["sides"]:
+        for s in r["_sides"]:
+            chain = chain_names(r, s)
             c = place[r["key"]][s][2]
             if c is None: continue
             sg = -1 if s == "L" else 1
@@ -371,10 +440,15 @@ def inject_mesh(m, names, log=print, regions=None):
             # Region masks are continuous floats, not boolean cut-outs: this avoids
             # visible weight seams at the pelvis, side split and thigh boundary.
             gate = np.asarray(masks[r["key"]](sg), dtype=float)
-            wa[new_idx[chain_names(r, s)[1]]] = wmax * f * np.clip(gate, 0.0, 1.0)
+            wa[chain_idx[chain[1]]] = wmax * f * np.clip(gate, 0.0, 1.0)
     if wa:
-        tot = sum(wa.values()); over = tot > W_TOTAL
-        for g in wa: wa[g][over] *= W_TOTAL / tot[over]
+        tot = sum(wa.values())
+        cap = np.full(len(pos), W_TOTAL)
+        if preserve_ids:
+            preserved = (w * np.isin(gb, tuple(preserve_ids))).sum(1)
+            cap = np.minimum(cap, np.maximum(0.0, 1.0 - preserved))
+        over = tot > cap
+        for g in wa: wa[g][over] *= cap[over] / tot[over]
         tot = sum(wa.values())
     else:
         tot = np.zeros(len(pos))
@@ -383,7 +457,30 @@ def inject_mesh(m, names, log=print, regions=None):
     moved = 0
     for s in m["sections"]:
         a, b = s["baseVertex"], s["baseVertex"] + s["vertices"]
-        vs = [v for v in range(a, b) if tot[v] > 0.0]
+        replace_local = {}
+        for g, parent in replace_parent.items():
+            if g not in s["boneMap"]: continue
+            if parent not in s["boneMap"]:
+                if len(s["boneMap"]) >= 255: raise ValueError("section bone map full")
+                s["boneMap"].append(parent)
+            replace_local[s["boneMap"].index(g)] = s["boneMap"].index(parent)
+        preserve_local = {s["boneMap"].index(g) for g in preserve_ids if g in s["boneMap"]}
+        fallback_local = {}
+        if preserve_regions:
+            for r in todo:
+                for side in r["_sides"]:
+                    a_bone = chain_idx[chain_names(r, side)[1]]
+                    parent = idx[r["parent"].format(s=side)]
+                    if parent not in s["boneMap"]:
+                        if len(s["boneMap"]) >= 255: raise ValueError("section bone map full")
+                        s["boneMap"].append(parent)
+                    fallback_local[a_bone] = s["boneMap"].index(parent)
+        vs = []
+        for v in range(a, b):
+            has_replaced_weight = bool(replace_local) and any(
+                sw[v, K + j] and int(sw[v, j]) in replace_local for j in range(K))
+            if tot[v] > 0.0 or has_replaced_weight:
+                vs.append(v)
         if not vs: continue
         loc = {}
         for g in wa:
@@ -394,23 +491,63 @@ def inject_mesh(m, names, log=print, regions=None):
                 loc[g] = s["boneMap"].index(g)
         mx = s["maxInf"]
         for v in vs:
-            inf = {}
+            inf = {}; protected_inf = {}
             for j in range(K):
-                if sw[v, K + j]: inf[int(sw[v, j])] = inf.get(int(sw[v, j]), 0) + sw[v, K + j] / 255
-            keep_w = 1 - tot[v]
-            inf = {k: x * keep_w for k, x in inf.items()}
+                li = int(sw[v, j])
+                if not sw[v, K + j]: continue
+                weight = sw[v, K + j] / 255
+                if li in preserve_local:
+                    protected_inf[li] = protected_inf.get(li, 0) + weight
+                    continue
+                li = replace_local.get(li, li)
+                inf[li] = inf.get(li, 0) + weight
+            if preserve_regions:
+                protected_total = sum(protected_inf.values())
+                remaining = sum(inf.values())
+                keep_w = max(0.0, 1.0 - protected_total - tot[v])
+                if remaining > 0.0:
+                    inf = {k: x * keep_w / remaining for k, x in inf.items()}
+                inf.update(protected_inf)
+            elif replace_local:
+                remaining = sum(inf.values())
+                if remaining > 0.0:
+                    keep_w = 1 - tot[v]
+                    inf = {k: x * keep_w / remaining for k, x in inf.items()}
+                elif tot[v] > 0.0:
+                    new_total = sum(wa[g][v] for g in loc)
+                    inf = {loc[g]: wa[g][v] / new_total for g in loc if wa[g][v] > 0.0}
+            else:
+                keep_w = 1 - tot[v]
+                inf = {k: x * keep_w for k, x in inf.items()}
             for g, li in loc.items():
                 if wa[g][v] > 0.0: inf[li] = inf.get(li, 0) + wa[g][v]
-            top = sorted(inf.items(), key=lambda kv: -kv[1])[:K]
-            tw = sum(x for _, x in top); q = _quant([x / tw for _, x in top])
+            if preserve_regions:
+                remainder = 1.0 - sum(inf.values())
+                if remainder > 1e-8:
+                    fallback = next((fallback_local[g] for g in fallback_local if g in wa and wa[g][v] > 0.0), None)
+                    if fallback is None and replace_local:
+                        fallback = next(iter(replace_local.values()))
+                    if fallback is not None: inf[fallback] = inf.get(fallback, 0.0) + remainder
+            if preserve_regions:
+                fixed = [(g, x) for g, x in inf.items() if g in preserve_local]
+                other = [(g, x) for g, x in inf.items() if g not in preserve_local]
+                top = fixed + sorted(other, key=lambda kv: -kv[1])[:K - len(fixed)]
+            else:
+                top = sorted(inf.items(), key=lambda kv: -kv[1])[:K]
+            tw = sum(x for _, x in top)
+            if tw <= 0.0: continue
+            q = _quant([x / tw for _, x in top])
             row = [0] * (2 * K)
             for j, ((k, _), qq) in enumerate(zip(top, q)):
                 row[j] = k; row[K + j] = qq
             sw[v] = row; mx = max(mx, sum(1 for qq in q if qq)); moved += 1
         s["maxInf"] = min(K, mx)
     m["swData"] = sw.tobytes()
-    log(f"  added {len(new_idx)} bones ({', '.join(REGION_NAMES[r['key']].lower() for r in todo)}); "
-        f"{moved} vertices now follow them; total added influence capped at {W_TOTAL:.2f}")
+    actions = []
+    if added_bones: actions.append(f"added {added_bones} bones")
+    if updated_bones: actions.append(f"replaced {updated_bones} existing bones")
+    log(f"  {'; '.join(actions)} ({', '.join(REGION_NAMES[r['key']].lower() for r in todo)}); "
+        f"{moved} vertices updated; total physics influence capped at {W_TOTAL:.2f}")
     return True
 
 

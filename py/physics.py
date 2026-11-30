@@ -5,9 +5,9 @@ Two parts:
      character's outfit physics assets (BNM) with chest, hips, thigh and belly bodies
      added, at /Game/WardrobeVII/Physics/. It is installed once into
      Paks/~mods/ZZ-WardrobeVII Body Physics.
-  2. Per costume: the missing Spo -> a_Phy -> b_Phy chains are added to the rig and the
-     skin around each region is weighted to them (inject.inject_mesh), and the mesh's
-     physics-asset import is pointed at the matching BNM in the container. BodySliders'
+  2. Per costume: missing Spo -> a_Phy -> b_Phy chains are added, or explicitly selected
+     existing chains are refreshed; skin weights are applied around each region, and the
+     mesh's physics-asset import is pointed at the matching BNM in the container. BodySliders'
      groups drive those same bones.
 """
 import struct, os, sys, re, glob, shutil, functools, hashlib, time, tempfile, uuid
@@ -30,6 +30,7 @@ except (OSError, ValueError):
 CHARACTERS = {m.group(1) for m in (re.search(r"/PC\d+_\d\d_([A-Za-z0-9]+)_", k) for k in TARGETS) if m}
 LEAF = {old.split("/")[-1]: new for old, new in TARGETS.items()}    # BNM leaf name -> container path
 _BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+(" + b"|".join(re.escape(k.encode()) for k in LEAF) + rb")") if LEAF else None
+_INJECTED_BNM_REGIONS = None
 
 
 def bnm_refs(raw):
@@ -107,11 +108,12 @@ def mesh_export(raw):
     return sizes.index(max(sizes))
 
 
-def _edit_mesh(data, log, regions=None):
+def _edit_mesh(data, log, regions=None, overwrite_regions=(), preserve_regions=()):
     k = mesh_export(data)
     z, pay = export_payload(data, k); m = modmesh.parse(pay); build.split_template(m, pay)
     names = list(z.names)
-    if not inject.inject_mesh(m, names, log=lambda s: log("  " + s.strip()), regions=regions): return data
+    if not inject.inject_mesh(m, names, log=lambda s: log("  " + s.strip()), regions=regions,
+                              overwrite_regions=overwrite_regions, preserve_regions=preserve_regions): return data
     import pkgedit
     return splice_export(pkgedit.rewrite(data, names=names), build.serialise(m), k)
 
@@ -150,6 +152,40 @@ def _is_mesh(raw):
         return False
 
 
+def _bundled_injected_regions():
+    """Map each bundled BNM leaf to the regions Wardrobe VII added to that asset."""
+    global _INJECTED_BNM_REGIONS
+    if _INJECTED_BNM_REGIONS is not None: return _INJECTED_BNM_REGIONS
+    u = os.path.join(BUNDLE, BASE + ".utoc")
+    if not os.path.isfile(u): raise RuntimeError(f"the bundled physics container is missing: {u}")
+    toc = iostore.Toc(u)
+    found = {}
+    try:
+        for p in rename.read_packages(toc).values():
+            if not p["name"].endswith("_BNM"): continue
+            raw = toc.read(p["chunk"])
+            found[p["name"].rsplit("/", 1)[-1]] = inject.bnm_injected_regions(raw)
+    finally:
+        toc.close()
+    _INJECTED_BNM_REGIONS = found
+    return found
+
+
+def _overwrite_regions(mode, hit, regions=None):
+    """Existing regions eligible for replacement; missing selected regions are still added."""
+    selected = set(inject.REGION_KEYS if regions is None else regions)
+    if mode in ("missing", "all", "body"):
+        return inject.overwrite_region_keys(mode, selected)
+    if mode == "wardrobe":
+        bundled = _bundled_injected_regions()
+        owned = set()
+        for path, leaf in hit.items():
+            if path.casefold().startswith("/game/wardrobevii/physics/"):
+                owned.update(bundled.get(leaf, ()))
+        return inject.overwrite_region_keys(mode, selected, owned)
+    return inject.overwrite_region_keys(mode, selected)
+
+
 def data_assets(toc, pk):
     """DressCode character data assets: PDA_ModData_Character, or any package (often
     named after the costume) holding a 'Character Data' array."""
@@ -172,14 +208,18 @@ def costume_meshes(toc, pk):
     return out
 
 
-def inject_container(u, meshes, out_dir, base, log=print, container_name=None, regions=None):
+def inject_container(u, meshes, out_dir, base, log=print, container_name=None, regions=None, overwrite="missing"):
     """Write out_dir/base.utoc+.ucas: the container `u` with physics chains added to `meshes`
     (lower-cased package names) and their physics asset pointed at the injected BNM.
     Returns the written .utoc, or None when no listed mesh uses a supported BNM."""
+    if overwrite == "body":
+        selected = inject.REGION_KEYS if regions is None else regions
+        regions = tuple(sorted(inject.overwrite_region_keys("body", selected)))
+        if not regions: return None
     toc = iostore.Toc(u)
     try:
         pk = rename.read_packages(toc)
-        mp, xi, todo = {}, {}, set()
+        mp, xi, todo, replace_by_mesh = {}, {}, set(), {}
         for p in pk.values():
             raw = toc.read(p["chunk"])
             hit = bnm_refs(raw)
@@ -197,11 +237,13 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None, r
                 log(f"  {p['name'].rsplit('/', 1)[-1]} has no compatible body rig; left unchanged")
                 continue
             stale = {old: nm for old, nm in hit.items() if old != LEAF[nm]}
-            if not stale and _has_chain(raw, regions): continue           # already up to date
+            replace = _overwrite_regions(overwrite, hit, regions)
+            if not stale and _has_chain(raw, regions) and not replace: continue
             for old, nm in stale.items():
                 mp[old.lower()] = LEAF[nm]
                 xi[cityhash.object_id(old, nm)] = cityhash.object_id(LEAF[nm], nm)
             todo.add(p["name"].lower())
+            replace_by_mesh[p["name"].lower()] = replace
         if not todo: return None
         pathof = {v["name"]: os.path.splitext(toc.paths[v["chunk"]])[0] for v in pk.values()}
         # a mod that ships its own physics asset has that package renamed to the injected
@@ -227,7 +269,10 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None, r
         try:
             w = rename.rename_container(toc, mp, toc.mount, path_for, out_dir, base, quiet=True,
                                         container_name=container_name, drop=own or None,
-                                        post_edit={k: functools.partial(_edit_mesh, log=log, regions=regions) for k in todo})
+                                        post_edit={k: functools.partial(_edit_mesh, log=log, regions=regions,
+                                                                       overwrite_regions=replace_by_mesh.get(k, ()),
+                                                                       preserve_regions=("chest",) if overwrite == "body" else ())
+                                                   for k in todo})
         finally:
             rename.rewrite_chunks, rename._refuse_if_needed = orig, orig_refuse
         gone = {pathof[n] for n in own}
@@ -249,7 +294,7 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None, r
     return w
 
 
-def apply(mod_dir, log=print, regions=None):
+def apply(mod_dir, log=print, regions=None, overwrite="missing"):
     """Add physics chains to a DressCode mod folder, in place. regions: region keys to add
     (default all of chest, hips, thighs, belly). Returns True if changed."""
     us = glob.glob(os.path.join(mod_dir, "Content", "Paks", "WindowsNoEditor", "*.utoc"))
@@ -260,7 +305,7 @@ def apply(mod_dir, log=print, regions=None):
     finally: toc.close()
     tmp = os.path.join(os.path.dirname(mod_dir.rstrip("\\/")), "_physics_tmp")
     log("Body physics: adding physics bones and pointing the mesh at the matching physics asset")
-    w = inject_container(u, meshes, tmp, base, log, regions=regions)
+    w = inject_container(u, meshes, tmp, base, log, regions=regions, overwrite=overwrite)
     if w is None:
         log("Body physics: nothing to add (unsupported character, or already up to date)"); return False
     for e in (".ucas", ".utoc"): shutil.copy2(os.path.join(tmp, base + e), src)

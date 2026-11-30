@@ -16,8 +16,10 @@ In this page, WardrobeVII means the folder you extracted the tool into. Every co
 
 ## Quick start
 
-1. Double-click WardrobeVII.exe. Nothing else needs installing: Python and numpy are built in. The first time, open Setup and press "Download missing tools" (or run `WardrobeVII.exe setup`). The dot at the bottom of the sidebar turns green when everything is ready.
+1. Double-click WardrobeVII.exe. Nothing else needs installing: Python and numpy are built in. The first time, open Setup and press "Download missing tools" (or run `WardrobeVII.exe setup`). The status at the bottom of the sidebar says **Ready** when everything is ready.
 2. The window opens on Costumes, which scans your installed costumes. Use the **Game** box at the top to switch between Rebirth and Remake. If any Rebirth costume says "1.004 (update)", see "Costumes made before Rebirth 1.005" below.
+
+The sidebar groups **Costumes** and **Installed** under **Wardrobe**. Search and filters update as you type; use **Clear filters** to reset them. On Installed, filter by game, On/Off state, or activity (**Standard install**, **Converted**, **Updated to 1.005**, or **Physics applied**). The Activity column shows which Wardrobe VII actions apply. Right-click a row or table heading for activity filters; a row's menu also has **Open folder**, **Turn off / on**, and **Uninstall**. **Add downloaded mod…** sits beside **Uninstall**, and Backup storage shows the total size of the configured backups folder. Use **Refresh size** after changing files outside Wardrobe VII, or **Open folder** to inspect the backups.
 
 To convert a Remake costume for Rebirth:
 

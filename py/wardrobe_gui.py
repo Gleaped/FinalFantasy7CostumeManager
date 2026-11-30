@@ -19,11 +19,11 @@ VERSION = getattr(wardrobe, "VERSION", "1.0")
 OLD, NEW = getattr(wardrobe, "OLD_FORMAT", "1.004"), getattr(wardrobe, "NEW_FORMAT", "1.005")
 AUTO = "Auto-detect"
 
-# palette: deep slate with a mako-green accent
-BG, SIDE, CARD, CARD2, LINE = "#0f1115", "#0a0c10", "#171a21", "#1e222b", "#2a2f3a"
-TEXT, MUTED, FAINT = "#e7e9ee", "#9aa3b2", "#5f6778"
-ACCENT, ACCENT_HI, ACCENT_LO = "#36d39a", "#5fe3b3", "#1f7a5a"
-WARN, ERR, OK, INFO = "#f0b44c", "#f2665f", "#36d39a", "#7fb2ff"
+# Rebirth-inspired field console: cool steel surfaces, cyan focus, restrained alerts.
+BG, SIDE, CARD, CARD2, LINE = "#0b111b", "#0a1421", "#111d2b", "#172638", "#2a3d52"
+TEXT, MUTED, FAINT = "#edf4fa", "#b3c3d2", "#8298ad"
+ACCENT, ACCENT_HI, ACCENT_LO = "#55c8ed", "#8be0f7", "#1c536b"
+WARN, ERR, OK, INFO = "#f1bd62", "#f27c78", "#61d5b8", "#91c5f5"
 
 
 def _dpi():
@@ -39,11 +39,11 @@ class App(tk.Tk):
         super().__init__()
         self.title(f"{APP}  ·  {TAGLINE}  ·  {VERSION}")
         self.configure(bg=BG)
-        self.geometry("1260x860"); self.minsize(1080, 780)
+        self.geometry("1320x900"); self.minsize(1080, 820)
         self.q = queue.Queue(); self.jobs = 0
         self._fonts(); self._style()
         self.pages = {}; self.nav = {}
-        side = tk.Frame(self, bg=SIDE, width=230); side.pack(side="left", fill="y"); side.pack_propagate(False)
+        side = tk.Frame(self, bg=SIDE, width=220); side.pack(side="left", fill="y"); side.pack_propagate(False)
         self.body = tk.Frame(self, bg=BG); self.body.pack(side="left", fill="both", expand=True)
         self._sidebar(side)
         self.page_convert(); self.page_remake(); self.page_costumes(); self.page_installed(); self.page_cache(); self.page_setup(); self.page_help()
@@ -56,7 +56,7 @@ class App(tk.Tk):
         fam = "Segoe UI" if "Segoe UI" in tkfont.families() else "TkDefaultFont"
         semi = "Segoe UI Semibold" if "Segoe UI Semibold" in tkfont.families() else fam
         self.f_body = (fam, 10); self.f_small = (fam, 9); self.f_label = (semi, 10)
-        self.f_title = (semi, 20); self.f_sub = (fam, 10); self.f_card = (semi, 11)
+        self.f_title = (semi, 22); self.f_sub = (fam, 10); self.f_card = (semi, 11)
         self.f_brand = (semi, 15); self.f_nav = (fam, 11); self.f_mono = ("Cascadia Mono" if "Cascadia Mono" in tkfont.families() else "Consolas", 9)
         self.option_add("*Font", self.f_body)
 
@@ -76,18 +76,18 @@ class App(tk.Tk):
               bordercolor=[("focus", ACCENT)], arrowcolor=[("hover", TEXT)])
         self.option_add("*TCombobox*Listbox.background", CARD2); self.option_add("*TCombobox*Listbox.foreground", TEXT)
         self.option_add("*TCombobox*Listbox.selectBackground", ACCENT_LO); self.option_add("*TCombobox*Listbox.font", self.f_body)
-        for name, bg, fg, hi in (("Accent", ACCENT, "#06231a", ACCENT_HI), ("Ghost", CARD2, TEXT, LINE), ("Danger", "#3a1d1f", "#ffb4ae", "#53272a")):
+        for name, bg, fg, hi in (("Accent", ACCENT, "#071b26", ACCENT_HI), ("Ghost", CARD2, TEXT, LINE), ("Danger", "#3b2228", "#ffd0ca", "#593039")):
             s.configure(f"{name}.TButton", background=bg, foreground=fg, bordercolor=bg, lightcolor=bg, darkcolor=bg,
                         padding=(16, 8), font=self.f_label, focusthickness=0)
             s.map(f"{name}.TButton", background=[("disabled", CARD2), ("pressed", hi), ("active", hi)],
                   foreground=[("disabled", FAINT)], bordercolor=[("active", hi)], lightcolor=[("active", hi)], darkcolor=[("active", hi)])
         s.configure("Small.Ghost.TButton", padding=(10, 5), font=self.f_small)
-        s.configure("TCheckbutton", background=CARD, foreground=TEXT, indicatorbackground=CARD2, indicatorforeground="#06231a",
+        s.configure("TCheckbutton", background=CARD, foreground=TEXT, indicatorbackground=CARD2, indicatorforeground="#071b26",
                     indicatormargin=(0, 0, 8, 0), padding=(0, 4), font=self.f_label)
         s.map("TCheckbutton", indicatorbackground=[("disabled", CARD), ("selected", ACCENT), ("active", LINE)],
               foreground=[("disabled", FAINT)], background=[("active", CARD)])
         s.configure("Horizontal.TProgressbar", troughcolor=BG, background=ACCENT, bordercolor=BG, lightcolor=ACCENT, darkcolor=ACCENT, thickness=4)
-        s.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=30, bordercolor=CARD, font=self.f_body)
+        s.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=34, bordercolor=CARD, font=self.f_body)
         s.map("Treeview", background=[("selected", ACCENT_LO)], foreground=[("selected", TEXT)])
         s.configure("Thumb.Treeview", rowheight=46)
         s.map("Thumb.Treeview", background=[("selected", ACCENT_LO)], foreground=[("selected", TEXT)])
@@ -99,6 +99,9 @@ class App(tk.Tk):
         s.configure("Vertical.TScrollbar", background=LINE, troughcolor=CARD, bordercolor=CARD, lightcolor=LINE, darkcolor=LINE,
                     width=8, gripcount=0, relief="flat")
         s.map("Vertical.TScrollbar", background=[("active", FAINT)], lightcolor=[("active", FAINT)], darkcolor=[("active", FAINT)])
+        s.configure("Horizontal.TScrollbar", background=LINE, troughcolor=CARD, bordercolor=CARD, lightcolor=LINE, darkcolor=LINE,
+                    width=8, gripcount=0, relief="flat")
+        s.map("Horizontal.TScrollbar", background=[("active", FAINT)], lightcolor=[("active", FAINT)], darkcolor=[("active", FAINT)])
         # drawn check boxes (clam's default is an X)
         self._img = {k: self._box(*v) for k, v in dict(off=(CARD2, LINE, False), on=(ACCENT, ACCENT, True),
                      hov=(CARD2, MUTED, False), dis=(CARD, LINE, False), dison=(ACCENT_LO, ACCENT_LO, True)).items()}
@@ -124,20 +127,20 @@ class App(tk.Tk):
             for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
                 for i in range(41):
                     x = round(x0 + (x1 - x0) * i / 40); y = round(y0 + (y1 - y0) * i / 40)
-                    img.put("#06231a", to=(x, y, x + 2, y + 2))
+                    img.put("#071b26", to=(x, y, x + 2, y + 2))
         return img
 
     def _sidebar(self, side):
-        b = tk.Frame(side, bg=SIDE); b.pack(fill="x", padx=22, pady=(26, 22))
+        b = tk.Frame(side, bg=SIDE); b.pack(fill="x", padx=22, pady=(24, 20))
         r = tk.Frame(b, bg=SIDE); r.pack(anchor="w")
         tk.Label(r, text="Wardrobe", font=self.f_brand, fg=TEXT, bg=SIDE).pack(side="left")
         tk.Label(r, text=" VII", font=self.f_brand, fg=ACCENT, bg=SIDE).pack(side="left")
-        tk.Label(b, text=TAGLINE.upper(), font=(self.f_small[0], 8, "bold"), fg=FAINT, bg=SIDE).pack(anchor="w", pady=(2, 0))
-        tk.Frame(b, bg=ACCENT, height=2, width=46).pack(anchor="w", pady=(8, 0))
-        self._navhead(side, "COSTUMES")
+        tk.Label(b, text=TAGLINE.upper(), font=(self.f_small[0], 8, "bold"), fg=FAINT, bg=SIDE).pack(anchor="w", pady=(3, 0))
+        tk.Frame(b, bg=ACCENT, height=2, width=46).pack(anchor="w", pady=(10, 0))
+        self._navhead(side, "WARDROBE")
         self._navitem(side, "costumes", "Costumes")
         self._navitem(side, "installed", "Installed")
-        self._navhead(side, "CONVERT")
+        self._navhead(side, "CONVERSION")
         self._navitem(side, "convert", "Remake  →  Rebirth")
         self._navitem(side, "remake", "Rebirth  →  Remake")
         self._navhead(side, "TOOLS")
@@ -179,9 +182,15 @@ class App(tk.Tk):
         p = tk.Frame(self.body, bg=BG); self.pages[key] = p
         h = tk.Frame(p, bg=BG); h.pack(fill="x", padx=32, pady=(22, 12))
         tk.Label(h, text=title, font=self.f_title, fg=TEXT, bg=BG, anchor="w").pack(fill="x")
-        tk.Label(h, text=subtitle, font=self.f_sub, fg=MUTED, bg=BG, anchor="w", justify="left", wraplength=900).pack(fill="x", pady=(2, 0))
+        desc = tk.Label(h, text=subtitle, font=self.f_sub, fg=MUTED, bg=BG, anchor="w", justify="left", wraplength=900)
+        desc.pack(fill="x", pady=(2, 0)); desc.bind("<Configure>", self._fit_wrap)
         c = tk.Frame(p, bg=BG); c.pack(fill="both", expand=True, padx=32, pady=(0, 26))
         return c
+
+    def _fit_wrap(self, event):
+        width = max(240, event.width - 8)
+        if int(event.widget.cget("wraplength")) != width:
+            event.widget.configure(wraplength=width)
 
     def card(self, parent, title=None, hint=None, wrap=480, **pack):
         outer = tk.Frame(parent, bg=LINE); outer.pack(**({"fill": "x", "pady": (0, 12)} | pack))
@@ -557,20 +566,22 @@ class App(tk.Tk):
 
     def page_costumes(self):
         c = self.page("costumes", "Costumes",
-                      "Every costume in your Rebirth Mods folder. Update the ones made before Rebirth 1.005 (they crash or "
-                      "look broken in the current game), and add body physics (chest, hips, thighs, belly) or a BodySliders preset. "
-                      "Costumes are patched in place, so DressCode still lists each once; their original files go to "
-                      + wardrobe.BACKUPS + " first and Installed → Uninstall puts them back.")
-        top = tk.Frame(c, bg=BG); top.pack(fill="x", pady=(0, 10))
+                      "Manage Rebirth costumes, format updates, and body physics. Original files are backed up before patching and can be restored from Installed.")
+        top = tk.Frame(c, bg=BG); top.pack(fill="x", pady=(0, 6))
         self.jfilter = tk.StringVar(value=self.JFILTERS[0]); self.jsearch = tk.StringVar()
         self.jgame = tk.StringVar(value="Rebirth")
         tk.Label(top, text="Game", bg=BG, fg=MUTED, font=self.f_small).pack(side="left", padx=(0, 6))
         ttk.Combobox(top, textvariable=self.jgame, values=("Rebirth", "Remake"), state="readonly", width=9).pack(side="left", padx=(0, 12))
         self.jgame.trace_add("write", lambda *a: self.game_changed())
         self.jfbox = ttk.Combobox(top, textvariable=self.jfilter, values=self.JFILTERS, state="readonly", width=18); self.jfbox.pack(side="left")
-        se = ttk.Entry(top, textvariable=self.jsearch, width=22); se.pack(side="left", padx=10)
+        se = ttk.Entry(top, textvariable=self.jsearch, width=20); se.pack(side="left", fill="x", expand=True, padx=(10, 4))
         self._placeholder(se, self.jsearch, self.JPH)
-        self.jfilter.trace_add("write", lambda *a: self.fill_costumes()); self.jsearch.trace_add("write", lambda *a: self.fill_costumes())
+        self.jfilter.trace_add("write", lambda *a: self.fill_costumes())
+        self._costume_filter_after = None
+        self.jsearch.trace_add("write", lambda *a: self.schedule_costume_filter())
+        self.jclear_filters = ttk.Button(top, text="Clear filters", style="Small.Ghost.TButton",
+                                         command=self.clear_costume_filters, state="disabled")
+        self.jclear_filters.pack(side="left", padx=(2, 8))
         # Character filtering belongs to the main filter row. Keep a persistent
         # multi-selection and rebuild its menu when a scan discovers new characters.
         self.jchar_selected = set()
@@ -581,13 +592,14 @@ class App(tk.Tk):
                               activebackground=ACCENT_LO, activeforeground=TEXT)
         self.jcbox["menu"] = self.jcmenu
         self.jcbox.pack(side="left", padx=(0, 6))
-        self.jcount = tk.Label(top, text="", bg=BG, fg=MUTED, font=self.f_small); self.jcount.pack(side="left", padx=6)
-        self.jrescan = ttk.Button(top, text="Scan again", style="Ghost.TButton", command=self.do_jscan); self.jrescan.pack(side="right")
         self.addphys = tk.BooleanVar(value=False)
-        self.jall = ttk.Button(top, text="Select all ready", style="Ghost.TButton", command=self.jselect_ready); self.jall.pack(side="right", padx=8)
-        self.fall = ttk.Button(top, text="Select outdated", style="Ghost.TButton", command=self.fselect_old); self.fall.pack(side="right")
-        self.jallv = ttk.Button(top, text="Select all shown", style="Ghost.TButton", command=self.jselect_shown)
-        self.jallv.pack(side="right", padx=(0, 8))
+        bulk = tk.Frame(c, bg=BG); bulk.pack(fill="x", pady=(0, 8))
+        self.jallv = ttk.Button(bulk, text="Select all shown", style="Small.Ghost.TButton", command=self.jselect_shown)
+        self.jallv.pack(side="left")
+        self.fall = ttk.Button(bulk, text="Select outdated", style="Small.Ghost.TButton", command=self.fselect_old); self.fall.pack(side="left", padx=6)
+        self.jall = ttk.Button(bulk, text="Select all ready", style="Small.Ghost.TButton", command=self.jselect_ready); self.jall.pack(side="left")
+        self.jcount = tk.Label(bulk, text="", bg=BG, fg=MUTED, font=self.f_small); self.jcount.pack(side="right", padx=(8, 0))
+        self.jrescan = ttk.Button(bulk, text="Scan again", style="Ghost.TButton", command=self.do_jscan); self.jrescan.pack(side="right")
         opt = self.jopt = tk.Frame(c, bg=BG); opt.pack(fill="x", pady=(0, 10))
         self.jdesc = c.master.winfo_children()[0].winfo_children()[1]; self.jdesc_rb = self.jdesc["text"]
         self.jskip = tk.BooleanVar(value=True)
@@ -632,7 +644,7 @@ class App(tk.Tk):
         self.pvwarn = tk.Label(pv, bg=CARD, fg=WARN, font=self.f_small, wraplength=256, justify="left", anchor="w")
         self.pvwarn.pack(fill="x", pady=(6, 0))
         cols = ("on", "format", "status", "character", "kind", "detail")
-        self.jtree = ttk.Treeview(body, columns=cols, show="tree headings", selectmode="extended", style="Thumb.Treeview", height=7)
+        self.jtree = ttk.Treeview(body, columns=cols, show="tree headings", selectmode="extended", style="Thumb.Treeview", height=6)
         self.jtree.heading("#0", text="Costume", anchor="w"); self.jtree.column("#0", width=320)
         self.jhead = {"#0": "Costume"}; self.jsort = None; self.jcolf = {}
         for col, w, t in zip(cols, (80, 120, 100, 90, 80, 260), ("State", "Game format", "Physics", "Character", "Type", "Notes")):
@@ -643,23 +655,27 @@ class App(tk.Tk):
         self.jtree.bind("<Button-3>", self.head_menu)
         for tag, col in (("ready", TEXT), ("done", ACCENT_HI), ("warn", WARN), ("dim", FAINT), ("old", WARN), ("off", FAINT)): self.jtree.tag_configure(tag, foreground=col)
         sb = ttk.Scrollbar(body, command=self.jtree.yview, style="Vertical.TScrollbar"); self.jtree["yscrollcommand"] = sb.set
-        sb.pack(side="right", fill="y"); self.jtree.pack(fill="both", expand=True)
+        xsb = ttk.Scrollbar(body, orient="horizontal", command=self.jtree.xview, style="Horizontal.TScrollbar")
+        self.jtree["xscrollcommand"] = xsb.set
+        sb.pack(side="right", fill="y"); xsb.pack(side="bottom", fill="x"); self.jtree.pack(fill="both", expand=True)
         self.jtree.bind("<<TreeviewSelect>>", lambda e: self.jsel_changed())
         self.jtree.bind("<Double-1>", lambda e: self.do_physics())
         self.jtree.bind("<Control-a>", lambda e: (self.jselect_shown(), "break")[1])
         bar = tk.Frame(c, bg=BG); bar.pack(fill="x")
-        self.fgo = ttk.Button(bar, text="Update to 1.005", style="Accent.TButton", command=self.do_update, state="disabled"); self.fgo.pack(side="left", padx=(0, 8))
-        self.jgo = ttk.Button(bar, text="Add physics", style="Accent.TButton", command=self.do_physics, state="disabled"); self.jgo.pack(side="left")
-        self.ongo = ttk.Button(bar, text="Turn off", style="Ghost.TButton", command=self.do_toggle, state="disabled"); self.ongo.pack(side="left", padx=(8, 0))
-        self.jvalidate = ttk.Button(bar, text="Validate selected", style="Ghost.TButton", command=self.do_validate, state="disabled")
+        actions = tk.Frame(bar, bg=BG); actions.pack(fill="x")
+        installrow = tk.Frame(bar, bg=BG); installrow.pack(fill="x", pady=(6, 0))
+        self.fgo = ttk.Button(actions, text="Update to 1.005", style="Accent.TButton", command=self.do_update, state="disabled"); self.fgo.pack(side="left", padx=(0, 8))
+        self.jgo = ttk.Button(actions, text="Add physics", style="Accent.TButton", command=self.do_physics, state="disabled"); self.jgo.pack(side="left")
+        self.ongo = ttk.Button(actions, text="Turn off", style="Ghost.TButton", command=self.do_toggle, state="disabled"); self.ongo.pack(side="left", padx=(8, 0))
+        self.jvalidate = ttk.Button(actions, text="Validate selected", style="Ghost.TButton", command=self.do_validate, state="disabled")
         self.jvalidate.pack(side="left", padx=(12, 0))
-        self.jrepair = ttk.Button(bar, text="Repair & validate selected", style="Ghost.TButton",
+        self.jrepair = ttk.Button(actions, text="Repair & validate selected", style="Ghost.TButton",
                                   command=self.do_repair_validate, state="disabled")
         self.jrepair.pack(side="left", padx=(12, 0))
-        self.addgo = ttk.Button(bar, text="Add downloaded mod…", style="Accent.TButton", command=self.do_add); self.addgo.pack(side="right")
-        self.jwith = ttk.Checkbutton(bar, text="with physics", variable=self.addphys, style="Bg.TCheckbutton")
+        self.addgo = ttk.Button(installrow, text="Add downloaded mod…", style="Accent.TButton", command=self.do_add); self.addgo.pack(side="right")
+        self.jwith = ttk.Checkbutton(installrow, text="with physics", variable=self.addphys, style="Bg.TCheckbutton")
         self.jwith.pack(side="right", padx=(0, 12))
-        self.jsel = tk.Label(bar, text="Pick one or more Ready costumes.", bg=BG, fg=MUTED, font=self.f_small); self.jsel.pack(side="left", padx=14)
+        self.jsel = tk.Label(installrow, text="Pick one or more Ready costumes.", bg=BG, fg=MUTED, font=self.f_small); self.jsel.pack(side="left")
         self.jprog = ttk.Progressbar(c, mode="determinate", value=0, style="Horizontal.TProgressbar"); self.jprog.pack(fill="x", pady=(12, 12))
         self.jlog = self.logbox(c, height=7)
         self.jcands = []; self.jrows = {}; self.jbusy = False
@@ -675,6 +691,27 @@ class App(tk.Tk):
         def off(e=None):
             if not var.get(): var.set(text); entry.config(foreground=FAINT)
         entry.bind("<FocusIn>", on); entry.bind("<FocusOut>", off); off()
+
+    def schedule_costume_filter(self):
+        pending = getattr(self, "_costume_filter_after", None)
+        if pending:
+            self.after_cancel(pending)
+        self._costume_filter_after = self.after(140, self._apply_costume_filter)
+
+    def _apply_costume_filter(self):
+        self._costume_filter_after = None
+        self.fill_costumes()
+
+    def clear_costume_filters(self):
+        pending = getattr(self, "_costume_filter_after", None)
+        if pending:
+            self.after_cancel(pending)
+            self._costume_filter_after = None
+        self.jsearch.set("")
+        self.jfilter.set(self.JFILTERS[4] if self._remake() else self.JFILTERS[0])
+        self.jcolf.clear()
+        self._select_all_characters()
+        self.fill_costumes()
 
     JCOLS = ("#0", "on", "format", "status", "character", "kind", "detail")
 
@@ -888,6 +925,10 @@ class App(tk.Tk):
             kw = dict(image=self.thumb_small[c["utoc"]]) if c["utoc"] in self.thumb_small else {}
             self.jtree.insert("", "end", iid=iid, text="  " + c["label"], tags=(tag,),
                               values=tuple(v[k] for k in self.JCOLS[1:]), **kw)
+        active = (bool(q) or f != (self.JFILTERS[4] if self._remake() else self.JFILTERS[0]) or
+                  bool(self.jcolf) or (bool(chars) and selected_chars != set(chars)))
+        self.jclear_filters.configure(state="normal" if active else "disabled")
+        self.jcount.configure(text=f"{len(rows)} of {len(self.jcands)} shown" if active else f"{len(rows)} costumes")
         if not rows and self.jcands:
             hint = " Select at least one character." if not selected_chars else "."
             self.jtree.insert("", "end", iid="__none", text="   Nothing matches. Try Everything" + hint, tags=("dim",))
@@ -1256,42 +1297,156 @@ class App(tk.Tk):
     # ------------------------------------------------------------ installed
     def page_installed(self):
         c = self.page("installed", "Installed",
-                      "Everything this tool installed or patched, in both games. Uninstall keeps a copy in " + wardrobe.BACKUPS +
-                      "; for a patched costume it puts the original files back.")
+                      "Everything Wardrobe VII installed or patched across both games. Uninstall backs up installed files; patched costumes are restored to their originals.")
+        filters = tk.Frame(c, bg=BG); filters.pack(fill="x", pady=(0, 10))
+        self.isearch = tk.StringVar()
+        self.igame = tk.StringVar(value="All games")
+        self.istate = tk.StringVar(value="Any state")
+        ttk.Combobox(filters, textvariable=self.igame, values=("All games", "Rebirth", "Remake"),
+                     state="readonly", width=12).pack(side="left", padx=(0, 8))
+        ttk.Combobox(filters, textvariable=self.istate, values=("Any state", "On", "Off"),
+                     state="readonly", width=11).pack(side="left", padx=(0, 8))
+        isearch_entry = ttk.Entry(filters, textvariable=self.isearch)
+        isearch_entry.pack(side="left", fill="x", expand=True, padx=(0, 4))
+        self._placeholder(isearch_entry, self.isearch, "Search installed costumes")
+        self._installed_filter_after = None
+        self.isearch.trace_add("write", lambda *a: self.schedule_installed_filter())
+        self.igame.trace_add("write", lambda *a: self.filter_installed())
+        self.istate.trace_add("write", lambda *a: self.filter_installed())
+        self.icount = tk.Label(filters, text="", bg=BG, fg=MUTED, font=self.f_small)
+        self.icount.pack(side="right", padx=(8, 0))
+        self.iclear = ttk.Button(filters, text="Clear filters", style="Small.Ghost.TButton",
+                                 command=self.clear_installed_filters, state="disabled")
+        self.iclear.pack(side="right", padx=(4, 0))
+
+        backup = tk.Frame(c, bg=CARD, padx=14, pady=10); backup.pack(fill="x", pady=(0, 10))
+        backup_info = tk.Frame(backup, bg=CARD); backup_info.pack(side="left", fill="x", expand=True)
+        ttk.Label(backup_info, text="Backup storage", font=self.f_card).pack(anchor="w")
+        self.backup_size_label = ttk.Label(backup_info, text="Calculating…", style="Muted.TLabel")
+        self.backup_size_label.pack(anchor="w", pady=(2, 0))
+        self.backup_path_label = ttk.Label(backup_info, text=wardrobe.BACKUPS, style="Muted.TLabel", wraplength=520)
+        backup_info.bind("<Configure>", lambda event: self.backup_path_label.configure(wraplength=max(240, event.width - 8)))
+        self.backup_path_label.pack(anchor="w", pady=(2, 0))
+        ttk.Button(backup, text="Open folder", style="Small.Ghost.TButton",
+                   command=lambda: self.open_dir(wardrobe.BACKUPS)).pack(side="right", padx=(8, 0))
+        self.backup_refresh = ttk.Button(backup, text="Refresh size", style="Small.Ghost.TButton",
+                                         command=self.refresh_backup_size)
+        self.backup_refresh.pack(side="right")
+
         body = self.card(c, fill="both", expand=True)
         cols = ("state", "game", "character", "physics", "installed")
-        self.tree = ttk.Treeview(body, columns=cols, show="tree headings", selectmode="extended")
+        self.tree = ttk.Treeview(body, columns=cols, show="tree headings", selectmode="extended", height=6)
         self.tree.heading("#0", text="Costume", anchor="w"); self.tree.column("#0", width=340)
         self.tree.tag_configure("off", foreground=FAINT)
         for col, w in zip(cols, (70, 100, 110, 80, 150)):
             self.tree.heading(col, text=col.capitalize(), anchor="w"); self.tree.column(col, width=w, anchor="w")
         sb = ttk.Scrollbar(body, command=self.tree.yview, style="Vertical.TScrollbar"); self.tree["yscrollcommand"] = sb.set
-        sb.pack(side="right", fill="y"); self.tree.pack(fill="both", expand=True)
+        xsb = ttk.Scrollbar(body, orient="horizontal", command=self.tree.xview, style="Horizontal.TScrollbar")
+        self.tree["xscrollcommand"] = xsb.set
+        sb.pack(side="right", fill="y"); xsb.pack(side="bottom", fill="x"); self.tree.pack(fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self.inst_path())
         self.ipath = ttk.Label(c, text="", foreground=MUTED, background=BG, font=self.f_small); self.ipath.pack(anchor="w", pady=(0, 10))
         bar = tk.Frame(c, bg=BG); bar.pack(fill="x")
+        primary_actions = tk.Frame(bar, bg=BG); primary_actions.pack(fill="x")
+        secondary_actions = tk.Frame(bar, bg=BG); secondary_actions.pack(fill="x", pady=(6, 0))
         self.restore = tk.BooleanVar(value=False)
-        self.ugo = ttk.Button(bar, text="Uninstall", style="Danger.TButton", command=self.do_uninstall); self.ugo.pack(side="left")
-        ttk.Checkbutton(bar, text="Put back what it replaced", variable=self.restore, style="Bg.TCheckbutton").pack(side="left", padx=14)
-        ttk.Button(bar, text="Open folder", style="Ghost.TButton", command=self.inst_open).pack(side="left")
-        self.igo = ttk.Button(bar, text="Turn off / on", style="Ghost.TButton", command=self.inst_toggle); self.igo.pack(side="left", padx=8)
-        ttk.Button(bar, text="Refresh", style="Ghost.TButton", command=self.fill_installed).pack(side="right")
+        ttk.Button(primary_actions, text="Add downloaded mod…", style="Accent.TButton",
+                   command=self.add_from_installed).pack(side="left", padx=(0, 8))
+        self.ugo = ttk.Button(primary_actions, text="Uninstall", style="Danger.TButton", command=self.do_uninstall); self.ugo.pack(side="left")
+        ttk.Checkbutton(primary_actions, text="Put back what it replaced", variable=self.restore, style="Bg.TCheckbutton").pack(side="left", padx=14)
+        ttk.Button(secondary_actions, text="Open folder", style="Ghost.TButton", command=self.inst_open).pack(side="left")
+        self.igo = ttk.Button(secondary_actions, text="Turn off / on", style="Ghost.TButton", command=self.inst_toggle); self.igo.pack(side="left", padx=8)
+        ttk.Button(secondary_actions, text="Refresh list", style="Ghost.TButton", command=self.fill_installed).pack(side="right")
         self.fill_installed()
 
     def fill_installed(self):
-        self.tree.delete(*self.tree.get_children())
         self.recs = wardrobe.installed()
+        self.installed_items = []
         for n, rec in sorted(self.recs.items()):
             mk = wardrobe._marker(rec["path"])
+            game = mk.get("game") or rec.get("game") or "Rebirth"
+            off = manage._under(rec.get("utoc") or rec["path"], manage.DISABLED)
+            label = (rec.get("costume") or n.replace(" (1.005 update)", "")) if rec.get("kind") == "format" else (rec.get("label") or n)
+            character = mk.get("character") or rec.get("character") or ""
+            self.installed_items.append((n, rec, mk, game, off, label, character))
+        self.filter_installed()
+        self.refresh_backup_size()
+
+    def schedule_installed_filter(self):
+        pending = getattr(self, "_installed_filter_after", None)
+        if pending:
+            self.after_cancel(pending)
+        self._installed_filter_after = self.after(140, self._apply_installed_filter)
+
+    def _apply_installed_filter(self):
+        self._installed_filter_after = None
+        self.filter_installed()
+
+    def clear_installed_filters(self):
+        pending = getattr(self, "_installed_filter_after", None)
+        if pending:
+            self.after_cancel(pending)
+            self._installed_filter_after = None
+        self.isearch.set("")
+        self.igame.set("All games")
+        self.istate.set("Any state")
+        self.filter_installed()
+
+    def filter_installed(self):
+        if not hasattr(self, "tree"):
+            return
+        q = self.isearch.get().strip().casefold()
+        if q == "search installed costumes":
+            q = ""
+        self.tree.delete(*self.tree.get_children())
+        count = 0
+        for n, rec, mk, game, off, label, character in getattr(self, "installed_items", []):
+            state = "Off" if off else "On"
+            searchable = " ".join((label, n, game, character)).casefold()
+            if self.igame.get() != "All games" and game != self.igame.get():
+                continue
+            if self.istate.get() != "Any state" and state != self.istate.get():
+                continue
+            if q and q not in searchable:
+                continue
             fmt = rec.get("kind") == "format"
             tag = ("  (updated to 1.005)" if fmt else "  (physics added)") if rec.get("inplace") else ""
-            label = (rec.get("costume") or n.replace(" (1.005 update)", "")) if fmt else (rec.get("label") or n)
-            off = manage._under(rec.get("utoc") or rec["path"], manage.DISABLED)
             self.tree.insert("", "end", iid=n, text="   " + label + tag, tags=("off",) if off else (), values=(
-                "Off" if off else "On",
-                mk.get("game") or rec.get("game") or "Rebirth", mk.get("character") or rec.get("character") or "",
+                state, game, character,
                 "" if fmt else "✓" if mk.get("body_physics") or rec.get("body_physics") else "", rec.get("time") or mk.get("time") or ""))
-        if not self.recs: self.tree.insert("", "end", iid="__none", text="   Nothing installed yet")
+            count += 1
+        if not self.recs:
+            self.tree.insert("", "end", iid="__none", text="   Nothing installed yet")
+        elif not count:
+            self.tree.insert("", "end", iid="__none", text="   No installed costumes match these filters")
+        filters_active = bool(q) or self.igame.get() != "All games" or self.istate.get() != "Any state"
+        self.icount.configure(text=f"{count} of {len(self.recs)} shown" if filters_active else f"{count} installed")
+        self.iclear.configure(state="normal" if filters_active else "disabled")
+        self.ipath["text"] = ""
+
+    def format_size(self, size):
+        value = float(size)
+        for unit in ("B", "KB", "MB", "GB", "TB"):
+            if value < 1024 or unit == "TB":
+                return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+            value /= 1024
+
+    def refresh_backup_size(self):
+        self._backup_size_request = getattr(self, "_backup_size_request", 0) + 1
+        request = self._backup_size_request
+        self.backup_size_label.configure(text="Calculating…", foreground=MUTED)
+        def show(result):
+            if request != self._backup_size_request:
+                return
+            if isinstance(result, Exception):
+                self.backup_size_label.configure(text=f"Could not read backup folder size: {result}", foreground=ERR)
+                return
+            self.backup_size_label.configure(text=f"Total size: {self.format_size(result)}", foreground=ACCENT_HI)
+        self.bg(lambda: wardrobe.backup_folder_size(), show)
+
+    def add_from_installed(self):
+        self.show("costumes")
+        self.after_idle(self.do_add)
 
     def inst_path(self):
         sel = [s for s in self.tree.selection() if s in getattr(self, "recs", {})]
@@ -1487,7 +1642,7 @@ class App(tk.Tk):
                 tk.Label(self.reqcard, text=f"Could not check: {reqs}", bg=CARD, fg=ERR).pack(anchor="w"); return
             for n, ok, detail, fix in reqs:
                 row = tk.Frame(self.reqcard, bg=CARD); row.pack(fill="x", pady=4)
-                tk.Label(row, text="✓" if ok else "!", width=2, bg=ACCENT_LO if ok else "#4a3413", fg=ACCENT_HI if ok else WARN,
+                tk.Label(row, text="✓" if ok else "!", width=2, bg=ACCENT_LO if ok else "#48371d", fg=ACCENT_HI if ok else WARN,
                          font=self.f_label).pack(side="left", anchor="n", padx=(0, 12), ipady=1)
                 tx = tk.Frame(row, bg=CARD); tx.pack(side="left", fill="x", expand=True)
                 tk.Label(tx, text=n, bg=CARD, fg=TEXT, font=self.f_label, anchor="w").pack(fill="x")

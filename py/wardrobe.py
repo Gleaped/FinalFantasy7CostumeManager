@@ -647,6 +647,29 @@ def installed():
     return m
 
 
+def backup_folder_size(folder=None):
+    """Return the total bytes in the backup folder, excluding symbolic links."""
+    path = os.fspath(folder or BACKUPS)
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return 0
+    if not os.path.isdir(path):
+        raise NotADirectoryError(path)
+
+    def size(directory):
+        total = 0
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.is_file(follow_symlinks=False):
+                    total += entry.stat(follow_symlinks=False).st_size
+                elif entry.is_dir(follow_symlinks=False):
+                    total += size(entry.path)
+        return total
+
+    return size(path)
+
+
 def uninstall(name, restore=False, log=print):
     """Remove a costume this tool installed. A copy goes to the backups folder first.
     restore=True puts back what was there before the tool's first install of that name."""

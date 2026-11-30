@@ -43,6 +43,19 @@ class PhysicsProfileTests(unittest.TestCase):
         np.testing.assert_allclose(z_gate, [1.0, 0.5, 0.0])
         np.testing.assert_allclose(side_gate, [0.0, 0.5, 1.0])
 
+    def test_buttock_and_thigh_envelopes_overlap_smoothly(self):
+        z = np.array([76.0, 84.0, 92.0, 98.0, 104.0, 116.0])
+        butt, thigh = inject._hip_thigh_vertical_gates(z, 100.0)
+
+        self.assertEqual(butt[0], 0.0)
+        self.assertAlmostEqual(butt[1], 0.5)
+        self.assertEqual(butt[2], 1.0)
+        self.assertTrue(np.all(np.diff(butt[:4]) >= 0.0))
+        self.assertTrue(np.all(np.diff(thigh) <= 0.0))
+        self.assertTrue(np.all((butt[1:5] > 0.0) & (thigh[1:5] > 0.0)))
+        self.assertEqual(butt[-1], 0.0)
+        self.assertEqual(thigh[-1], 0.0)
+
     def test_non_body_bone_influence_fades_smoothly(self):
         arm = np.array([0.0, 0.125, 0.25])
         hair = np.array([0.0, 0.025, 0.05])
@@ -118,13 +131,131 @@ class PhysicsProfileTests(unittest.TestCase):
         tail_weight = weights[-1, global_bones[-1] == bone_index].sum()
         self.assertGreater(tail_weight, 0.0)
 
+    def test_existing_chain_overwrite_replaces_weights_idempotently(self):
+        body = np.array([[-10.0 - i * 0.01, side * (8.5 + i * 0.05), 86.0]
+                         for side in (-1, 1) for i in range(25)])
+        names = ["C_Spine_d", "C_Hip_a", "Skin"]
+        mesh = {
+            "pos": body,
+            "nBones": 2,
+            "boneInfo": b"".join(struct.pack("<IIi", i, 0, -1) for i in range(2)),
+            "bonePose": b"".join(struct.pack("<10f", 0, 0, 0, 1, *p, 1, 1, 1)
+                                 for p in ([0, 0, 130], [0, 0, 100])),
+            "boneMap": b"".join(struct.pack("<IIi", i, 0, i) for i in range(2)),
+            "materials": [struct.pack("<iII", 0, 2, 0) + bytes(28)],
+            "sections": [{"material": 0, "baseVertex": 0, "vertices": len(body),
+                          "boneMap": [1], "maxInf": 1}],
+            "required": [0, 1],
+            "active": [0, 1],
+            "swMaxInf": 4,
+            "sw16": 0,
+            "swVariable": 0,
+            "swData": np.tile(np.array([0, 0, 0, 0, 255, 0, 0, 0], dtype=np.uint8),
+                              (len(body), 1)).tobytes(),
+        }
+
+        inject.inject_mesh(mesh, names, log=lambda _: None, regions=("hips",))
+        bones = inject.bone_list(mesh, names)
+        a_index = next(i for i, b in enumerate(bones) if b["name"] == "L_Butt_a_Phy")
+        global_bones, weights = inject.skin(mesh)
+        target_weights = (weights * (global_bones == a_index)).sum(1)
+        vertex = int(np.argmax(target_weights))
+        self.assertGreater(target_weights[vertex], 0.0)
+
+        first_pose = mesh["bonePose"]
+        spo_index = next(i for i, b in enumerate(bones) if b["name"] == "L_Butt_Spo")
+        altered = list(struct.unpack_from("<10f", first_pose, spo_index * 40))
+        altered[4] += 12.0
+        changed_pose = bytearray(first_pose)
+        struct.pack_into("<10f", changed_pose, spo_index * 40, *altered)
+        mesh["bonePose"] = bytes(changed_pose)
+        altered_pose = mesh["bonePose"]
+        section = mesh["sections"][0]
+        local_index = section["boneMap"].index(a_index)
+        k = inject.influences(mesh)
+        sw = np.frombuffer(mesh["swData"], np.uint8).reshape(-1, 2 * k).copy()
+        sw[vertex] = 0
+        sw[vertex, 0] = local_index
+        sw[vertex, k] = 255
+        mesh["swData"] = sw.tobytes()
+
+        inject.inject_mesh(mesh, names, log=lambda _: None, regions=("hips",), overwrite_regions=("hips",))
+        after_first_replace = mesh["swData"]
+        pose_after_replace = mesh["bonePose"]
+        self.assertEqual(mesh["nBones"], len(bones))
+        self.assertNotEqual(pose_after_replace, altered_pose)
+        self.assertEqual(pose_after_replace, first_pose)
+        global_bones, weights = inject.skin(mesh)
+        replaced_weight = weights[vertex, global_bones[vertex] == a_index].sum()
+        self.assertLessEqual(replaced_weight, inject.REGIONS[1]["fall"][0] + 1 / 255)
+        self.assertGreater(replaced_weight, 0.0)
+
+        inject.inject_mesh(mesh, names, log=lambda _: None, regions=("hips",), overwrite_regions=("hips",))
+        self.assertEqual(mesh["bonePose"], pose_after_replace)
+        self.assertEqual(mesh["swData"], after_first_replace)
+
+    def test_overwrite_scopes_and_bnm_provenance(self):
+        self.assertEqual(inject.bnm_injected_regions(b"Bdy_Inj_L_Butt_a_Phy_0_1"), {"hips"})
+        self.assertEqual(inject.bnm_injected_regions(b"L_Butt_a_Phy"), set())
+        self.assertEqual(inject.overwrite_region_keys("all"), set(inject.REGION_KEYS))
+        self.assertEqual(inject.overwrite_region_keys("body"), {"hips", "thighs", "belly"})
+        self.assertEqual(inject.overwrite_region_keys("wardrobe", ("chest", "hips"), ("hips",)), {"hips"})
+        self.assertEqual(inject.overwrite_region_keys("missing"), set())
+
+    def test_body_overwrite_preserves_chest_bone_and_weight(self):
+        body = np.array([[-10.0 - i * 0.01, side * (8.5 + i * 0.05), 86.0]
+                         for side in (-1, 1) for i in range(25)])
+        names = ["C_Spine_d", "C_Hip_a", "Skin"]
+        mesh = {
+            "pos": body,
+            "nBones": 2,
+            "boneInfo": b"".join(struct.pack("<IIi", i, 0, -1) for i in range(2)),
+            "bonePose": b"".join(struct.pack("<10f", 0, 0, 0, 1, *p, 1, 1, 1)
+                                 for p in ([0, 0, 130], [0, 0, 100])),
+            "boneMap": b"".join(struct.pack("<IIi", i, 0, i) for i in range(2)),
+            "materials": [struct.pack("<iII", 0, 2, 0) + bytes(28)],
+            "sections": [{"material": 0, "baseVertex": 0, "vertices": len(body),
+                          "boneMap": [1], "maxInf": 1}],
+            "required": [0, 1],
+            "active": [0, 1],
+            "swMaxInf": 4,
+            "sw16": 0,
+            "swVariable": 0,
+            "swData": np.tile(np.array([0, 0, 0, 0, 255, 0, 0, 0], dtype=np.uint8),
+                              (len(body), 1)).tobytes(),
+        }
+        inject.inject_mesh(mesh, names, log=lambda _: None, regions=("hips",))
+        inject.inject_mesh(mesh, names, log=lambda _: None, regions=("chest",))
+        bones = inject.bone_list(mesh, names)
+        chest = next(i for i, b in enumerate(bones) if b["name"] == "L_Breast_a_Phy")
+        chest_spo = next(i for i, b in enumerate(bones) if b["name"] == "L_Breast_Spo")
+        section = mesh["sections"][0]
+        section["boneMap"].append(chest)
+        local = section["boneMap"].index(chest)
+        k = inject.influences(mesh)
+        sw = np.frombuffer(mesh["swData"], np.uint8).reshape(-1, 2 * k).copy()
+        sw[0] = 0
+        sw[0, 0] = local
+        sw[0, k] = 255
+        mesh["swData"] = sw.tobytes()
+        chest_pose = mesh["bonePose"][chest_spo * 40:(chest_spo + 1) * 40]
+
+        inject.inject_mesh(mesh, names, log=lambda _: None, regions=("hips",),
+                           overwrite_regions=("hips",), preserve_regions=("chest",))
+
+        sw_after = np.frombuffer(mesh["swData"], np.uint8).reshape(-1, 2 * k)
+        slot = next(i for i in range(k) if sw_after[0, i] == local)
+        self.assertEqual(int(sw_after[0, k + slot]), 255)
+        self.assertEqual(mesh["bonePose"][chest_spo * 40:(chest_spo + 1) * 40], chest_pose)
+
     def test_region_profiles_match_requested_balance(self):
         profiles = {r["key"]: r["fall"] for r in inject.REGIONS}
         self.assertLessEqual(profiles["chest"][0], 0.40)
         self.assertLessEqual(profiles["hips"][0], 0.45)
         self.assertGreater(profiles["hips"][2] - profiles["hips"][1], 15.0)
         self.assertLess(profiles["belly"][0], profiles["chest"][0])
-        self.assertGreater(profiles["thighs"][0], 0.55)
+        self.assertGreater(profiles["thighs"][0], 0.50)
+        self.assertGreater(profiles["thighs"][2], 18.0)
         self.assertGreater(profiles["hips"][0], profiles["chest"][0])
         self.assertLessEqual(inject.W_TOTAL, 0.80)
 

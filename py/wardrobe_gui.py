@@ -591,24 +591,33 @@ class App(tk.Tk):
         opt = self.jopt = tk.Frame(c, bg=BG); opt.pack(fill="x", pady=(0, 10))
         self.jdesc = c.master.winfo_children()[0].winfo_children()[1]; self.jdesc_rb = self.jdesc["text"]
         self.jskip = tk.BooleanVar(value=True)
-        ttk.Checkbutton(opt, text="Skip costumes that already have physics", variable=self.jskip, style="Bg.TCheckbutton",
-                        command=self.jsel_changed).pack(side="left")
+        self.jskipbtn = ttk.Checkbutton(opt, text="Skip costumes that already have physics", variable=self.jskip,
+                                        style="Bg.TCheckbutton", command=self.jsel_changed)
+        self.jskipbtn.pack(side="left")
+        tk.Label(opt, text="Existing physics", bg=BG, fg=MUTED, font=self.f_small).pack(side="left", padx=(14, 6))
+        self.joverwrite = tk.StringVar(value=wardrobe.OVERWRITE_MODES["missing"])
+        self.joverwritebox = ttk.Combobox(opt, textvariable=self.joverwrite,
+                                          values=tuple(wardrobe.OVERWRITE_MODES.values()),
+                                          state="readonly", width=48)
+        self.joverwritebox.pack(side="left")
+        self.joverwrite.trace_add("write", lambda *a: self._overwrite_changed())
+        opt2 = self.jopt2 = tk.Frame(c, bg=BG); opt2.pack(fill="x", pady=(0, 10))
         self.jreg = {k: tk.BooleanVar(value=True) for k in wardrobe.REGIONS}
-        self.jregbtn = ttk.Menubutton(opt, text="Regions: all", style="Ghost.TButton")
+        self.jregbtn = ttk.Menubutton(opt2, text="Regions: all", style="Ghost.TButton")
         rm_ = tk.Menu(self.jregbtn, tearoff=False, bg=CARD2, fg=TEXT, activebackground=ACCENT_LO, activeforeground=TEXT)
         rm_.add_command(label="All regions", command=lambda: self._set_regions(True))
         rm_.add_separator()
         for k in wardrobe.REGIONS:
             rm_.add_checkbutton(label=k.capitalize(), variable=self.jreg[k], command=self._regions_changed)
         self.jregbtn["menu"] = rm_; self.jregbtn.pack(side="left", padx=(24, 0))
-        tk.Label(opt, text="BodySliders preset", bg=BG, fg=MUTED, font=self.f_small).pack(side="left", padx=(24, 8))
+        tk.Label(opt2, text="BodySliders preset", bg=BG, fg=MUTED, font=self.f_small).pack(side="left", padx=(24, 8))
         try: self.jpresets = wardrobe.presets()
         except Exception: self.jpresets = []
         self.jpreset = tk.StringVar(value=self.JNOPRESET)
-        ttk.Combobox(opt, textvariable=self.jpreset, values=(self.JNOPRESET,) + tuple(self.jpresets), state="readonly",
+        ttk.Combobox(opt2, textvariable=self.jpreset, values=(self.JNOPRESET,) + tuple(self.jpresets), state="readonly",
                      width=28).pack(side="left")
         self.jpreset.trace_add("write", lambda *a: self.jsel_changed())
-        self.jpgo = ttk.Button(opt, text="Apply preset to selected", style="Ghost.TButton", command=self.do_jpreset, state="disabled")
+        self.jpgo = ttk.Button(opt2, text="Apply preset to selected", style="Ghost.TButton", command=self.do_jpreset, state="disabled")
         self.jpgo.pack(side="left", padx=8)
 
         body = self.card(c, fill="both", expand=True); self.jbody = body.master.master
@@ -818,9 +827,10 @@ class App(tk.Tk):
 
     def game_changed(self):
         rm = self._remake()
-        for w in (self.jopt, self.fgo, self.jgo, self.jwith, self.jall, self.fall, self.jvalidate, self.jrepair): w.pack_forget()
+        for w in (self.jopt, self.jopt2, self.fgo, self.jgo, self.jwith, self.jall, self.fall, self.jvalidate, self.jrepair): w.pack_forget()
         if not rm:
             self.jopt.pack(fill="x", pady=(0, 8), before=self.jbody)
+            self.jopt2.pack(fill="x", pady=(0, 8), before=self.jbody)
             self.fgo.pack(side="left", padx=(0, 8), before=self.ongo); self.jgo.pack(side="left", before=self.ongo)
             self.jwith.pack(side="right", padx=(0, 12))
             self.jall.pack(side="right", padx=8); self.fall.pack(side="right")
@@ -890,9 +900,23 @@ class App(tk.Tk):
                                f"{len(self.jcands)} scanned") if self.jcands else ""
         self.jsel_changed()
 
+    def _joverwrite(self):
+        return next((mode for mode, label in wardrobe.OVERWRITE_MODES.items()
+                     if label == self.joverwrite.get()), "missing")
+
+    def _overwrite_changed(self):
+        if not hasattr(self, "jskipbtn"): return
+        replacing = self._joverwrite() != "missing"
+        self.jskipbtn.configure(state="disabled" if replacing else "normal")
+        self.jall.configure(text="Select all eligible" if replacing else "Select all ready")
+        self.jsel_changed()
+
     def _jtodo(self, sel):
-        """The selected costumes physics will be added to (already done ones only when not skipping)."""
-        return [c for c in sel if c["status"] == "ready" or (c["status"] == "retrofitted" and not self.jskip.get())]
+        """Selected costumes eligible for the current add/overwrite policy."""
+        mode = self._joverwrite()
+        return [c for c in sel if c["status"] == "ready" or
+                (mode != "missing" and c["status"] in ("retrofitted", "has physics")) or
+                (mode == "missing" and c["status"] == "retrofitted" and not self.jskip.get())]
 
     def _jsel(self):
         return [self.jrows[s] for s in self.jtree.selection() if s in self.jrows]
@@ -1015,7 +1039,10 @@ class App(tk.Tk):
         if not sel: self.jsel["text"] = "Pick costumes (Ctrl or Shift for several), or use the Select all buttons."
         elif not ok:
             done = [c for c in sel if c["status"] == "retrofitted"]
-            self.jsel["text"] = ("Already has physics. Untick “Skip costumes that already have physics” to rebuild it."
+            has_physics = [c for c in sel if c["status"] == "has physics"]
+            self.jsel["text"] = ("Already has physics. Choose an overwrite mode to replace its body chains."
+                                 if has_physics else
+                                 "Already has physics. Untick “Skip costumes that already have physics” to rebuild it."
                                  if done else sel[0]["detail"] or "This one can't take physics.")
         else:
             redo = sum(1 for c in ok if c["status"] == "retrofitted")
@@ -1095,26 +1122,40 @@ class App(tk.Tk):
         if self.jbusy: return
         todo = self._jtodo(self._jsel())
         if not todo: return
-        preset, redo, regions = self._jpreset(), not self.jskip.get(), self._jregions()
-        if regions == (): return
-        if len(todo) > 1 and not messagebox.askyesno(APP, f"Add body physics to {len(todo)} costumes?\n\nEach one is patched in place. "
-                                                        f"Its original files are backed up to {wardrobe.BACKUPS} first."): return
+        preset, overwrite, regions = self._jpreset(), self._joverwrite(), self._jregions()
+        if overwrite == "body" and regions is not None:
+            regions = tuple(k for k in regions if k != "chest")
+        if regions == ():
+            self.say(self.jlog, "The selected overwrite mode has no regions selected.", "warn")
+            return
+        action = "Add missing body physics" if overwrite == "missing" else "Replace body physics using " + wardrobe.OVERWRITE_MODES[overwrite]
+        if len(todo) > 1 or overwrite != "missing":
+            detail = (f"{action} for {len(todo)} costume{'s' if len(todo) != 1 else ''}?\n\n"
+                      f"Each one is patched in place. Its original files are backed up to {wardrobe.BACKUPS} first.")
+            if overwrite != "missing":
+                detail += ("\n\nThis updates rig chains and skin weights. It does not rewrite native collision bodies "
+                           "or cooked damping settings.")
+            if not messagebox.askyesno(APP, detail): return
+        redo = not self.jskip.get() or overwrite != "missing"
         self.jbusy = True
         def run(lg):
             done = []
             for k, c in enumerate(todo, 1):
                 lg(f"[{k}/{len(todo)}] {c['label']}")
                 try:
-                    wardrobe.retrofit(c, log=lambda s: lg("  " + s), cands=self.jcands, redo=redo, preset=preset, regions=regions)
+                    wardrobe.retrofit(c, log=lambda s: lg("  " + s), cands=self.jcands, redo=redo, preset=preset,
+                                      regions=regions, overwrite=overwrite)
                     done.append(c)
                 except wardrobe.WardrobeError as e: lg(f"  Error: {e}")
             return done
         def finished(done):
             self.jbusy = False
-            if done: self.say(self.jlog, f"Done. Added body physics to {len(done)} of {len(todo)} costume{'s' if len(todo) != 1 else ''}. "
+            if done:
+                verb = "Added body physics to" if overwrite == "missing" else "Updated body chains on"
+                self.say(self.jlog, f"Done. {verb} {len(done)} of {len(todo)} costume{'s' if len(todo) != 1 else ''}. "
                               "Restart the game. If Vortex says files changed, keep the changes.", "ok")
             self.fill_costumes(); self.fill_installed()
-        self.say(self.jlog, "Adding body physics", "head")
+        self.say(self.jlog, action, "head")
         self.jgo["state"] = "normal"; self.job(run, self.jlog, [self.jgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
 
     def do_update(self):

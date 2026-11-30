@@ -173,7 +173,11 @@ For each region the tool adds a short chain of three bones, places it at the cos
 
 **Choosing regions.** The **Regions** menu next to "Add physics" (and `--regions` on the command line) adds all four regions, or only the ones you tick, for example just the chest. A costume patched with some regions can get more later.
 
-**Which characters.** Any character can have body physics: what decides it is the costume's own rig, not who the character is. A region is only added when the costume's skeleton has the parent bone for it, and a region the costume already has is left alone. The log lists the regions added for each costume.
+**Existing physics.** The **Existing physics** dropdown defaults to **Add missing only**. The other choices re-place and re-weight existing chains: **Replace Wardrobe VII-injected chains only** conservatively recognizes injected chains through Wardrobe VII's shared physics asset; **Replace all supported chains** also recalculates native rig chains; **Replace body chains only** updates hips, thighs and belly while leaving chest untouched. Replacements retain the original backup and edit the installed mesh in place. The command-line equivalent is `--overwrite missing|wardrobe|all|body`.
+
+These choices update mesh bone transforms and skin weights, not the cooked Bonamik bodies. They do not rewrite native collision bodies, damping, stiffness or joint limits. **Replace all supported chains** therefore standardizes rig placement and weights, but does not replace native simulation settings.
+
+**Which characters.** Any character can have body physics: what decides it is the costume's own rig, not who the character is. A region is only added when the costume's skeleton has the parent bone for it. The log lists the regions added or replaced for each costume.
 
 **Bulk runs.** "Select all ready" and `retrofit --all-ready` only pick Tifa, Aerith and Yuffie costumes. Costumes of other characters get body physics only when you select or name them yourself.
 
@@ -234,7 +238,7 @@ The costume is patched **in place**. Before anything changes, its whole folder i
 
 To undo it, select the costume on the Installed page and press Uninstall. Its original files are put back from the backup.
 
-**Skip costumes that already have physics** (on by default): costumes you already patched (status **Added**) and costumes that came with these bones (**Has physics**, **Built in**) are left alone, so a bulk run never does the same costume twice. Untick it to rebuild costumes marked Added. They are rebuilt from the original backup, never from the patched copy.
+**Skip costumes that already have physics** (on by default for Add missing only): costumes you already patched (status **Added**) are left alone, so a bulk run never does the same costume twice. Untick it to rebuild costumes marked Added. They are rebuilt from the original backup, never from the patched copy. Selecting an overwrite mode enables existing-physics candidates and makes the replacement scope explicit.
 
 **Vortex**: if the costume was installed with Vortex, Vortex may say on its next deploy that files changed outside it. Choose to keep the changes. If you let Vortex redeploy instead, the costume goes back to its original files and you can add physics again.
 
@@ -267,11 +271,12 @@ WardrobeVII.exe retrofit SomeCostume
 WardrobeVII.exe retrofit --all-ready --preset "<body type>"
 WardrobeVII.exe retrofit SomeCostume --redo
 WardrobeVII.exe retrofit SomeCostume --regions chest
+WardrobeVII.exe retrofit SomeCostume --overwrite all
 WardrobeVII.exe presets
 WardrobeVII.exe preset "<preset>" SomeCostume AnotherCostume
 ```
 
-`retrofit-list --all` shows every costume and its status. `retrofit` takes several names, skips costumes already done unless `--redo` is given, and keeps going if one fails.
+`retrofit-list --all` shows every costume and its status. `retrofit` takes several names, skips costumes already done unless `--redo` or a non-default `--overwrite` mode is given, and keeps going if one fails.
 
 ## Textures and materials
 

@@ -50,7 +50,7 @@ On the Rebirth Costumes page, select one or more rows and choose **Validate sele
 
 ## Body-physics tuning (1.6.7)
 
-The body-physics profile uses smoother, region-aware skin-weight falloffs, limits chest and buttock motion, broadens the buttock blend, and caps the combined influence of added chains. When a mesh includes a skin/body section, it anchors chain placement there while apparel remains a smooth weight target; head, arm and hair-bone influence fades out, and hair/head material sections are excluded. See [PHYSICS_TUNING_1.6.7.md](PHYSICS_TUNING_1.6.7.md) for tuning details and collision/clipping limitations. These changes do not modify cooked Bonamik damping or add unverified collision bodies.
+The body-physics profile uses smoother, region-aware skin-weight falloffs, limits chest and buttock motion, broadens the buttock blend, and caps the combined influence of added chains. When a mesh includes a skin/body section, it anchors chain placement there while apparel remains a smooth weight target; head, arm and hair-bone influence fades out, and hair/head material sections are excluded. The Costumes page's **Existing physics** dropdown can preserve existing chains by default or explicitly replace Wardrobe VII chains, all supported chains, or body chains while preserving chest. Replacement updates mesh bone transforms and weights, not cooked Bonamik damping or collision bodies. See [PHYSICS_TUNING_1.6.7.md](PHYSICS_TUNING_1.6.7.md) for tuning details and collision/clipping limitations.
 
 ## Automated Windows releases
 

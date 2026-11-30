@@ -30,19 +30,16 @@ B_LEN = 24.246                                        # a_Phy -> b_Phy along a's
 INSET = float(np.linalg.norm(TIFA_TIP - TIFA_B))      # b_Phy sits this far inside the surface
 SKIP_SLOTS = ("Hair", "Head", "Eye", "Lash", "Brow", "Mouth", "Teeth", "Tongue")
 ARM_BONES = ("UpperArm", "Elbow", "ForeArm", "Hand", "Finger", "Thumb", "Neck", "Head")
-# Chest weight profile, from a converted Remake body that moves well:
-# ~0.9 on a_Phy within 7 of the tip, fading to nothing by 14.
-# Conservative v1.6.7 skin influence profiles. These tune how much of the existing
-# body follows each added chain; actual Bonamik damping/limits live in the opaque
-# bundled BNM assets and are deliberately not guessed here.
-W_MAX, R0, R1 = 0.68, 6.5, 14.0
+# Conservative visual-response profiles for newly added chains. These tune how much
+# skin follows each chain; cooked Bonamik damping and limits remain unchanged.
+W_MAX, R0, R1 = 0.36, 5.0, 17.0
 MAX_SHIFT = 8.0
 W_TOTAL = 0.76                                        # hard cap across all added chains
 
 # key, bone prefix, parent bone ({s} = side), sides, BNM group, falloff (W_MAX, R0, R1)
 REGIONS = [
     dict(key="chest", part="Breast", parent="C_Spine_d", sides="LR", group="Bust", fall=(W_MAX, 6.0, 14.0)),
-    dict(key="hips", part="Butt", parent="C_Hip_a", sides="LR", group="Butt", fall=(0.72, 6.0, 17.0),
+    dict(key="hips", part="Butt", parent="C_Hip_a", sides="LR", group="Butt", fall=(0.44, 4.0, 24.0),
          cone=dict(mLimitY=7.0, mLimitZ=5.5)),
     dict(key="thighs", part="Thigh", parent="{s}_UpperLeg_a", sides="LR", group="Thigh", fall=(0.62, 5.0, 13.0),
          cone=dict(mLimitY=5.0, mLimitZ=5.0)),
@@ -252,6 +249,12 @@ def _side_gate(pos, side, inner=-1.5, outer=1.5):
     return _gate_above(pos[:, 1] * (-1 if side == "L" else 1), inner, outer)
 
 
+def _hips_region_gate(pos, hip, side):
+    return (_gate_below(pos[:, 0], hip[0] - 2.0, hip[0] + 10.0)
+            * _gate_below(pos[:, 2], hip[2] + 1.0, hip[2] + 16.0)
+            * _side_gate(pos, side, -5.0, 5.0))
+
+
 def inject_mesh(m, names, log=print, regions=None):
     """Edit parsed mesh m in place: add every region chain the rig lacks. names: the
     package name table (list, grown in place). regions: only these region keys (default
@@ -304,7 +307,7 @@ def inject_mesh(m, names, log=print, regions=None):
         if k == "hips":
             hip = P("C_Hip_a"); tips = hips_tips(pos, anchors, hip)
             dirs = {s: np.array([-0.93, sg * 0.25, -0.25]) for s, sg in (("L", -1), ("R", 1))}
-            masks[k] = lambda sg, _h=hip: body * _gate_below(pos[:, 0], _h[0] + 1.0, _h[0] + 6.0) * _gate_below(pos[:, 2], _h[2] + 5.0, _h[2] + 10.0) * _side_gate(pos, "L" if sg < 0 else "R", -2.5, 1.5)
+            masks[k] = lambda sg, _h=hip: body * _hips_region_gate(pos, _h, "L" if sg < 0 else "R")
         elif k == "thighs":
             legs = [(P(f"{s}_UpperLeg_a"), P(f"{s}_Foreleg_a") if f"{s}_Foreleg_a" in idx else P(f"{s}_UpperLeg_a") - [0, 0, 36])
                     for s in "LR"]

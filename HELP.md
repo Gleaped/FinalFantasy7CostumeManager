@@ -219,6 +219,12 @@ WardrobeVII.exe update --all
 WardrobeVII.exe update SomeCostume
 ```
 
+## Validate and repair selected costumes
+
+On the Rebirth Costumes page, select one or more costumes and press **Validate selected**. The report flags detected 1.004 meshes as a likely crash risk and unreadable packages as unverified. It checks the detected game format; it cannot guarantee runtime stability or diagnose every possible crash.
+
+Press **Repair & validate selected** to update selected, enabled 1.004 meshes to 1.005. Originals are backed up and the staged conversion is checked before it replaces the installed files. Disabled costumes must be turned on first; unreadable packages cannot be repaired automatically. Close the game and let Vortex finish deploying before repair. Body physics is a separate action.
+
 ## Add body physics to costumes you already have
 
 The Costumes page also says which costumes can take body physics.

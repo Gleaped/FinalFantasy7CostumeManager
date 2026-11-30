@@ -44,9 +44,9 @@ dotnet publish reader/WardrobeReader.csproj -c Release -r win-x64 --self-contain
 The output goes to `reader\bin\Release\net10.0`, where the Python code expects it.
 
 
-## Bulk repair by character
+## Validate selected costumes
 
-On the Costumes page, the **Bulk repair characters** checkboxes scope **Repair & validate all** to the selected characters. Use **All** or **None** to change the selection quickly. Both the pre-1.005 format update and physics retrofit are restricted to checked characters; mods with unknown character identity are excluded rather than guessed. The report lists only the selected character scope. This is an offline structural check, not a guarantee of game-launch compatibility.
+On the Rebirth Costumes page, select one or more rows and choose **Validate selected** to check their detected game format. Rebirth 1.004 meshes are flagged as a likely crash risk; unreadable packages are reported as unverified. **Repair & validate selected** converts only selected, enabled 1.004 costumes to 1.005, backs up originals, checks the staged files, and scans the results again. This is an offline structural check, not a guarantee of game-launch compatibility. Body physics remains a separate action.
 
 ## Body-physics tuning (1.6.7)
 
@@ -71,13 +71,11 @@ Wardrobe VII is a fan-made tool and is not affiliated with or endorsed by Square
 Licensed under the MIT License (see LICENSE). Third-party components keep their own licenses (see THIRD_PARTY.txt).
 
 
-### Repair & validate all (Rebirth)
+### Repair & validate selected (Rebirth)
 
-The Costumes page includes **Repair & validate all**. With the game closed, it updates every enabled pre-1.005 skeletal-mesh mod to the repository's current 1.005 layout, then adds body physics only to supported costumes whose rigs pass the eligibility scan. Disabled mods, unsupported rigs, streamed-LOD meshes, unreadable packages and meshes that already have physics are not force-patched.
-
-Each conversion is built in a temporary directory, checked for the expected 1.005 format and package verification, and backed up before commit. Physics output is checked before commit, and the shared physics container is installed or updated before the costume files are allowed to reference it. Multi-file replacements are staged and rolled back if a replacement fails. A final on-disk scan reports remaining outdated or unreadable mods. This is structural validation, not a guarantee of runtime stability: a clean launch still needs to be tested in the game with other mods isolated.
+With the game closed, this action updates only selected, enabled Rebirth 1.004 meshes to the current 1.005 layout. Disabled, unreadable and already-current costumes are not modified. Each conversion is built in a temporary directory, checked for the expected 1.005 format and package integrity, and backed up before commit. A final on-disk scan validates the selected costumes and reports remaining outdated or unreadable mods. This is structural validation, not a guarantee of runtime stability: a clean launch still needs to be tested in the game with other mods isolated.
 
 
 ## Costume character filtering (1.6.8)
 
-The character control in the Costumes filter row is a multi-select menu. Select any combination of characters, use Select all or Clear selection, and the table refreshes after every change. Selections persist across rescans; newly discovered characters are included by default. The separate bulk-repair character checkbox panel has been removed. Bulk repair continues to cover all supported characters.
+The character control in the Costumes filter row is a multi-select menu. Select any combination of characters, use Select all or Clear selection, and the table refreshes after every change. Selections persist across rescans; newly discovered characters are included by default. Validation and repair operate only on rows selected in the costume table.

@@ -651,7 +651,10 @@ class App(tk.Tk):
         self.fgo = ttk.Button(bar, text="Update to 1.005", style="Accent.TButton", command=self.do_update, state="disabled"); self.fgo.pack(side="left", padx=(0, 8))
         self.jgo = ttk.Button(bar, text="Add physics", style="Accent.TButton", command=self.do_physics, state="disabled"); self.jgo.pack(side="left")
         self.ongo = ttk.Button(bar, text="Turn off", style="Ghost.TButton", command=self.do_toggle, state="disabled"); self.ongo.pack(side="left", padx=(8, 0))
-        self.jrepair = ttk.Button(bar, text="Repair & validate selected", style="Ghost.TButton", command=self.do_repair_all)
+        self.jvalidate = ttk.Button(bar, text="Validate selected", style="Ghost.TButton", command=self.do_validate, state="disabled")
+        self.jvalidate.pack(side="left", padx=(12, 0))
+        self.jrepair = ttk.Button(bar, text="Repair & validate selected", style="Ghost.TButton",
+                                  command=self.do_repair_validate, state="disabled")
         self.jrepair.pack(side="left", padx=(12, 0))
         self.addgo = ttk.Button(bar, text="Add downloaded mod…", style="Accent.TButton", command=self.do_add); self.addgo.pack(side="right")
         self.jwith = ttk.Checkbutton(bar, text="with physics", variable=self.addphys, style="Bg.TCheckbutton")
@@ -824,13 +827,14 @@ class App(tk.Tk):
 
     def game_changed(self):
         rm = self._remake()
-        for w in (self.jopt, self.jopt2, self.fgo, self.jgo, self.jwith, self.jall, self.fall, self.jrepair): w.pack_forget()
+        for w in (self.jopt, self.jopt2, self.fgo, self.jgo, self.jwith, self.jall, self.fall, self.jvalidate, self.jrepair): w.pack_forget()
         if not rm:
             self.jopt.pack(fill="x", pady=(0, 8), before=self.jbody)
             self.jopt2.pack(fill="x", pady=(0, 8), before=self.jbody)
             self.fgo.pack(side="left", padx=(0, 8), before=self.ongo); self.jgo.pack(side="left", before=self.ongo)
             self.jwith.pack(side="right", padx=(0, 12))
             self.jall.pack(side="right", padx=8); self.fall.pack(side="right")
+            self.jvalidate.pack(side="left", padx=(12, 0))
             self.jrepair.pack(side="left", padx=(12, 0))
         self.ongo.pack_configure(padx=(0 if rm else 8, 0))
         self.jtree.column("#0", width=220 if rm else 320)
@@ -1006,6 +1010,9 @@ class App(tk.Tk):
         sel = self._jsel(); ok = self._jtodo(sel)
         self.preview(sel[0] if sel else None)
         offs = [c for c in sel if c.get("enabled") is False]
+        if not self.jbusy:
+            action_state = "normal" if sel and not self._remake() else "disabled"
+            self.jvalidate["state"] = self.jrepair["state"] = action_state
         if self._remake():
             if not self.jbusy:
                 self.ongo["state"] = "normal" if sel and (len(offs) in (0, len(sel))) else "disabled"
@@ -1174,37 +1181,55 @@ class App(tk.Tk):
         self.say(self.jlog, "Updating to the 1.005 format", "head")
         self.fgo["state"] = "normal"; self.job(run, self.jlog, [self.fgo, self.jgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
 
-    def do_repair_all(self):
-        """Repair enabled Rebirth body mods across all supported characters."""
+    def do_validate(self):
         if self.jbusy or self._remake(): return
-        if not messagebox.askyesno(APP,
-            "Repair and validate enabled Rebirth body mods for all supported characters?\n\n"
-            "This will:\n"
-            "• Convert detected pre-1.005 meshes for all identifiable characters.\n"
-            "• Add chest, hips, thighs and belly physics to supported costumes that can accept it.\n"
-            "• Exclude costumes whose character cannot be identified.\n"
-            "• Leave disabled, unsupported, unreadable, streamed-LOD and already-physics assets alone.\n"
-            "• Back up originals before changing files and validate staged containers before committing.\n\n"
-            "Close Final Fantasy VII Rebirth and let Vortex finish deploying first. This checks asset structure; it cannot guarantee a successful game launch or compatibility with unrelated mods."):
-            return
+        selected = self._jsel()
+        if not selected: return
         self.jbusy = True
-        self.say(self.jlog, "Repairing Rebirth body mods across supported characters", "head")
+        self.say(self.jlog, "Validating selected Rebirth costumes", "head")
         def run(lg):
-            return wardrobe.repair_all_bodies(log=lg)
+            return wardrobe.validate(selected, log=lg)
         def finished(result):
             self.jbusy = False
             if result:
-                nf = len(result.get("format_failed", []))
-                np = len(result.get("physics_failed", []))
-                old = len(result.get("outdated_remaining", []))
-                unread = len(result.get("unreadable", []))
-                if nf or np or old or unread:
-                    self.say(self.jlog, f"Completed with warnings: {nf} format conversion failures, {np} physics failures, {old} outdated and {unread} unreadable mod(s). See the log; these were not reported as safe.", "warn")
+                risks = len(result["likely_crash"])
+                unreadable = len(result["unreadable"])
+                if risks or unreadable:
+                    self.say(self.jlog, f"Validation found {risks} likely crash risk(s) and {unreadable} unreadable costume(s). See the log.", "warn")
                 else:
-                    self.say(self.jlog, "Static validation completed for all supported characters: readable enabled meshes are current-format; eligible physics updates were validated. A live game launch is still required to confirm runtime stability.", "ok")
+                    self.say(self.jlog, "Validation found no known Rebirth 1.005 format crash risks in the selected costumes. This is not a guarantee of runtime stability.", "ok")
+            self.jsel_changed()
+        self.job(run, self.jlog, [self.jvalidate, self.jrepair, self.jgo, self.fgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
+
+    def do_repair_validate(self):
+        """Repair selected outdated Rebirth costumes and verify the resulting format."""
+        if self.jbusy or self._remake(): return
+        selected = self._jsel()
+        if not selected: return
+        if not messagebox.askyesno(APP,
+            f"Repair and validate {len(selected)} selected Rebirth costume{'s' if len(selected) != 1 else ''}?\n\n"
+            "This converts selected enabled costumes detected in the old 1.004 format to 1.005. Originals are backed up, "
+            "and staged files are checked before replacement. Unreadable files cannot be repaired automatically.\n\n"
+            "Close Final Fantasy VII Rebirth and let Vortex finish deploying first. This checks asset structure; it cannot guarantee a successful game launch or compatibility with unrelated mods."):
+            return
+        self.jbusy = True
+        self.say(self.jlog, "Repairing and validating selected Rebirth costumes", "head")
+        def run(lg):
+            return wardrobe.repair_and_validate(selected, log=lg)
+        def finished(result):
+            self.jbusy = False
+            if result:
+                remaining = len(result["validation"]["likely_crash"])
+                unreadable = len(result["validation"]["unreadable"])
+                nf = len(result["failed"])
+                if nf or remaining or unreadable or result["disabled"] or result["missing"]:
+                    self.say(self.jlog, f"Completed with warnings: {len(result['updated'])} repaired, {nf} repair failure(s), "
+                                        f"{remaining} likely crash risk(s) remain, and {unreadable} unreadable costume(s). See the log.", "warn")
+                else:
+                    self.say(self.jlog, f"Repair and validation complete: {len(result['updated'])} updated; no known 1.005 format crash risks remain in the selected costumes. A live game launch is still required to confirm runtime stability.", "ok")
             self.do_jscan()
             self.fill_installed()
-        self.job(run, self.jlog, [self.jrepair, self.jgo, self.fgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
+        self.job(run, self.jlog, [self.jvalidate, self.jrepair, self.jgo, self.fgo, self.jrescan, self.jall, self.fall], self.jprog, finished)
 
     def do_jpreset(self):
         if self.jbusy: return

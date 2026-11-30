@@ -174,9 +174,12 @@ Use square-edged, compact geometry throughout. Cards have crisp one-pixel divide
 - Use readable sentence-case page names. Mark the active destination with a cyan left rule and a slightly raised row surface.
 - Preserve the fixed desktop navigation and let the content area, not the sidebar, absorb available width.
 
-### Search and Backup Summary
+### Installed Filters and Backup Summary
+- Keep game, enabled state, and Wardrobe activity filters distinct; activity categories include Standard install, Converted, Updated to 1.005, and Physics applied.
+- Show the activity categories in the Installed table and make them available from the table's right-click filter submenu.
 - Keep search fields beside their related filters and expose a clear-filters action and visible result count.
 - Refresh installed-item metadata separately from typing so filtering stays responsive.
+- The Installed row context menu repeats common row actions: Open folder, Turn off / on, and Uninstall.
 - Show the backup folder's total size, its configured path, and explicit refresh/open-folder actions together.
 
 ## Do's and Don'ts

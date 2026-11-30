@@ -10,6 +10,7 @@ import tkinter.font as tkfont
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wardrobe
 from character_filter import matches_character_filter, update_character_selection
+from installed_activity import ACTIVITY_FILTERS, ANY_ACTIVITY, installed_activities
 import manage
 import remakemods
 
@@ -1301,21 +1302,27 @@ class App(tk.Tk):
         filters = tk.Frame(c, bg=BG); filters.pack(fill="x", pady=(0, 10))
         self.isearch = tk.StringVar()
         self.igame = tk.StringVar(value="All games")
-        self.istate = tk.StringVar(value="Any state")
-        ttk.Combobox(filters, textvariable=self.igame, values=("All games", "Rebirth", "Remake"),
+        self.istate = tk.StringVar(value="Any install state")
+        self.iactivity = tk.StringVar(value=ANY_ACTIVITY)
+        selectors = tk.Frame(filters, bg=BG); selectors.pack(fill="x")
+        ttk.Combobox(selectors, textvariable=self.igame, values=("All games", "Rebirth", "Remake"),
                      state="readonly", width=12).pack(side="left", padx=(0, 8))
-        ttk.Combobox(filters, textvariable=self.istate, values=("Any state", "On", "Off"),
-                     state="readonly", width=11).pack(side="left", padx=(0, 8))
-        isearch_entry = ttk.Entry(filters, textvariable=self.isearch)
+        ttk.Combobox(selectors, textvariable=self.istate, values=("Any install state", "On", "Off"),
+                     state="readonly", width=17).pack(side="left", padx=(0, 8))
+        ttk.Combobox(selectors, textvariable=self.iactivity, values=ACTIVITY_FILTERS,
+                     state="readonly", width=21).pack(side="left")
+        search_row = tk.Frame(filters, bg=BG); search_row.pack(fill="x", pady=(8, 0))
+        isearch_entry = ttk.Entry(search_row, textvariable=self.isearch)
         isearch_entry.pack(side="left", fill="x", expand=True, padx=(0, 4))
         self._placeholder(isearch_entry, self.isearch, "Search installed costumes")
         self._installed_filter_after = None
         self.isearch.trace_add("write", lambda *a: self.schedule_installed_filter())
         self.igame.trace_add("write", lambda *a: self.filter_installed())
         self.istate.trace_add("write", lambda *a: self.filter_installed())
-        self.icount = tk.Label(filters, text="", bg=BG, fg=MUTED, font=self.f_small)
+        self.iactivity.trace_add("write", lambda *a: self.filter_installed())
+        self.icount = tk.Label(search_row, text="", bg=BG, fg=MUTED, font=self.f_small)
         self.icount.pack(side="right", padx=(8, 0))
-        self.iclear = ttk.Button(filters, text="Clear filters", style="Small.Ghost.TButton",
+        self.iclear = ttk.Button(search_row, text="Clear filters", style="Small.Ghost.TButton",
                                  command=self.clear_installed_filters, state="disabled")
         self.iclear.pack(side="right", padx=(4, 0))
 
@@ -1334,17 +1341,19 @@ class App(tk.Tk):
         self.backup_refresh.pack(side="right")
 
         body = self.card(c, fill="both", expand=True)
-        cols = ("state", "game", "character", "physics", "installed")
+        cols = ("state", "game", "character", "activity", "physics", "installed")
         self.tree = ttk.Treeview(body, columns=cols, show="tree headings", selectmode="extended", height=6)
-        self.tree.heading("#0", text="Costume", anchor="w"); self.tree.column("#0", width=340)
+        self.tree.heading("#0", text="Costume", anchor="w"); self.tree.column("#0", width=250, stretch=False)
         self.tree.tag_configure("off", foreground=FAINT)
-        for col, w in zip(cols, (70, 100, 110, 80, 150)):
-            self.tree.heading(col, text=col.capitalize(), anchor="w"); self.tree.column(col, width=w, anchor="w")
+        for col, w in zip(cols, (70, 90, 90, 200, 70, 130)):
+            self.tree.heading(col, text=col.capitalize(), anchor="w")
+            self.tree.column(col, width=w, anchor="w", stretch=False)
         sb = ttk.Scrollbar(body, command=self.tree.yview, style="Vertical.TScrollbar"); self.tree["yscrollcommand"] = sb.set
         xsb = ttk.Scrollbar(body, orient="horizontal", command=self.tree.xview, style="Horizontal.TScrollbar")
         self.tree["xscrollcommand"] = xsb.set
         sb.pack(side="right", fill="y"); xsb.pack(side="bottom", fill="x"); self.tree.pack(fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self.inst_path())
+        self.tree.bind("<Button-3>", self.installed_context_menu)
         self.ipath = ttk.Label(c, text="", foreground=MUTED, background=BG, font=self.f_small); self.ipath.pack(anchor="w", pady=(0, 10))
         bar = tk.Frame(c, bg=BG); bar.pack(fill="x")
         primary_actions = tk.Frame(bar, bg=BG); primary_actions.pack(fill="x")
@@ -1389,7 +1398,8 @@ class App(tk.Tk):
             self._installed_filter_after = None
         self.isearch.set("")
         self.igame.set("All games")
-        self.istate.set("Any state")
+        self.istate.set("Any install state")
+        self.iactivity.set(ANY_ACTIVITY)
         self.filter_installed()
 
     def filter_installed(self):
@@ -1402,27 +1412,61 @@ class App(tk.Tk):
         count = 0
         for n, rec, mk, game, off, label, character in getattr(self, "installed_items", []):
             state = "Off" if off else "On"
-            searchable = " ".join((label, n, game, character)).casefold()
+            activities = installed_activities(rec, mk)
+            searchable = " ".join((label, n, game, character, *activities)).casefold()
             if self.igame.get() != "All games" and game != self.igame.get():
                 continue
-            if self.istate.get() != "Any state" and state != self.istate.get():
+            if self.istate.get() != "Any install state" and state != self.istate.get():
+                continue
+            if self.iactivity.get() != ANY_ACTIVITY and self.iactivity.get() not in activities:
                 continue
             if q and q not in searchable:
                 continue
             fmt = rec.get("kind") == "format"
-            tag = ("  (updated to 1.005)" if fmt else "  (physics added)") if rec.get("inplace") else ""
-            self.tree.insert("", "end", iid=n, text="   " + label + tag, tags=("off",) if off else (), values=(
-                state, game, character,
+            self.tree.insert("", "end", iid=n, text="   " + label, tags=("off",) if off else (), values=(
+                state, game, character, ", ".join(activities),
                 "" if fmt else "✓" if mk.get("body_physics") or rec.get("body_physics") else "", rec.get("time") or mk.get("time") or ""))
             count += 1
         if not self.recs:
             self.tree.insert("", "end", iid="__none", text="   Nothing installed yet")
         elif not count:
             self.tree.insert("", "end", iid="__none", text="   No installed costumes match these filters")
-        filters_active = bool(q) or self.igame.get() != "All games" or self.istate.get() != "Any state"
+        filters_active = (bool(q) or self.igame.get() != "All games" or
+                          self.istate.get() != "Any install state" or self.iactivity.get() != ANY_ACTIVITY)
         self.icount.configure(text=f"{count} of {len(self.recs)} shown" if filters_active else f"{count} installed")
         self.iclear.configure(state="normal" if filters_active else "disabled")
         self.ipath["text"] = ""
+
+    def installed_context_menu(self, event):
+        region = self.tree.identify_region(event.x, event.y)
+        if region not in ("heading", "cell", "tree"):
+            return
+        if region != "heading":
+            item = self.tree.identify_row(event.y)
+            if item not in self.recs:
+                return
+            if item not in self.tree.selection():
+                self.tree.selection_set(item)
+            self.tree.focus(item)
+        else:
+            return
+
+        menu = tk.Menu(self, tearoff=False, bg=CARD2, fg=TEXT,
+                       activebackground=ACCENT_LO, activeforeground=TEXT)
+        activity_menu = tk.Menu(menu, tearoff=False, bg=CARD2, fg=TEXT,
+                                activebackground=ACCENT_LO, activeforeground=TEXT)
+        for activity in ACTIVITY_FILTERS:
+            activity_menu.add_radiobutton(label=activity, variable=self.iactivity, value=activity)
+        menu.add_cascade(label="Filter by activity", menu=activity_menu)
+        if region == "heading":
+            menu.add_separator()
+            menu.add_command(label="Clear filters", command=self.clear_installed_filters)
+        else:
+            menu.add_separator()
+            menu.add_command(label="Open folder", command=self.inst_open)
+            menu.add_command(label="Turn off / on", command=self.inst_toggle)
+            menu.add_command(label="Uninstall", command=self.do_uninstall)
+        menu.tk_popup(event.x_root, event.y_root)
 
     def format_size(self, size):
         value = float(size)

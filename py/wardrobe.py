@@ -373,6 +373,62 @@ def templates(quick=False):
     return found
 
 
+def _template_character(folder):
+    """Character for an installed Integrade template, including outfit variants."""
+    low = folder.casefold()
+    for character in list(CHARACTERS.values()) + list(EXTRA_TEMPLATES):
+        prefix = EXTRA_TEMPLATES.get(character, f"{character}_Integrade").casefold()
+        if low == prefix or low.startswith(prefix + "_"):
+            return character
+    return None
+
+
+def update_templates(log=print):
+    """Update installed Integrade template meshes to Rebirth 1.005, backing up each first."""
+    import retrofit as rf
+
+    folders = sorted(glob.glob(os.path.join(MODS, "*")))
+    outdated, unreadable = [], []
+    for folder in folders:
+        if not os.path.isdir(folder):
+            continue
+        character = _template_character(os.path.basename(folder))
+        if not character:
+            continue
+        for utoc in sorted(glob.glob(os.path.join(folder, "Content", "Paks", "WindowsNoEditor", "*.utoc"))):
+            try:
+                fmt = rf.mf.utoc_format(utoc)
+            except Exception as exc:
+                unreadable.append(f"{os.path.basename(folder)} ({type(exc).__name__})")
+                continue
+            if fmt == rf.mf.OLD:
+                name = os.path.basename(folder)
+                outdated.append(dict(name=name, label=name, path=folder, utoc=utoc,
+                                     format=fmt, character=character))
+            elif fmt == rf.mf.ERR:
+                unreadable.append(f"{os.path.basename(folder)} (mesh format unreadable)")
+
+    if unreadable:
+        log("Could not check these Integrade templates: " + ", ".join(unreadable))
+    if not outdated:
+        log("No installed Integrade templates need a 1.005 update.")
+        return [], []
+
+    updated, failed = [], []
+    for index, candidate in enumerate(outdated, 1):
+        log(f"[{index}/{len(outdated)}] {candidate['label']}")
+        try:
+            rf.update_format(candidate, OUT, BACKUPS, PATCHER, record_install,
+                             log=lambda line: log("  " + line))
+            updated.append(candidate)
+        except (RuntimeError, OSError, ValueError) as exc:
+            log(f"  FAILED: {exc}")
+            failed.append(candidate)
+    log(f"Template update: {len(updated)} updated" +
+        (f", {len(failed)} failed" if failed else ""))
+    return updated, failed
+
+
 def template_looks(character):
     import convert, iostore, rename
     d = os.path.join(MODS, templates()[character])

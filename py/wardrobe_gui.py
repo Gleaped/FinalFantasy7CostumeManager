@@ -3,7 +3,7 @@
 Sidebar pages: Costumes, Installed | Remake -> Rebirth, Rebirth -> Remake | Game caches, Setup, Help.
 Every long job runs on a worker thread and reports through one queue, so the window never freezes.
 """
-import os, sys, glob, threading, queue, traceback
+import os, sys, glob, threading, queue, traceback, re
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import tkinter.font as tkfont
@@ -25,6 +25,24 @@ BG, SIDE, CARD, CARD2, LINE = "#0b111b", "#0a1421", "#111d2b", "#172638", "#2a3d
 TEXT, MUTED, FAINT = "#edf4fa", "#b3c3d2", "#8298ad"
 ACCENT, ACCENT_HI, ACCENT_LO = "#55c8ed", "#8be0f7", "#1c536b"
 WARN, ERR, OK, INFO = "#f1bd62", "#f27c78", "#61d5b8", "#91c5f5"
+
+
+def _url_parts(text):
+    """Split setup help text into display text and clickable URL segments."""
+    parts = []
+    end = 0
+    for match in re.finditer(r"https?://[^\s]+", text):
+        url = match.group().rstrip(".,;:)")
+        if match.start() > end:
+            parts.append((text[end:match.start()], None))
+        if url:
+            parts.append((url, url))
+            end = match.start() + len(url)
+        else:
+            end = match.end()
+    if end < len(text):
+        parts.append((text[end:], None))
+    return parts
 
 
 def _dpi():
@@ -439,9 +457,19 @@ class App(tk.Tk):
         except Exception: items = []
         if not items: messagebox.showinfo(APP, f"No .pak, .zip, .rar or .7z in {d}."); return
         inst = self.install.get()
+        existing = [item for item in items if manage._already(item)]
+        reconvert = False
+        if existing:
+            reconvert = messagebox.askyesno(
+                APP,
+                f"{len(existing)} download{'s were' if len(existing) != 1 else ' was'} converted before. "
+                "Re-convert them with the current mesh fix? This rebuilds their costumes from the original "
+                "Remake downloads; installed copies will be backed up first.",
+            )
         if not messagebox.askyesno(APP, f"Convert {len(items)} download{'s' if len(items) != 1 else ''} in {d}?\n\n"
                                         "Each one gets its character, look and physics detected by itself. Ones converted before are "
-                                        "skipped." + (f" Each is installed into Rebirth (an existing copy goes to {wardrobe.BACKUPS} first)."
+                                        + ("re-converted." if reconvert else "skipped.") +
+                                        (f" Each is installed into Rebirth (an existing copy goes to {wardrobe.BACKUPS} first)."
                                                       if inst else f" They are built into {self.out.get()} only.")): return
         self.say(self.log, f"Converting every Remake mod in {d}", "head")
         def finished(r):
@@ -449,7 +477,8 @@ class App(tk.Tk):
             ok, skip, bad = r
             self.say(self.log, f"Done: {len(ok)} converted, {len(skip)} skipped, {len(bad)} failed.", "ok" if not bad else "warn")
             self.fill_installed()
-        self.job(lambda lg: manage.convert_folder(d, inst, True, None, lg), self.log, [self.go, self.insp, self.bgo], self.prog, finished)
+        self.job(lambda lg: manage.convert_folder(d, inst, not reconvert, None, lg, out=self.out.get()),
+                 self.log, [self.go, self.insp, self.bgo], self.prog, finished)
 
     def converted(self, res):
         if not res: return
@@ -1732,6 +1761,9 @@ class App(tk.Tk):
         self.tmpl = tk.Text(tc, wrap="word", font=self.f_mono, bg=CARD, fg=TEXT, relief="flat", highlightthickness=0, borderwidth=0)
         self.tmpl.pack(fill="both", expand=True); self.tmpl.tag_configure("h", foreground=ACCENT, font=(self.f_mono[0], 9, "bold"))
         self.tmpl.tag_configure("d", foreground=MUTED); self.tmpl.tag_configure("lk", lmargin2=44)
+        self.tmpl_update = ttk.Button(tc, text="Update installed templates to 1.005",
+                                      style="Small.Ghost.TButton", command=self.do_update_templates)
+        self.tmpl_update.pack(anchor="w", pady=(8, 0))
         self.fill_reqs(); self.fill_templates(); self.fill_versions()
 
     def save_nxkey(self):
@@ -1770,10 +1802,45 @@ class App(tk.Tk):
                          font=self.f_label).pack(side="left", anchor="n", padx=(0, 12), ipady=1)
                 tx = tk.Frame(row, bg=CARD); tx.pack(side="left", fill="x", expand=True)
                 tk.Label(tx, text=n, bg=CARD, fg=TEXT, font=self.f_label, anchor="w").pack(fill="x")
-                tk.Label(tx, text=detail if ok else fix, bg=CARD, fg=MUTED if ok else WARN, font=self.f_small, anchor="w",
-                         justify="left", wraplength=560).pack(fill="x")
+                help_text = detail if ok else fix
+                help_label = tk.Text(tx, wrap="word", height=max(1, len(help_text) // 75 + 1),
+                                     font=self.f_small, bg=CARD, fg=MUTED if ok else WARN,
+                                     relief="flat", highlightthickness=0, borderwidth=0, padx=0, pady=0,
+                                     cursor="arrow")
+                help_label.pack(fill="x")
+                for text, url in _url_parts(help_text):
+                    if url:
+                        tag = f"url_{help_label.index('end-1c').replace('.', '_')}"
+                        help_label.insert("end", text, tag)
+                        help_label.tag_configure(tag, foreground=INFO, underline=True)
+                        help_label.tag_bind(tag, "<Button-1>", lambda e, u=url: __import__("webbrowser").open(u))
+                        help_label.tag_bind(tag, "<Enter>", lambda e, w=help_label: w.configure(cursor="hand2"))
+                        help_label.tag_bind(tag, "<Leave>", lambda e, w=help_label: w.configure(cursor="arrow"))
+                    else:
+                        help_label.insert("end", text)
+                help_label.configure(state="disabled")
             self.health()
         self.bg(wardrobe.requirements, show)
+
+    def do_update_templates(self):
+        if self.jbusy: return
+        if not messagebox.askyesno(
+                APP,
+                f"Check installed Integrade templates and update any Rebirth 1.004 meshes to 1.005?\n\n"
+                f"Each template is backed up to {wardrobe.BACKUPS} first. Close the game before continuing."):
+            return
+        self.jbusy = True
+        def finished(result):
+            self.jbusy = False
+            updated, failed = result or ([], [])
+            if updated:
+                self.say(self.clog, f"Updated {len(updated)} Integrade template(s). Re-convert any affected Remake costumes "
+                                    "from their original downloads to rebuild them using the fixed templates.", "ok")
+            elif not failed:
+                self.say(self.clog, "No outdated Integrade templates were found.", "dim")
+            self.fill_reqs(); self.fill_templates()
+        self.say(self.clog, "Checking and updating Integrade template formats", "head")
+        self.job(wardrobe.update_templates, self.clog, [self.dgo, self.tmpl_update], self.dprog, finished)
 
     def fill_templates(self):
         t = self.tmpl; t["state"] = "normal"; t.delete("1.0", "end"); t.insert("end", "Reading templates…", "d"); t["state"] = "disabled"
@@ -1797,7 +1864,8 @@ class App(tk.Tk):
 
     def do_setup(self):
         dummy = tk.Text(self)  # setup logs go to a hidden box; the requirement list refreshes afterwards
-        self.job(lambda lg: wardrobe.setup(log=lg), dummy, [self.dgo], self.dprog, lambda r: (self.fill_reqs(), dummy.destroy()))
+        self.job(lambda lg: wardrobe.setup(log=lg), dummy, [self.dgo, self.tmpl_update], self.dprog,
+                 lambda r: (self.fill_reqs(), dummy.destroy()))
 
     # ------------------------------------------------------------ help
     def page_help(self):

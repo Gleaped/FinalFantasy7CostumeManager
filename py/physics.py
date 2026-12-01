@@ -313,13 +313,8 @@ def _character_key(name):
 
 
 def model_available_for_costume(model, costume):
-    """Permit cross-character use for detected rigs when the model has player BNM targets."""
-    if "characters" in costume:
-        costume_characters = costume.get("characters") or ()
-    else:
-        costume_characters = [costume.get("character")]
-    detected = any(_character_key(name) for name in costume_characters if name)
-    return detected and bool(model.get("targets"))
+    """Models with physics targets are available regardless of scan-time rig metadata."""
+    return bool(model.get("targets"))
 
 
 def _model_asset_path_for_reference(model, reference, asset_paths):

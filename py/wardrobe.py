@@ -843,12 +843,7 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None)
         raise WardrobeError(f"{model_name!r} matches several physics models: " + ", ".join(m["name"] for m in matches))
     model = matches[0]
     if not phys.model_available_for_costume(model, c):
-        characters = c.get("characters") if "characters" in c else [c.get("character")]
-        detected = ", ".join(str(name) for name in characters or () if name) or "unknown"
-        raise WardrobeError(
-            f"{model['name']} cannot be assigned to {c['label']}: its physics rig could not be identified "
-            f"({detected})"
-        )
+        raise WardrobeError(f"{model['name']} has no physics targets to assign")
     if model["enabled"]:
         raise WardrobeError(f"{model['name']} is globally enabled; turn it off first with {CMD} off {model['name']} "
                             "to use it only on selected costumes")

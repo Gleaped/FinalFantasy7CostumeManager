@@ -40,6 +40,8 @@ Some costumes contain multiple detected character rigs. A candidate model must c
 
 This is a conservative compatibility check based on target character IDs and target package naming. It is not a full skeleton-bone equivalence proof. In-game testing is still required for every character/profile family claimed as supported.
 
+The inventory discovers IoStore physics models in both the active `~mods` folder and Wardrobe VII's disabled-mod folder. A `ZZ-` prefix is not reserved; only Wardrobe VII's own body-physics and generated-model output folders are excluded. This allows source models installed with common load-order prefixes to appear in the model chooser. An enabled source still has to be turned off before it can be assigned per costume.
+
 ## Assignment precedence and persistence
 
 There are two persistence locations:
@@ -144,6 +146,7 @@ Natural, Enhanced and Advanced identify derived profile variants discovered from
 - Derived profile changes affect only positive `m_Bounciness`; they do not adjust damping, stiffness, collision radii, joint limits or skin weights.
 - Profile derivation is unavailable when any target in a model cannot be parsed by the supported tagged-property parser.
 - Legacy `.pak`-only models cannot be inventoried or assigned per costume.
+- Profile variants are generated only from disabled source models whose BNM body data can be parsed. Other authored variants remain individually assignable by their source model names, but are not relabeled as generic intensity profiles.
 - Character-ID matching is a conservative first compatibility gate, not a substitute for skeleton and in-game validation.
 - Saved character defaults are applied to existing costumes when set and can be reapplied after adding costumes. New costumes are not auto-patched on scan.
 - Non-human rigs and unusual costume physics may require dedicated source assets and separate validation.

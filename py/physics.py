@@ -20,6 +20,7 @@ ROOT = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.
 BUNDLE = os.path.join(ROOT, "physics")
 BASE = "z_WardrobePhysics_P"
 CONTAINER_DIR = "ZZ-WardrobeVII Body Physics"
+MODEL_CONTAINER_DIR = "ZZ-WardrobeVII Physics Models"
 TARGETS = {}
 try:                                             # every outfit BNM the bundled container injects
     import json as _json
@@ -222,6 +223,20 @@ def _profile_variants(model, baselines):
     return variants
 
 
+def _character_names_for_targets(targets):
+    names_by_id = {}
+    for path in TARGETS:
+        match = re.search(r"/(PC\d{4})_\d{2}_([A-Za-z0-9]+)_", path, re.IGNORECASE)
+        if match:
+            names_by_id.setdefault(match.group(1).upper(), match.group(2))
+    return sorted(
+        {names_by_id.get(character_id, character_id)
+         for character_id in (_target_character_id(target) for target in targets)
+         if character_id},
+        key=str.casefold,
+    )
+
+
 def model_candidates(game, log=lambda s: None):
     """Installed IoStore mods that contain player physics assets.
 
@@ -236,7 +251,8 @@ def model_candidates(game, log=lambda s: None):
         for u in sorted(glob.glob(os.path.join(root, "**", "*.utoc"), recursive=True)):
             relative = os.path.relpath(u, root)
             mod_name = relative.split(os.sep, 1)[0]
-            if mod_name.startswith(("ZZ-", "ZZZ-")): continue
+            if mod_name.casefold() in {CONTAINER_DIR.casefold(), MODEL_CONTAINER_DIR.casefold()}:
+                continue
             toc, profile_baselines = None, None
             try:
                 toc = iostore.Toc(u)
@@ -257,9 +273,7 @@ def model_candidates(game, log=lambda s: None):
             if not os.path.isfile(ucas):
                 log(f"Could not inspect physics model container {u}: matching .ucas file is missing")
                 continue
-            characters = sorted({m.group(2) for target in targets
-                                 if (m := re.search(r"/(PC\d{4})_\d\d_([A-Za-z0-9]+)_", target))},
-                                key=str.casefold)
+            characters = _character_names_for_targets(targets)
             found.append(dict(name=mod_name, path=os.path.dirname(u), utoc=u, enabled=enabled,
                               container=os.path.basename(u), label=mod_name, targets=targets, characters=characters,
                               id=_model_id(mod_name, (u, ucas)), _profile_baselines=profile_baselines))
@@ -460,7 +474,7 @@ def _clone_model_container(model, out_dir):
 
 def ensure_model_container(model, game, out_root, log=print):
     """Install a verified namespaced copy of an external physics model."""
-    root = os.path.join(game, "End", "Content", "Paks", "~mods", "ZZ-WardrobeVII Physics Models")
+    root = os.path.join(game, "End", "Content", "Paks", "~mods", MODEL_CONTAINER_DIR)
     dst = os.path.join(root, model["id"])
     base = "z_WardrobeVII_Model_" + model["id"] + "_P"
     if os.path.isdir(dst):

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.10 – Physics model discovery
+
+- Discover external IoStore physics models regardless of a generic `ZZ-` load-order prefix while excluding Wardrobe VII's own output folders.
+- Derive character names from target IDs when source package paths omit character names, enabling character-default assignment for those models.
+
 ## 1.6.9 – Physics model assignment
 
 - Added Natural, Enhanced and Advanced labels for the existing derived bounciness profiles; legacy profile labels remain accepted.

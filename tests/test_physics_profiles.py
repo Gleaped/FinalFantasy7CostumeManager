@@ -290,6 +290,49 @@ class PhysicsProfileTests(unittest.TestCase):
         self.assertEqual(models[1]["name"], "OtherModel")
         self.assertFalse(models[1]["enabled"])
 
+    def test_external_zz_physics_models_are_discoverable_but_wardrobe_outputs_are_excluded(self):
+        with tempfile.TemporaryDirectory() as game:
+            root = pathlib.Path(game) / "End" / "Content" / "Paks" / "~mods"
+            source = root / "ZZ-Heavy Bust Physics Tifa (Claude)"
+            source.mkdir(parents=True)
+            targets_by_path = {}
+            for name in ("Tifa", "Big", "Huge"):
+                utoc = source / f"z_HeavyBust{name}_P.utoc"
+                utoc.write_bytes(b"test toc")
+                utoc.with_suffix(".ucas").write_bytes(b"test data")
+                targets_by_path[str(utoc)] = {
+                    index: {"name": f"/Game/HeavyBust/{name}/PC0002_{outfit:02d}_BNM"}
+                    for index, outfit in enumerate((0, 8, 9), 1)
+                }
+
+            for own_name in (physics.CONTAINER_DIR, physics.MODEL_CONTAINER_DIR):
+                own = root / own_name
+                own.mkdir()
+                utoc = own / "wardrobe.utoc"
+                utoc.write_bytes(b"wardrobe toc")
+                utoc.with_suffix(".ucas").write_bytes(b"wardrobe data")
+                targets_by_path[str(utoc)] = {
+                    1: {"name": "/Game/WardrobeVII/Physics/PC0002_00_BNM"}
+                }
+
+            class Toc:
+                def __init__(self, path): self.path = path
+                def close(self): pass
+
+            with mock.patch.object(physics.iostore, "Toc", side_effect=Toc), \
+                 mock.patch.object(physics.rename, "read_packages",
+                                   side_effect=lambda toc: targets_by_path[toc.path]):
+                models = physics.model_candidates(game)
+
+        self.assertEqual(len(models), 3)
+        self.assertEqual(
+            {model["container"] for model in models},
+            {"z_HeavyBustTifa_P.utoc", "z_HeavyBustBig_P.utoc", "z_HeavyBustHuge_P.utoc"},
+        )
+        self.assertTrue(all(model["characters"] == ["Tifa"] for model in models))
+        self.assertTrue(all(physics.model_available_for_costume(
+            model, {"character": "Tifa", "characters": ["Tifa"]}) for model in models))
+
     def test_physics_model_assignment_replacement_and_reset_preserve_original_backup(self):
         with tempfile.TemporaryDirectory() as temp:
             root = pathlib.Path(temp)

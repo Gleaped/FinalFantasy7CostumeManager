@@ -10,6 +10,7 @@ build/
 settings.json
 installed.json
 scan_cache.json
+physics_assignments.json
 tools/
 cache/
 remake_cache/

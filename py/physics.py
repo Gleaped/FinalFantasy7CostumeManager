@@ -33,9 +33,9 @@ _BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+(" + b"|".join(re.escape(k.enco
 _MODEL_BNM_RE = re.compile(rb"(/Game/(?:[A-Za-z0-9_]+/)+PC\d{4}_\d\d(?:_[A-Za-z0-9]+)*_BNM)")
 _INJECTED_BNM_REGIONS = None
 PHYSICS_INTENSITY_PROFILES = (
-    {"id": "realistic", "label": "Realistic (low)", "increment": 0.0},
-    {"id": "medium", "label": "Medium", "increment": 0.10},
-    {"id": "high", "label": "High", "increment": 0.20},
+    {"id": "realistic", "label": "Natural", "legacy_label": "Realistic (low)", "increment": 0.0},
+    {"id": "medium", "label": "Enhanced", "legacy_label": "Medium", "increment": 0.10},
+    {"id": "high", "label": "Advanced", "legacy_label": "High", "increment": 0.20},
 )
 _PLAYER_BNM_PATH = re.compile(
     r"^/Game/(?:[A-Za-z0-9_]+/)+PC\d{4}_\d{2}(?:_[A-Za-z0-9]+)*_BNM$", re.IGNORECASE
@@ -312,9 +312,37 @@ def _character_key(name):
     return re.sub(r"[^a-z0-9]", "", (name or "").casefold())
 
 
+def _character_id_from_name(name):
+    key = _character_key(name)
+    for target in TARGETS:
+        match = re.search(r"/(PC\d{4})_\d{2}_([A-Za-z0-9]+)_", target, re.IGNORECASE)
+        if match and _character_key(match.group(2)) == key:
+            return match.group(1).upper()
+    known = {
+        "cloud": "PC0000", "barret": "PC0001", "tifa": "PC0002",
+        "aerith": "PC0003", "redxiii": "PC0004", "yuffie": "PC0005",
+        "caitsith": "PC0006", "vincent": "PC0007", "cid": "PC0008",
+        "zack": "PC0009", "sephiroth": "PC0010",
+    }
+    return known.get(key)
+
+
 def model_available_for_costume(model, costume):
-    """Models with physics targets are available regardless of scan-time rig metadata."""
-    return bool(model.get("targets"))
+    """A model must contain targets for every detected rig in the costume."""
+    targets = model.get("targets", ())
+    if not targets:
+        return False
+    names = set(costume.get("characters") or ())
+    if costume.get("character"):
+        names.add(costume["character"])
+    if not names:
+        return True
+    costume_ids = {_character_id_from_name(name) for name in names}
+    if None in costume_ids:
+        return False
+    model_ids = {_target_character_id(target) for target in targets}
+    model_ids.discard(None)
+    return bool(costume_ids) and costume_ids.issubset(model_ids)
 
 
 def _model_asset_path_for_reference(model, reference, asset_paths):
@@ -334,12 +362,8 @@ def _model_asset_path_for_reference(model, reference, asset_paths):
         0 if character_id and re.search(rf"/{character_id}_00_", target, re.IGNORECASE) else 1,
         target.casefold(),
     ))
-    if not same_character:
-        same_character = list(model.get("targets", ()))
-        same_character.sort(key=lambda target: (
-            0 if re.search(r"/PC\d{4}_00_", target, re.IGNORECASE) else 1,
-            target.casefold(),
-        ))
+    # Never substitute another character's physics asset: naming similarity is not
+    # evidence of skeleton or Bonamik-body compatibility.
     if not same_character:
         return None
     return by_leaf.get(same_character[0].rsplit("/", 1)[-1].casefold())

@@ -17,7 +17,10 @@ turns Rebirth and Remake mods off and on.
     WardrobeVII.bat convert-folder <folder>  convert every Remake mod in a folder of downloads
     WardrobeVII.bat physics-update           bring body physics on patched costumes up to date
     WardrobeVII.bat physics-models           list installed physics models and intensity profiles
-    WardrobeVII.bat physics-model <model>    select a model/profile or restore the original
+    WardrobeVII.bat physics-model <model>    select a model/profile, inherit a character default, or restore original
+    WardrobeVII.bat physics-default <character> <model>  set a character's default physics model
+    WardrobeVII.bat physics-apply-defaults   apply saved character defaults to current costumes
+    WardrobeVII.bat physics-defaults         list saved character physics defaults
     WardrobeVII.bat installed                costumes this tool installed
     WardrobeVII.bat uninstall <name>         remove one (a copy goes to the backups folder)
     WardrobeVII.bat setup                    download texconv, 7-Zip, .NET 10, numpy, AESDumpster
@@ -46,7 +49,7 @@ if os.name == "nt":
         _Popen_init(self, *a, **kw)
     subprocess.Popen.__init__ = _quiet_popen_init
 
-VERSION = "1.6.8"
+VERSION = "1.6.9"
 APP_NAME = "Wardrobe VII"
 APP_TAGLINE = "FF7 Costume Manager"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -655,15 +658,74 @@ def run(source, character=None, look=0, name=None, display=None, install=False, 
 MARKER = "wardrobe.json"                                    # written into every mod this tool makes
 MANIFEST = os.path.join(ROOT, "installed.json")        # what this tool installed, on this PC
 SCAN_CACHE = os.path.join(ROOT, "scan_cache.json")     # costume scan results, per container (size + date)
+PHYSICS_ASSIGNMENTS = os.path.join(ROOT, "physics_assignments.json")
+
+
+def physics_assignments():
+    """Persistent character defaults; per-costume overrides remain in installed.json."""
+    try:
+        with open(PHYSICS_ASSIGNMENTS, encoding="utf-8") as stream:
+            data = json.load(stream)
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data.setdefault("schema_version", 1)
+    data.setdefault("character_defaults", {})
+    return data
+
+
+def _save_physics_assignments(data):
+    parent = os.path.dirname(PHYSICS_ASSIGNMENTS) or "."
+    os.makedirs(parent, exist_ok=True)
+    fd, temp = tempfile.mkstemp(prefix=".physics_assignments_", suffix=".json", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(data, stream, indent=2, sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, PHYSICS_ASSIGNMENTS)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
+def _character_id(character):
+    import retrofit
+    key = _key(character)
+    for pc_id, name in retrofit.PC.items():
+        if _key(name) == key or _key(pc_id) == key:
+            return pc_id
+    raise WardrobeError(f"Unknown character {character!r}; use a character detected by Wardrobe VII")
+
+
+def character_physics_defaults():
+    defaults = physics_assignments().get("character_defaults", {})
+    return dict(defaults) if isinstance(defaults, dict) else {}
 
 
 def manifest():
-    try: return json.load(open(MANIFEST, encoding="utf-8"))
-    except (OSError, ValueError): return {}
+    try:
+        with open(MANIFEST, encoding="utf-8") as stream:
+            data = json.load(stream)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def _save_manifest(m):
-    json.dump(m, open(MANIFEST, "w", encoding="utf-8"), indent=1)
+    parent = os.path.dirname(MANIFEST) or "."
+    os.makedirs(parent, exist_ok=True)
+    fd, temp = tempfile.mkstemp(prefix=".installed_", suffix=".json", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(m, stream, indent=1)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, MANIFEST)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
 
 
 def install_mod(mod, log=print):
@@ -801,6 +863,11 @@ def _physics_model_record(c):
     return None
 
 
+def _is_costume_physics_override(record):
+    # Records created before assignment scopes were added represent explicit choices.
+    return record is not None and record.get("assignment_scope") != "character_default"
+
+
 def _remove_unused_model_container(model_id):
     if not model_id or not re.fullmatch(r"[A-Za-z0-9_]+", model_id): return
     if any(v.get("kind") == "physics_model" and v.get("model_id") == model_id
@@ -811,7 +878,7 @@ def _remove_unused_model_container(model_id):
     if os.path.isdir(path): shutil.rmtree(path)
 
 
-def apply_physics_model(model_name, costume, log=print, cands=None, models=None):
+def apply_physics_model(model_name, costume, log=print, cands=None, models=None, assignment_scope="costume_override"):
     """Assign a disabled IoStore physics mod to one costume, or restore its prior state."""
     import physics as phys
     import retrofit as rf
@@ -836,7 +903,9 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None)
         raise WardrobeError(f"{c['label']} uses the pre-1.005 format; update it before assigning a physics model")
     models = models if models is not None else phys.model_candidates(GAME, log=log)
     matches = [m for m in models if model_name.casefold() in (
-        m["name"].casefold(), m.get("label", m["name"]).casefold(), m["id"].casefold())]
+        m["name"].casefold(), m.get("label", m["name"]).casefold(), m["id"].casefold(),
+        (m.get("profile") or {}).get("label", "").casefold(),
+        (m.get("profile") or {}).get("legacy_label", "").casefold())]
     if not matches:
         raise WardrobeError(f"no installed IoStore physics model matches {model_name!r} (see: {CMD} physics-models)")
     if len(matches) > 1:
@@ -848,6 +917,11 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None)
         raise WardrobeError(f"{model['name']} is globally enabled; turn it off first with {CMD} off {model['name']} "
                             "to use it only on selected costumes")
     if previous and previous.get("model_id") == model["id"]:
+        if previous.get("assignment_scope") != assignment_scope:
+            previous["assignment_scope"] = assignment_scope
+            m = manifest()
+            m[key] = previous
+            _save_manifest(m)
         log(f"{c['label']}: already using {model['name']}")
         return c
     if previous and not os.path.isdir(previous.get("backup", "")):
@@ -875,6 +949,7 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None)
             label=f"{c['label']} ({model['name']})", character=c.get("character"),
             backup=backup, files=[os.path.relpath(path, c["path"]) for path in files],
             model_id=model["id"], model=model["name"], targets=targets,
+            assignment_scope=assignment_scope,
             time=time.strftime("%Y-%m-%d %H:%M"),
         ))
     except (RuntimeError, ValueError, OSError) as exc:
@@ -885,6 +960,126 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None)
     if previous: _remove_unused_model_container(previous.get("model_id"))
     log(f"{c['label']}: selected {model['name']} for {len(targets)} physics target(s)")
     return c
+
+
+def inherit_character_physics_model(costume, log=print, cands=None, models=None):
+    """Reset one costume override to its character default, or original if none exists."""
+    import physics as phys
+    cands = cands if cands is not None else retrofit_candidates(log)
+    c = costume if isinstance(costume, dict) else _find(costume, cands)
+    names = c.get("characters") or ([c.get("character")] if c.get("character") else [])
+    ids = set()
+    for name in names:
+        try:
+            ids.add(_character_id(name))
+        except WardrobeError:
+            continue
+    if len(ids) != 1:
+        raise WardrobeError(f"{c['label']}: cannot determine one compatible character for inheritance")
+    pc_id = next(iter(ids))
+    assignment = character_physics_defaults().get(pc_id)
+    if not assignment:
+        return apply_physics_model("default", c, log, cands, models,
+                                   assignment_scope="character_default")
+    model_id = assignment.get("model_id") if isinstance(assignment, dict) else assignment
+    models = models if models is not None else phys.model_candidates(GAME, log=log)
+    if not any(m["id"] == model_id for m in models):
+        raise WardrobeError(f"{c['label']}: saved {pc_id} default model {model_id!r} is not installed")
+    return apply_physics_model(model_id, c, log, cands, models,
+                               assignment_scope="character_default")
+
+
+def set_character_physics_default(character, model_name, log=print):
+    """Save a character default and apply it to current costumes without overrides."""
+    import physics as phys
+    import retrofit
+    pc_id = _character_id(character)
+    candidates = retrofit_candidates(log)
+    models = phys.model_candidates(GAME, log=log)
+    matches = [m for m in models if model_name.casefold() in
+               (m["name"].casefold(), m.get("label", m["name"]).casefold(), m["id"].casefold(),
+                (m.get("profile") or {}).get("label", "").casefold(),
+                (m.get("profile") or {}).get("legacy_label", "").casefold())]
+    if len(matches) != 1:
+        if not matches:
+            raise WardrobeError(f"No installed physics model matches {model_name!r}")
+        raise WardrobeError(f"{model_name!r} matches several models: " + ", ".join(m["label"] for m in matches))
+    model = matches[0]
+    if model.get("enabled"):
+        raise WardrobeError(f"{model['label']} is enabled globally; turn it off before assigning it")
+    char_name = retrofit.PC.get(pc_id, character)
+    if not phys.model_available_for_costume(model, {"character": char_name}):
+        raise WardrobeError(f"{model['label']} has no physics target for {char_name} ({pc_id})")
+    todo = [c for c in candidates if any(_key(n) == _key(char_name) for n in
+             (c.get("characters") or ([c.get("character")] if c.get("character") else [])))]
+    done, failed, skipped = [], [], []
+    for c in todo:
+        existing = _physics_model_record(c)
+        if _is_costume_physics_override(existing):
+            skipped.append(c)
+            log(f"{c['label']}: kept explicit costume override")
+            continue
+        try:
+            apply_physics_model(model["id"], c, log, candidates, models,
+                                assignment_scope="character_default")
+            done.append(c)
+        except WardrobeError as exc:
+            failed.append(c)
+            log(f"{c['label']}: {exc}")
+    data = physics_assignments()
+    defaults = data.get("character_defaults")
+    if not isinstance(defaults, dict):
+        defaults = {}
+        data["character_defaults"] = defaults
+    defaults[pc_id] = {
+        "model_id": model["id"], "model": model["name"],
+        "label": model["label"], "updated": time.strftime("%Y-%m-%d %H:%M"),
+    }
+    _save_physics_assignments(data)
+    log(f"{char_name} default set to {model['label']}: {len(done)} applied, "
+        f"{len(skipped)} explicit overrides preserved, {len(failed)} failed."
+        + (" No current costumes were found; the preference is saved for later." if not todo else ""))
+    return done, failed, skipped
+
+
+def apply_character_physics_defaults(log=print):
+    """Apply saved character defaults to current costumes, preserving explicit overrides."""
+    defaults = character_physics_defaults()
+    if not defaults:
+        log("No character physics defaults have been saved.")
+        return [], []
+    import physics as phys
+    candidates = retrofit_candidates(log)
+    models = phys.model_candidates(GAME, log=log)
+    done, failed = [], []
+    for pc_id, assignment in defaults.items():
+        model_id = assignment.get("model_id") if isinstance(assignment, dict) else assignment
+        model = next((m for m in models if m["id"] == model_id), None)
+        if not model:
+            log(f"{pc_id}: saved default model {model_id!r} is not currently installed; skipped")
+            continue
+        for c in candidates:
+            names = c.get("characters") or ([c.get("character")] if c.get("character") else [])
+            detected_ids = set()
+            for name in names:
+                try:
+                    detected_ids.add(_character_id(name))
+                except WardrobeError:
+                    continue
+            if pc_id not in detected_ids:
+                continue
+            existing = _physics_model_record(c)
+            if _is_costume_physics_override(existing):
+                continue
+            try:
+                apply_physics_model(model_id, c, log, candidates, models,
+                                    assignment_scope="character_default")
+                done.append(c)
+            except WardrobeError as exc:
+                failed.append(c)
+                log(f"{c['label']}: {exc}")
+    log(f"Saved defaults: {len(done)} applied, {len(failed)} failed.")
+    return done, failed
 
 
 def apply_physics_model_many(model_name, names=(), characters=(), all_costumes=False, log=print):
@@ -904,11 +1099,14 @@ def apply_physics_model_many(model_name, names=(), characters=(), all_costumes=F
     for c in todo:
         if c["utoc"] in seen: continue
         seen.add(c["utoc"])
-        if models is None and model_name.casefold() != "default":
+        if models is None and model_name.casefold() not in ("default",):
             import physics
             models = physics.model_candidates(GAME, log=log)
         try:
-            apply_physics_model(model_name, c, log, cands, models)
+            if model_name.casefold() == "inherit":
+                inherit_character_physics_model(c, log, cands, models)
+            else:
+                apply_physics_model(model_name, c, log, cands, models)
             done.append(c)
         except WardrobeError as exc:
             log(f"{c['label']}: {exc}")
@@ -1419,10 +1617,15 @@ def main(argv=None):
     sub.add_parser("physics-update", help="update the body physics of costumes this tool converted (backed up first)")
     sub.add_parser("physics-models", help="list installed physics models and intensity profiles")
     pm = sub.add_parser("physics-model", help="select an installed physics model/profile for costumes")
-    pm.add_argument("model", help="physics model/profile name or ID, or 'default' to restore the previous model")
+    pm.add_argument("model", help="model/profile name or ID, 'inherit' to use the character default, or 'default' to restore original")
     pm.add_argument("names", nargs="*", help="costume names; use --character or --all to select a group")
     pm.add_argument("--character", action="append", help="apply to all current costumes for this character (repeatable)")
     pm.add_argument("--all", action="store_true", help="apply to all current costumes with physics targets")
+    pd = sub.add_parser("physics-default", help="set a character's default physics model; explicit costume overrides are preserved")
+    pd.add_argument("character", help="character name, e.g. Tifa or Cloud")
+    pd.add_argument("model", help="installed, disabled physics model/profile name or ID")
+    sub.add_parser("physics-apply-defaults", help="apply saved character defaults to current costumes, preserving explicit overrides")
+    sub.add_parser("physics-defaults", help="show saved character physics defaults")
     sub.add_parser("presets", help="list the BodySliders presets and body types")
     ap = sub.add_parser("preset", help="set a BodySliders preset for installed costumes")
     ap.add_argument("preset", help="preset name, or a body type listed by 'presets' (each character uses their own version of it)")
@@ -1570,6 +1773,18 @@ def main(argv=None):
         elif x.cmd == "physics-model":
             _, failed = apply_physics_model_many(x.model, x.names, x.character, x.all)
             if failed: sys.exit(1)
+        elif x.cmd == "physics-default":
+            _, failed, _ = set_character_physics_default(x.character, x.model)
+            if failed: sys.exit(1)
+        elif x.cmd == "physics-apply-defaults":
+            _, failed = apply_character_physics_defaults()
+            if failed: sys.exit(1)
+        elif x.cmd == "physics-defaults":
+            defaults = character_physics_defaults()
+            if not defaults:
+                print("No character physics defaults are saved.")
+            for pc_id, assignment in sorted(defaults.items()):
+                print(f"{pc_id}: {assignment.get('label', assignment.get('model_id', 'unknown'))}")
         elif x.cmd == "presets":
             for p in presets(): print(p)
         elif x.cmd == "preset":

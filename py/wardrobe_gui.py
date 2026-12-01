@@ -703,6 +703,9 @@ class App(tk.Tk):
         self.jmodel = ttk.Button(actions, text="Physics model…", style="Ghost.TButton",
                                  command=self.do_physics_model, state="disabled")
         self.jmodel.pack(side="left", padx=(8, 0))
+        self.jdefault = ttk.Button(actions, text="Set character default…", style="Ghost.TButton",
+                                   command=self.do_physics_default, state="disabled")
+        self.jdefault.pack(side="left", padx=(8, 0))
         self.ongo = ttk.Button(actions, text="Turn off", style="Ghost.TButton", command=self.do_toggle, state="disabled"); self.ongo.pack(side="left", padx=(8, 0))
         self.jvalidate = ttk.Button(actions, text="Validate selected", style="Ghost.TButton", command=self.do_validate, state="disabled")
         self.jvalidate.pack(side="left", padx=(12, 0))
@@ -865,9 +868,24 @@ class App(tk.Tk):
         on = c.get("enabled", True)
         kind = ("Port" if c["kind"] == "port" else "Remake mod" if c["kind"] == "remake" else "Converted" if c.get("made") else "DressCode" if c["kind"] == "dresscode"
                 else "Replacer" if c.get("character") else "Other mod")
+        detail = c["detail"] or ""
+        if hasattr(self, "_physics_manifest_cache"):
+            record = self._physics_manifest_cache.get(wardrobe._physics_model_key(c))
+            if record and os.path.normcase(record.get("utoc", "")) == os.path.normcase(c.get("utoc", "")):
+                scope = "character default" if record.get("assignment_scope") == "character_default" else "costume override"
+                detail = (detail + "; " if detail else "") + f"Physics model: {record.get('model', record.get('model_id', 'unknown'))} ({scope})"
+            elif c.get("character") and hasattr(self, "_physics_defaults_cache"):
+                try:
+                    pc_id = wardrobe._character_id(c["character"])
+                except wardrobe.WardrobeError:
+                    pc_id = None
+                saved = self._physics_defaults_cache.get(pc_id) if pc_id else None
+                if saved:
+                    label = saved.get("label", saved.get("model_id", "saved default")) if isinstance(saved, dict) else str(saved)
+                    detail = (detail + "; " if detail else "") + f"Character default: {label} (not applied)"
         return {"#0": c["label"], "on": "Off" if not on else "⚠  Clash" if c.get("conflicts") else "On", "format": fshow,
                 "status": "" if c.get("game") == "Remake" else self.JSHOW.get(c["status"], c["status"]),
-                "character": c["character"] or "", "kind": kind, "detail": c["detail"] or ""}
+                "character": c["character"] or "", "kind": kind, "detail": detail}
 
     def do_jscan(self):
         if self.jbusy: return
@@ -893,7 +911,7 @@ class App(tk.Tk):
         self.jgo["state"] = "disabled"
         self.fgo["state"] = "disabled"
         scan = remakemods.candidates if self._remake() else wardrobe.retrofit_candidates
-        self.job(lambda lg: scan(lg), self.jlog, [self.jrescan, self.jall, self.fall, self.jmodel], self.jprog, done)
+        self.job(lambda lg: scan(lg), self.jlog, [self.jrescan, self.jall, self.fall, self.jmodel, self.jdefault], self.jprog, done)
 
     JDESC_RM = ("Every mod in your Remake ~mods folder. Turn mods off and on without deleting them, see when two mods "
                 "replace the same outfit, and install downloads: Remake mods go straight in, Rebirth costumes are "
@@ -901,12 +919,13 @@ class App(tk.Tk):
 
     def game_changed(self):
         rm = self._remake()
-        for w in (self.jopt, self.jopt2, self.fgo, self.jgo, self.jmodel, self.jwith, self.jall, self.fall, self.jvalidate, self.jrepair): w.pack_forget()
+        for w in (self.jopt, self.jopt2, self.fgo, self.jgo, self.jmodel, self.jdefault, self.jwith, self.jall, self.fall, self.jvalidate, self.jrepair): w.pack_forget()
         if not rm:
             self.jopt.pack(fill="x", pady=(0, 8), before=self.jbody)
             self.jopt2.pack(fill="x", pady=(0, 8), before=self.jbody)
             self.fgo.pack(side="left", padx=(0, 8), before=self.ongo); self.jgo.pack(side="left", before=self.ongo)
             self.jmodel.pack(side="left", padx=(8, 0), before=self.ongo)
+            self.jdefault.pack(side="left", padx=(8, 0), before=self.ongo)
             self.jwith.pack(side="right", padx=(0, 12))
             self.jall.pack(side="right", padx=8); self.fall.pack(side="right")
             self.jvalidate.pack(side="left", padx=(12, 0))
@@ -941,6 +960,8 @@ class App(tk.Tk):
         # Character filtering is exclusively managed by the multi-select control;
         # discard any stale legacy single-value column filter.
         self.jcolf.pop("character", None)
+        self._physics_manifest_cache = wardrobe.manifest()
+        self._physics_defaults_cache = wardrobe.character_physics_defaults()
         selected_chars = set(self.jchar_selected)
         vals = {id(c): self._jvalues(c) for c in self.jcands}
         rows = [c for c in self.jcands if keep(c) and
@@ -1097,7 +1118,7 @@ class App(tk.Tk):
                 self.ongo["state"] = "normal" if sel and (len(offs) in (0, len(sel))) else "disabled"
                 self.ongo["text"] = "Turn on" if sel and len(offs) == len(sel) else "Turn off"
             self.jgo["state"] = self.fgo["state"] = self.jpgo["state"] = "disabled"
-            self.jmodel["state"] = "disabled"
+            self.jmodel["state"] = self.jdefault["state"] = "disabled"
             self.jsel["text"] = ("Pick mods to turn off or on. Add downloaded mod installs a Remake mod, or ports a Rebirth costume."
                                  if not sel else f"{len(sel)} selected"); return
         if not self.jbusy:
@@ -1105,7 +1126,7 @@ class App(tk.Tk):
             self.ongo["text"] = "Turn on" if sel and len(offs) == len(sel) else "Turn off"
         if offs:
             self.jgo["state"] = self.fgo["state"] = self.jpgo["state"] = "disabled"
-            self.jmodel["state"] = "disabled"
+            self.jmodel["state"] = self.jdefault["state"] = "disabled"
             self.jsel["text"] = ("Turned off. Turn it on to patch it." if len(offs) == len(sel) else
                                  "Pick only turned-on or only turned-off costumes."); return
         old = [c for c in sel if c.get("format") == OLD]
@@ -1113,6 +1134,9 @@ class App(tk.Tk):
         if not self.jbusy:
             self.jgo["state"] = "normal" if ok and self._jregions() != () else "disabled"
             self.jmodel["state"] = "normal" if sel and not old else "disabled"
+            chars = {c.get("character") for c in sel if c.get("character")}
+            one_character = len(chars) == 1 and all(c.get("character") for c in sel)
+            self.jdefault["state"] = "normal" if one_character and not old else "disabled"
             self.fgo["state"] = "normal" if old else "disabled"
             self.jpgo["state"] = "normal" if withp and self._jpreset() else "disabled"
         if old and not ok:
@@ -1200,6 +1224,59 @@ class App(tk.Tk):
         self.wait_window(w)
         return got.get("v")
 
+    def do_physics_default(self):
+        if self.jbusy or self._remake(): return
+        sel = self._jsel()
+        chars = {c.get("character") for c in sel if c.get("character")}
+        if len(chars) != 1 or any(not c.get("character") for c in sel):
+            messagebox.showinfo(APP, "Select costumes belonging to one character.")
+            return
+        character = next(iter(chars))
+        self.jbusy = True
+
+        def scanned(models):
+            self.jbusy = False
+            available = [m for m in models if m.get("targets") and not m.get("enabled")
+                         and wardrobe._key(character) in {
+                             wardrobe._key(n) for n in m.get("characters", ())
+                         }]
+            if not available:
+                messagebox.showwarning(APP, f"No disabled compatible physics models were found for {character}.")
+                self.jsel_changed()
+                return
+            choices = [f"{m['label']} — {len(m['targets'])} target(s)" for m in available]
+            selected = self.choose(f"Choose the default physics model for {character}:", choices)
+            if selected is None:
+                self.jsel_changed()
+                return
+            model = available[choices.index(selected)]
+            if not messagebox.askyesno(
+                    APP, f"Set {model['label']} as {character}'s default and apply it to current costumes?\n\n"
+                         "Explicit per-costume overrides will be preserved. The preference is saved for future "
+                         "costumes; run physics-apply-defaults after installing additional costumes."):
+                self.jsel_changed()
+                return
+            self.jbusy = True
+
+            def run(lg):
+                return wardrobe.set_character_physics_default(character, model["id"], log=lg)
+
+            def finished(result):
+                self.jbusy = False
+                if result:
+                    done, failed, skipped = result
+                    self.say(self.jlog, f"{character} default saved: {len(done)} applied, "
+                              f"{len(skipped)} overrides preserved, {len(failed)} failed.",
+                              "ok" if not failed else "warn")
+                self.fill_costumes()
+                self.fill_installed()
+
+            self.job(run, self.jlog, [self.jdefault, self.jmodel, self.jrescan], self.jprog, finished)
+
+        import physics
+        self.job(lambda lg: physics.model_candidates(wardrobe.GAME, log=lg), self.jlog,
+                 [self.jdefault, self.jmodel, self.jrescan], self.jprog, scanned)
+
     def do_physics_model(self):
         if self.jbusy or self._remake(): return
         sel = self._jsel()
@@ -1215,7 +1292,10 @@ class App(tk.Tk):
         def scanned(models):
             self.jbusy = False
             available = [m for m in models if m.get("targets")]
-            choices = ["Default — restore the original physics model"]
+            choices = [
+                "Original — restore the original physics model",
+                "Inherit — use the saved character default",
+            ]
             choices.extend(f"{m['label']} — {'on globally' if m['enabled'] else 'off'}; "
                            f"{', '.join(m['characters']) or 'player rigs'}: {len(m['targets'])} target(s)"
                            for m in available)
@@ -1224,16 +1304,17 @@ class App(tk.Tk):
                 self.jsel_changed()
                 return
             index = choices.index(selected)
-            model_name = "default" if index == 0 else available[index - 1]["id"]
-            if index and available[index - 1]["enabled"]:
-                messagebox.showwarning(APP, f"{available[index - 1]['label']} is enabled globally. Turn it off in Installed or Vortex first, then select it here.")
+            model_name = "default" if index == 0 else "inherit" if index == 1 else available[index - 2]["id"]
+            if index >= 2 and available[index - 2]["enabled"]:
+                messagebox.showwarning(APP, f"{available[index - 2]['label']} is enabled globally. Turn it off in Installed or Vortex first, then select it here.")
                 self.jsel_changed()
                 return
             if model_name != "default" and not messagebox.askyesno(
-                    APP, f"Assign this model to {len(sel)} selected costume{'s' if len(sel) != 1 else ''}?\n\n"
+                    APP, f"Apply this physics selection to {len(sel)} selected costume{'s' if len(sel) != 1 else ''}?\n\n"
                          f"Each costume's original .utoc and .ucas are backed up to {wardrobe.BACKUPS}. "
-                         "The costumes use isolated copies; keep the source mod off if you only want these costumes affected. "
-                         "Rig compatibility is not checked; cross-character use may produce unsuitable motion."):
+                         "Inherit resets the override to the saved character default. "
+                         "Model assignments use isolated copies; character compatibility is checked and cross-character "
+                         "substitutions are refused. Unknown or unsupported targets are left unchanged."):
                 self.jsel_changed()
                 return
             self.jbusy = True
@@ -1241,7 +1322,9 @@ class App(tk.Tk):
             def run(lg):
                 done, failed = [], []
                 for c in sel:
-                    lg(f"{c['label']}: assigning {available[index - 1]['label'] if index else 'original model'}")
+                    selected_label = ("original model" if index == 0 else "character default" if index == 1
+                                      else available[index - 2]["label"])
+                    lg(f"{c['label']}: assigning {selected_label}")
                     try:
                         wardrobe.apply_physics_model(model_name, c, log=lambda s: lg("  " + s),
                                                      cands=self.jcands, models=available)

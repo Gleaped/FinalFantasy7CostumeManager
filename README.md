@@ -7,6 +7,7 @@ A costume manager for **FINAL FANTASY VII REBIRTH** and **FINAL FANTASY VII REMA
 - Update Rebirth costumes made before patch 1.005 (they crash or show broken textures otherwise).
 - Convert Remake costume mods into Rebirth DressCode costumes, and port Rebirth costumes back to Remake.
 - Add body physics (chest, hips, thighs and belly, all or any of them) and BodySliders presets to installed Rebirth costumes.
+- Assign installed physics models per character or per costume, with Natural, Enhanced and Advanced derived intensity profiles where supported.
 - Keep hair and cloth physics working when a Rebirth costume is ported to Remake.
 - Check that DressCode, the Reunion Mod Loader, Mesh Patcher and BodySliders are installed and current.
 
@@ -16,7 +17,7 @@ The games' own files are never changed. Everything the tool patches is backed up
 
 Get the ready-to-run package from the [Releases](../../releases) page, extract it anywhere, and double-click `WardrobeVII.exe`. Python is built in. The first run downloads the helper tools it needs (texconv, 7-Zip and a private .NET runtime), each checked against a fixed SHA-256.
 
-See [HELP.md](HELP.md) for the full guide.
+See [HELP.md](HELP.md) for the full guide and [PHYSICS_MODELS.md](PHYSICS_MODELS.md) for the physics-model architecture, compatibility rules, assignments and validation requirements.
 
 ## Requirements
 

@@ -3,7 +3,7 @@
 Sidebar pages: Costumes, Installed | Remake -> Rebirth, Rebirth -> Remake | Game caches, Setup, Help.
 Every long job runs on a worker thread and reports through one queue, so the window never freezes.
 """
-import os, sys, glob, threading, queue, traceback, re
+import os, sys, glob, threading, queue, traceback, re, zipfile
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import tkinter.font as tkfont
@@ -65,7 +65,8 @@ class App(tk.Tk):
         side = tk.Frame(self, bg=SIDE, width=220); side.pack(side="left", fill="y"); side.pack_propagate(False)
         self.body = tk.Frame(self, bg=BG); self.body.pack(side="left", fill="both", expand=True)
         self._sidebar(side)
-        self.page_convert(); self.page_remake(); self.page_costumes(); self.page_installed(); self.page_cache(); self.page_setup(); self.page_help()
+        self.page_convert(); self.page_remake(); self.page_costumes(); self.page_installed(); self.page_physics_models()
+        self.page_cache(); self.page_setup(); self.page_help()
         self.show("costumes")
         self.after(80, self.pump)
         self.after(400, self.health)
@@ -163,6 +164,7 @@ class App(tk.Tk):
         self._navitem(side, "convert", "Remake  →  Rebirth")
         self._navitem(side, "remake", "Rebirth  →  Remake")
         self._navhead(side, "TOOLS")
+        self._navitem(side, "physics_models", "Physics models")
         self._navitem(side, "cache", "Game caches")
         self._navitem(side, "setup", "Setup")
         self._navitem(side, "help", "Help")
@@ -191,6 +193,8 @@ class App(tk.Tk):
     def show(self, key):
         self.current = key
         if key == "costumes" and not getattr(self, "jscanned", False): self.jscanned = True; self.after(50, self.do_jscan)
+        if key == "physics_models":
+            self.after(50, self.refresh_physics_models)
         for k, p in self.pages.items():
             if k == key: p.pack(fill="both", expand=True)
             else: p.pack_forget()
@@ -1237,11 +1241,11 @@ class App(tk.Tk):
         def scanned(models):
             self.jbusy = False
             available = [m for m in models if m.get("targets") and not m.get("enabled")
-                         and wardrobe._key(character) in {
-                             wardrobe._key(n) for n in m.get("characters", ())
-                         }]
+                         and physics.model_available_for_costume(
+                             m, {"character": character, "characters": [character]}
+                         )]
             if not available:
-                messagebox.showwarning(APP, f"No disabled compatible physics models were found for {character}.")
+                messagebox.showwarning(APP, f"No available compatible physics models were found for {character}.")
                 self.jsel_changed()
                 return
             choices = [f"{m['label']} — {len(m['targets'])} target(s)" for m in available]
@@ -1291,7 +1295,15 @@ class App(tk.Tk):
 
         def scanned(models):
             self.jbusy = False
-            available = [m for m in models if m.get("targets")]
+            available = [m for m in models if m.get("targets")
+                         and all(physics.model_available_for_costume(m, costume) for costume in sel)]
+            if not available:
+                messagebox.showwarning(
+                    APP, "No physics models cover every selected costume. Select fewer costumes or use a model "
+                    "with compatible targets.",
+                )
+                self.jsel_changed()
+                return
             choices = [
                 "Original — restore the original physics model",
                 "Inherit — use the saved character default",
@@ -1306,7 +1318,10 @@ class App(tk.Tk):
             index = choices.index(selected)
             model_name = "default" if index == 0 else "inherit" if index == 1 else available[index - 2]["id"]
             if index >= 2 and available[index - 2]["enabled"]:
-                messagebox.showwarning(APP, f"{available[index - 2]['label']} is enabled globally. Turn it off in Installed or Vortex first, then select it here.")
+                messagebox.showwarning(
+                    APP, f"{available[index - 2]['label']} is enabled globally. Turn it off in Physics models "
+                    "or Vortex first, then select it here.",
+                )
                 self.jsel_changed()
                 return
             if model_name != "default" and not messagebox.askyesno(
@@ -1728,6 +1743,295 @@ class App(tk.Tk):
             self.fill_installed(); self.ipath["text"] = ""
             if getattr(self, "jscanned", False) and not self.jbusy: self.do_jscan()
         self.ipath["text"] = "Uninstalling…"; self.bg(work, done)
+
+    # ------------------------------------------------------------ physics models
+    def page_physics_models(self):
+        c = self.page(
+            "physics_models", "Physics models",
+            "Manage bundled and imported models alongside global physics sources. The bundled Heavy Bust models use "
+            "Rebirth's shared Tifa breast-physics asset, so they can be assigned to costumes for any character.",
+        )
+        self.card(
+            c, "On-demand costume assignments",
+            "Choose a model on Costumes → Physics model. Wardrobe VII creates an isolated copy only for assigned "
+            "costumes and removes it when the last assignment is restored. Global sources are separate; turn them "
+            "off here before assigning their model to selected costumes.",
+            wrap=900,
+        )
+        toolbar = tk.Frame(c, bg=BG); toolbar.pack(fill="x", pady=(0, 10))
+        self.pm_import_file = ttk.Button(
+            toolbar, text="Import .utoc or .zip…", style="Accent.TButton",
+            command=self.import_physics_model_file,
+        )
+        self.pm_import_file.pack(side="left")
+        self.pm_import_folder = ttk.Button(
+            toolbar, text="Import folder…", style="Ghost.TButton",
+            command=self.import_physics_model_folder,
+        )
+        self.pm_import_folder.pack(side="left", padx=8)
+        self.pm_refresh = ttk.Button(
+            toolbar, text="Refresh", style="Ghost.TButton",
+            command=self.refresh_physics_models,
+        )
+        self.pm_refresh.pack(side="right")
+
+        body = self.card(c, "Model inventory", fill="both", expand=True)
+        cols = ("source", "global", "characters", "targets", "assigned")
+        self.pm_tree = ttk.Treeview(body, columns=cols, show="tree headings", selectmode="browse", height=7)
+        self.pm_tree.heading("#0", text="Physics model", anchor="w")
+        self.pm_tree.column("#0", width=260, minwidth=160, stretch=True)
+        for col, title, width in (
+            ("source", "Source", 100), ("global", "Global state", 110),
+            ("characters", "Targets", 180), ("targets", "Assets", 65), ("assigned", "Assigned", 90),
+        ):
+            self.pm_tree.heading(col, text=title, anchor="w")
+            self.pm_tree.column(col, width=width, minwidth=55, anchor="w", stretch=False)
+        self.pm_tree.tag_configure("global_on", foreground=WARN)
+        self.pm_tree.tag_configure("library", foreground=ACCENT_HI)
+        ysb = ttk.Scrollbar(body, command=self.pm_tree.yview, style="Vertical.TScrollbar")
+        xsb = ttk.Scrollbar(body, orient="horizontal", command=self.pm_tree.xview, style="Horizontal.TScrollbar")
+        self.pm_tree["yscrollcommand"] = ysb.set
+        self.pm_tree["xscrollcommand"] = xsb.set
+        ysb.pack(side="right", fill="y")
+        xsb.pack(side="bottom", fill="x")
+        self.pm_tree.pack(fill="both", expand=True)
+        self.pm_tree.bind("<<TreeviewSelect>>", lambda _event: self.select_physics_model())
+
+        self.pm_detail = ttk.Label(c, text="Select a model to see its source and available actions.",
+                                   style="Muted.TLabel", wraplength=900, justify="left")
+        self.pm_detail.pack(fill="x", pady=(0, 10))
+        actions = tk.Frame(c, bg=BG); actions.pack(fill="x", pady=(0, 8))
+        self.pm_toggle = ttk.Button(actions, text="Turn global source off / on", style="Ghost.TButton",
+                                    command=self.toggle_selected_physics_source, state="disabled")
+        self.pm_toggle.pack(side="left")
+        self.pm_remove = ttk.Button(actions, text="Remove imported model", style="Danger.TButton",
+                                    command=self.remove_selected_physics_model, state="disabled")
+        self.pm_remove.pack(side="left", padx=8)
+        self.pm_open = ttk.Button(actions, text="Open source folder", style="Ghost.TButton",
+                                  command=self.open_selected_physics_model, state="disabled")
+        self.pm_open.pack(side="left")
+        self.pm_cleanup = ttk.Button(actions, text="Clean unused copies", style="Ghost.TButton",
+                                     command=self.clean_unused_physics_models)
+        self.pm_cleanup.pack(side="right")
+        self.pm_progress = ttk.Progressbar(c, mode="determinate", value=0, style="Horizontal.TProgressbar")
+        self.pm_progress.pack(fill="x", pady=(0, 10))
+        self.pm_log = self.logbox(c, height=4, title="Physics model activity")
+        self.pm_models = []
+        self.pm_models_by_item = {}
+
+    def refresh_physics_models(self):
+        import physics
+        self.job(
+            lambda log: physics.model_candidates(
+                wardrobe.GAME, log=log, include_profiles=False,
+            ),
+            self.pm_log,
+            [self.pm_import_file, self.pm_import_folder, self.pm_refresh, self.pm_toggle,
+             self.pm_remove, self.pm_open, self.pm_cleanup],
+            self.pm_progress,
+            self.fill_physics_models,
+        )
+
+    def fill_physics_models(self, models):
+        if models is not None:
+            self.pm_models = models
+        self.pm_models_by_item.clear()
+        for item in self.pm_tree.get_children():
+            self.pm_tree.delete(item)
+        assignments = {}
+        for record in wardrobe.manifest().values():
+            if record.get("kind") != "physics_model":
+                continue
+            source_id = record.get("source_model_id", record.get("model_id"))
+            assignments[source_id] = assignments.get(source_id, 0) + 1
+        self.pm_assignments = assignments
+        for index, model in enumerate(self.pm_models):
+            source_kind = model.get("source_kind")
+            source = {"bundled": "Bundled", "imported": "Imported", "installed": "Global"}.get(
+                source_kind, "Unknown",
+            )
+            state = ("On" if model.get("enabled") else "Off") if source_kind == "installed" else "—"
+            target_names = ", ".join(model.get("characters", ())) or "Player rigs"
+            assigned = assignments.get(model.get("source_model_id", model["id"]), 0)
+            item = f"model-{index}"
+            tags = ("global_on",) if source_kind == "installed" and model.get("enabled") else (
+                ("library",) if source_kind != "installed" else ()
+            )
+            self.pm_tree.insert(
+                "", "end", iid=item, text=model.get("label", model["name"]),
+                values=(source, state, target_names, len(model.get("targets", ())),
+                        f"{assigned} costume{'s' if assigned != 1 else ''}"),
+                tags=tags,
+            )
+            self.pm_models_by_item[item] = model
+        self.select_physics_model()
+        if not self.pm_models:
+            self.say(self.pm_log, "No bundled, imported, or installed IoStore physics models were found.", "dim")
+        elif models is not None:
+            self.say(self.pm_log, f"Inventory refreshed: {len(self.pm_models)} model source(s).", "ok")
+
+    def _selected_physics_model(self):
+        selection = self.pm_tree.selection()
+        return self.pm_models_by_item.get(selection[0]) if selection else None
+
+    def select_physics_model(self):
+        model = self._selected_physics_model()
+        if not model:
+            self.pm_detail["text"] = "Select a model to see its source and available actions."
+            self.pm_toggle["state"] = self.pm_remove["state"] = self.pm_open["state"] = "disabled"
+            self.pm_toggle["text"] = "Turn global source off / on"
+            return
+        source_kind = model.get("source_kind")
+        source_dir = model.get("source_dir") or model.get("path") or os.path.dirname(model.get("utoc", ""))
+        assigned = getattr(self, "pm_assignments", {}).get(model.get("source_model_id", model["id"]), 0)
+        details = f"{source_dir}  ·  {len(model.get('targets', ()))} physics target(s)  ·  {assigned} assigned costume(s)"
+        if source_kind == "bundled":
+            details += "  ·  Assign from Costumes → Physics model."
+        elif source_kind == "installed" and model.get("enabled"):
+            details += "  ·  Turn this global source off here before assigning it per costume."
+        elif source_kind == "imported" and assigned:
+            details += "  ·  Restore its assigned costumes before removing this source."
+        self.pm_detail["text"] = details
+        self.pm_toggle["state"] = "normal" if source_kind == "installed" else "disabled"
+        self.pm_toggle["text"] = (
+            "Turn global source off" if model.get("enabled") else "Turn global source on"
+        ) if source_kind == "installed" else "Turn global source off / on"
+        self.pm_remove["state"] = "normal" if source_kind == "imported" and not assigned else "disabled"
+        self.pm_open["state"] = "normal" if os.path.isdir(source_dir) else "disabled"
+
+    def _physics_model_write_guard(self):
+        if self.jobs:
+            self.say(self.pm_log, "Wait for the current Wardrobe VII operation to finish first.", "warn")
+            return False
+        return True
+
+    def import_physics_model_file(self):
+        if not self._physics_model_write_guard():
+            return
+        source = filedialog.askopenfilename(
+            title="Import an isolated physics model",
+            initialdir=os.path.expanduser("~\\Downloads"),
+            filetypes=[("Physics model", "*.utoc *.zip"), ("All files", "*.*")],
+        )
+        if source:
+            self._import_physics_model(source)
+
+    def import_physics_model_folder(self):
+        if not self._physics_model_write_guard():
+            return
+        source = filedialog.askdirectory(title="Folder containing physics-model IoStore containers")
+        if source:
+            self._import_physics_model(source)
+
+    def _import_physics_model(self, source):
+        import physics
+        self.say(self.pm_log, f"Importing physics models from {source}", "head")
+
+        def run(log):
+            return self._run_physics_model_action(
+                lambda: physics.import_physics_models(source, log=log),
+            )
+
+        def finished(imported):
+            if imported:
+                self.say(self.pm_log, f"Imported or already present: {len(imported)} model(s).", "ok")
+                self.refresh_physics_models()
+
+        self.job(
+            run, self.pm_log,
+            [self.pm_import_file, self.pm_import_folder, self.pm_refresh, self.pm_toggle,
+             self.pm_remove, self.pm_open, self.pm_cleanup],
+            self.pm_progress, finished,
+        )
+
+    @staticmethod
+    def _run_physics_model_action(action):
+        try:
+            return action()
+        except wardrobe.WardrobeError:
+            raise
+        except (OSError, RuntimeError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+            raise wardrobe.WardrobeError(str(exc)) from exc
+
+    def toggle_selected_physics_source(self):
+        if not self._physics_model_write_guard():
+            return
+        model = self._selected_physics_model()
+        if not model or model.get("source_kind") != "installed":
+            return
+        enabled = not model.get("enabled")
+        action = "turn on" if enabled else "turn off"
+        note = ("\n\nVortex may redeploy this source on its next deployment; disable it in Vortex to keep it off."
+                if not enabled else "")
+        if not messagebox.askyesno(
+                APP, f"{action.capitalize()} the global source {model['label']}?{note}\n\n"
+                     "Restart the game for the change to take effect."):
+            return
+
+        def finished(_result):
+            self.refresh_physics_models()
+
+        self.job(
+            lambda log: self._run_physics_model_action(
+                lambda: wardrobe.toggle_physics_model_source(model, enabled, log),
+            ),
+            self.pm_log,
+            [self.pm_import_file, self.pm_import_folder, self.pm_refresh, self.pm_toggle,
+             self.pm_remove, self.pm_open, self.pm_cleanup],
+            self.pm_progress, finished,
+        )
+
+    def remove_selected_physics_model(self):
+        if not self._physics_model_write_guard():
+            return
+        model = self._selected_physics_model()
+        if not model or model.get("source_kind") != "imported":
+            return
+        if not messagebox.askyesno(
+                APP, f"Remove {model['label']} from Wardrobe VII's imported model library?\n\n"
+                     "Any namespaced game copies that are no longer assigned will also be removed."):
+            return
+
+        def finished(_result):
+            self.refresh_physics_models()
+
+        self.job(
+            lambda log: self._run_physics_model_action(
+                lambda: wardrobe.remove_imported_physics_model(model["source_model_id"], log),
+            ),
+            self.pm_log,
+            [self.pm_import_file, self.pm_import_folder, self.pm_refresh, self.pm_toggle,
+             self.pm_remove, self.pm_open, self.pm_cleanup],
+            self.pm_progress, finished,
+        )
+
+    def open_selected_physics_model(self):
+        model = self._selected_physics_model()
+        if model:
+            self.open_dir(model.get("source_dir") or model.get("path") or os.path.dirname(model["utoc"]))
+
+    def clean_unused_physics_models(self):
+        if not self._physics_model_write_guard():
+            return
+        if not messagebox.askyesno(
+                APP, "Remove generated physics-model copies that are not referenced by any assigned costume?\n\n"
+                     "Bundled and imported library sources are not deleted."):
+            return
+
+        def finished(removed):
+            if removed is not None:
+                self.say(self.pm_log, f"Removed {removed} unused generated copy/copies.", "ok")
+                self.refresh_physics_models()
+
+        self.job(
+            lambda log: self._run_physics_model_action(
+                lambda: wardrobe.cleanup_unused_physics_models(log),
+            ),
+            self.pm_log,
+            [self.pm_import_file, self.pm_import_folder, self.pm_refresh, self.pm_toggle,
+             self.pm_remove, self.pm_open, self.pm_cleanup],
+            self.pm_progress, finished,
+        )
 
     # ------------------------------------------------------------ Remake cache
     def page_cache(self):

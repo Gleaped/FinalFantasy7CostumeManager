@@ -10,7 +10,7 @@ Two parts:
      mesh's physics-asset import is pointed at the matching BNM in the container. BodySliders'
      groups drive those same bones.
 """
-import struct, os, sys, re, glob, shutil, functools, hashlib, math, time, tempfile, uuid
+import struct, os, sys, re, glob, shutil, functools, hashlib, math, time, tempfile, uuid, zipfile, posixpath
 HERE = os.path.dirname(os.path.abspath(__file__))
 import convert                                   # sets up the Mesh Patcher lib path
 from convert import iostore, rename, cityhash, modmesh, build, template_looks, export_payload, splice_export
@@ -18,6 +18,8 @@ import inject, zen
 
 ROOT = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(HERE)
 BUNDLE = os.path.join(ROOT, "physics")
+BUILTIN_MODEL_DIR = os.path.join(BUNDLE, "models")
+MODEL_LIBRARY_DIR = os.path.join(ROOT, "PhysicsModels")
 BASE = "z_WardrobePhysics_P"
 CONTAINER_DIR = "ZZ-WardrobeVII Body Physics"
 MODEL_CONTAINER_DIR = "ZZ-WardrobeVII Physics Models"
@@ -238,28 +240,63 @@ def _character_names_for_targets(targets):
     )
 
 
-def model_candidates(game, log=lambda s: None):
-    """Installed IoStore mods that contain player physics assets.
+def _load_model_metadata(directory):
+    path = os.path.join(directory, "model.json")
+    if not os.path.isfile(path):
+        return {}
+    with open(path, encoding="utf-8") as stream:
+        metadata = _json.load(stream)
+    if not isinstance(metadata, dict) or metadata.get("schema") != 1:
+        raise RuntimeError(f"unsupported physics model metadata: {path}")
+    model_id = metadata.get("id")
+    if model_id is not None and (
+        not isinstance(model_id, str) or not re.fullmatch(r"[A-Za-z0-9_]+", model_id)
+    ):
+        raise RuntimeError(f"invalid physics model ID in {path}")
+    model_name = metadata.get("name")
+    if model_name is not None and (not isinstance(model_name, str) or not model_name.strip()):
+        raise RuntimeError(f"invalid physics model name in {path}")
+    return metadata
+
+
+def model_candidates(game, log=lambda s: None, include_profiles=True):
+    """Bundled, imported, and installed IoStore models that contain player physics assets.
 
     Legacy .pak-only physics mods remain installable/toggleable as ordinary mods, but
     cannot be inventoried here because they do not expose an IoStore package table.
     """
     pak_root = os.path.join(game, "End", "Content", "Paks", "~mods")
     disabled_root = os.path.join(game, "End", "WardrobeVII_Disabled", "~mods")
-    roots = ((pak_root, True), (disabled_root, False))
+    roots = (
+        (pak_root, True, "installed"),
+        (disabled_root, False, "installed"),
+        (BUILTIN_MODEL_DIR, False, "bundled"),
+        (MODEL_LIBRARY_DIR, False, "imported"),
+    )
     found = []
-    for root, enabled in roots:
+    for root, enabled, source_kind in roots:
         for u in sorted(glob.glob(os.path.join(root, "**", "*.utoc"), recursive=True)):
             relative = os.path.relpath(u, root)
             mod_name = relative.split(os.sep, 1)[0]
-            if mod_name.casefold() in {CONTAINER_DIR.casefold(), MODEL_CONTAINER_DIR.casefold()}:
+            if source_kind == "installed" and mod_name.casefold() in {
+                CONTAINER_DIR.casefold(), MODEL_CONTAINER_DIR.casefold()
+            }:
                 continue
+            source_dir = os.path.dirname(u)
+            metadata = {}
+            if source_kind != "installed":
+                try:
+                    metadata = _load_model_metadata(source_dir)
+                except (OSError, ValueError, RuntimeError) as exc:
+                    log(f"Could not inspect physics model metadata for {u}: {exc}")
+                    continue
+            model_name = metadata.get("name") or mod_name
             toc, profile_baselines = None, None
             try:
                 toc = iostore.Toc(u)
                 packages = rename.read_packages(toc)
                 targets = supported_model_targets(p["name"] for p in packages.values())
-                if not enabled:
+                if not enabled and source_kind != "bundled":
                     try:
                         profile_baselines = _read_profile_baselines(toc, packages, targets)
                     except (RuntimeError, ValueError, KeyError, IndexError, AttributeError, struct.error) as exc:
@@ -275,9 +312,14 @@ def model_candidates(game, log=lambda s: None):
                 log(f"Could not inspect physics model container {u}: matching .ucas file is missing")
                 continue
             characters = _character_names_for_targets(targets)
-            found.append(dict(name=mod_name, path=os.path.dirname(u), utoc=u, enabled=enabled,
-                              container=os.path.basename(u), label=mod_name, targets=targets, characters=characters,
-                              id=_model_id(mod_name, (u, ucas)), _profile_baselines=profile_baselines))
+            model_id = metadata.get("id") or _model_id(mod_name, (u, ucas))
+            found.append(dict(
+                name=model_name, path=source_dir, source_dir=source_dir, utoc=u,
+                enabled=enabled, source_kind=source_kind, managed=source_kind != "installed",
+                container=os.path.basename(u), label=model_name, targets=targets,
+                characters=characters, id=model_id, source_model_id=model_id,
+                _profile_baselines=profile_baselines,
+            ))
     counts = {}
     for model in found: counts[model["name"]] = counts.get(model["name"], 0) + 1
     for model in found:
@@ -286,7 +328,7 @@ def model_candidates(game, log=lambda s: None):
     expanded = []
     for model in found:
         baselines = model.pop("_profile_baselines", None)
-        if baselines:
+        if baselines and include_profiles:
             expanded.extend(_profile_variants(model, baselines))
         else:
             expanded.append(model)
@@ -297,6 +339,139 @@ def model_candidates(game, log=lambda s: None):
         if labels[model["label"]] > 1:
             model["label"] += f" [{model['id'][:8]}]"
     return found
+
+
+def _model_display_name(utoc):
+    stem = os.path.splitext(os.path.basename(utoc))[0]
+    stem = re.sub(r"^z_", "", stem, flags=re.IGNORECASE)
+    stem = re.sub(r"_P$", "", stem, flags=re.IGNORECASE)
+    return re.sub(r"(?<!^)(?=[A-Z])", " ", stem).strip() or stem
+
+
+def _validate_model_source(utoc):
+    if not utoc.lower().endswith(".utoc") or not os.path.isfile(utoc):
+        raise RuntimeError("select an IoStore .utoc file")
+    ucas = utoc[:-5] + ".ucas"
+    if not os.path.isfile(ucas):
+        raise RuntimeError(f"matching .ucas file is missing beside {os.path.basename(utoc)}")
+    if os.path.isfile(utoc[:-5] + ".sig"):
+        raise RuntimeError("signed physics model containers cannot be imported without their signing key")
+    toc = iostore.Toc(utoc)
+    try:
+        packages = rename.read_packages(toc)
+        package_names = {package["name"].casefold() for package in packages.values()}
+        targets = supported_model_targets(package["name"] for package in packages.values())
+        target_names = {target.casefold() for target in targets}
+        if not targets:
+            raise RuntimeError("the container has no supported player physics targets")
+        if package_names != target_names:
+            extras = sorted(package["name"] for package in packages.values()
+                            if package["name"].casefold() not in target_names)
+            raise RuntimeError("only isolated physics-only containers can be imported"
+                               + (": " + ", ".join(extras[:8]) if extras else ""))
+    finally:
+        toc.close()
+    pak = utoc[:-5] + ".pak"
+    if os.path.isfile(pak):
+        with open(pak, "rb") as stream:
+            _mount, _seed, files = convert.pakfile.read_entries(stream.read(), iostore.oodle_decompress)
+        if files:
+            raise RuntimeError("the .pak sidecar contains files; only isolated physics-only containers can be imported")
+    return targets, [utoc, ucas] + ([pak] if os.path.isfile(pak) else [])
+
+
+def _import_one_model(utoc, name, library_dir, log):
+    targets, source_files = _validate_model_source(utoc)
+    name = (name or _model_display_name(utoc)).strip()
+    if not name:
+        raise RuntimeError("a physics model needs a non-empty name")
+    model_id = "Imported_" + _model_id(name, source_files)[:48]
+    os.makedirs(library_dir, exist_ok=True)
+    destination = os.path.join(library_dir, model_id)
+    if os.path.isdir(destination):
+        log(f"{name}: already exists in the imported model library")
+        return dict(id=model_id, name=name, source_dir=destination, targets=targets)
+    stage = tempfile.mkdtemp(prefix=".physics-model-import-", dir=library_dir)
+    try:
+        for source in source_files:
+            shutil.copy2(source, os.path.join(stage, os.path.basename(source)))
+        with open(os.path.join(stage, "model.json"), "w", encoding="utf-8") as stream:
+            _json.dump({"schema": 1, "id": model_id, "name": name}, stream, indent=2)
+            stream.write("\n")
+        os.replace(stage, destination)
+    finally:
+        if os.path.isdir(stage):
+            shutil.rmtree(stage, ignore_errors=True)
+    log(f"Imported {name} into the Wardrobe VII physics library")
+    return dict(id=model_id, name=name, source_dir=destination, targets=targets)
+
+
+def import_physics_models(source, library_dir=MODEL_LIBRARY_DIR, log=lambda s: None):
+    """Import isolated physics-only IoStore models from a .utoc, folder, or .zip archive."""
+    source = os.path.abspath(os.fspath(source))
+    if os.path.isdir(source):
+        containers = sorted(glob.glob(os.path.join(source, "**", "*.utoc"), recursive=True))
+        if not containers:
+            raise RuntimeError("the selected folder contains no IoStore .utoc containers")
+        imported = []
+        for utoc in containers:
+            try:
+                imported.append(_import_one_model(utoc, None, library_dir, log))
+            except (OSError, RuntimeError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+                log(f"Skipped {os.path.basename(utoc)}: {exc}")
+        if not imported:
+            raise RuntimeError("no isolated physics-only containers could be imported from that folder")
+        return imported
+    if source.lower().endswith(".utoc"):
+        return [_import_one_model(source, None, library_dir, log)]
+    if not source.lower().endswith(".zip"):
+        raise RuntimeError("choose a .utoc file, a folder, or a .zip mod archive")
+
+    os.makedirs(library_dir, exist_ok=True)
+    imported = []
+    with zipfile.ZipFile(source) as archive:
+        entries = {}
+        for info in archive.infolist():
+            if info.is_dir():
+                continue
+            normalized = posixpath.normpath(info.filename.replace("\\", "/"))
+            if normalized.startswith("/") or normalized == ".." or normalized.startswith("../"):
+                raise RuntimeError("the archive contains an unsafe path")
+            entries[normalized.casefold()] = info
+        utocs = [info for info in archive.infolist()
+                 if not info.is_dir() and info.filename.casefold().endswith(".utoc")]
+        for info in utocs:
+            stem = info.filename[:-5]
+            companions = [entries.get((stem + ext).replace("\\", "/").casefold())
+                          for ext in (".ucas", ".pak", ".sig")]
+            if not companions[0]:
+                log(f"Skipped {os.path.basename(info.filename)}: matching .ucas file is missing")
+                continue
+            if companions[2]:
+                log(f"Skipped {os.path.basename(info.filename)}: signed model containers are not supported")
+                continue
+            temporary = tempfile.mkdtemp(prefix="wardrobe-physics-archive-")
+            try:
+                temporary_utoc = os.path.join(temporary, os.path.basename(stem) + ".utoc")
+                for ext, companion in zip((".utoc", ".ucas", ".pak"), (info, companions[0], companions[1])):
+                    if companion is None:
+                        continue
+                    if companion.file_size > 512 * 1024 * 1024:
+                        raise RuntimeError("a physics model archive entry exceeds the 512 MiB import limit")
+                    destination = os.path.join(temporary, os.path.basename(stem) + ext)
+                    with archive.open(companion) as stream, open(destination, "wb") as output:
+                        shutil.copyfileobj(stream, output)
+                try:
+                    imported.append(_import_one_model(
+                        temporary_utoc, _model_display_name(temporary_utoc), library_dir, log
+                    ))
+                except (OSError, RuntimeError, ValueError, KeyError) as exc:
+                    log(f"Skipped {os.path.basename(info.filename)}: {exc}")
+            finally:
+                shutil.rmtree(temporary, ignore_errors=True)
+    if not imported:
+        raise RuntimeError("the archive contained no importable physics-only IoStore models")
+    return imported
 
 
 def _container_path_for(toc, packages):

@@ -14,6 +14,10 @@ Downloaded on first run by "Download missing tools" (not bundled), each checked 
 - AESDumpster https://github.com/GHFear/AESDumpster (only used to read the key from your own Remake install)
 - numpy (BSD), installed with pip
 
-No Remake AES key and no other authors' mods are included. The only game-derived data is the small
-physics\ container: the vanilla character physics assets with extra soft-body regions added,
-the same kind of file any physics mod ships.
+No Remake AES key or other authors' mods are included. The three Heavy Bust physics variants in
+physics\models are original models created by the Wardrobe VII project owner and included with
+their permission. They remain creator-owned; this notice does not grant a separate license to
+reuse them outside Wardrobe VII.
+
+The other game-derived data is the small physics\ container: vanilla character physics assets
+with extra soft-body regions added, the same kind of file any physics mod ships.

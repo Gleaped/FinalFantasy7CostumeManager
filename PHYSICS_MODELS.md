@@ -30,15 +30,16 @@ Legacy profile labels remain accepted by the CLI so existing commands and notes 
 The assignment resolver:
 1. Uses an exact physics-target leaf when the model contains it.
 2. Otherwise searches for a target belonging to the same `PC####` character ID, preferring the standard (`00`) outfit target.
-3. Refuses the assignment if no same-character target exists.
+3. If the source has no target for that character, uses its Tifa (`PC0002`) physics target, reflecting Rebirth's shared breast-physics asset.
+4. Refuses the assignment if no compatible target exists.
 
-Cross-character substitution is prohibited. A Tifa physics asset is not substituted for Aerith, Cloud, or another character simply because a model lacks that character's target. Package-name similarity does not prove skeleton compatibility.
+Tifa's breast-physics target is the intentional cross-character exception: Rebirth costumes use that shared physics asset when they have no character-specific breast-physics target. Other cross-character substitutions remain prohibited; package-name similarity alone does not prove compatibility.
 
-The candidate filter also checks detected costume character IDs against the model's target character IDs. The final package retargeter remains authoritative: it examines every physics reference in the costume container and aborts before committing if any reference cannot be resolved.
+The candidate filter accepts models containing Tifa's shared target for any detected character rig; other models must contain targets for all detected character IDs. The final package retargeter remains authoritative: it examines every physics reference in the costume container and aborts before committing if any reference cannot be resolved.
 
 Some costumes contain multiple detected character rigs. A candidate model must cover all detected rigs; the retarget step must successfully resolve all actual physics references. Unknown character metadata is not treated as positive compatibility proof.
 
-This is a conservative compatibility check based on target character IDs and target package naming. It is not a full skeleton-bone equivalence proof. In-game testing is still required for every character/profile family claimed as supported.
+This compatibility check is based on target character IDs and the game's shared Tifa breast-physics target. It is not a full skeleton-bone equivalence proof. In-game testing is still required for every character/profile family claimed as supported.
 
 The inventory discovers IoStore physics models in both the active `~mods` folder and Wardrobe VII's disabled-mod folder. A `ZZ-` prefix is not reserved; only Wardrobe VII's own body-physics and generated-model output folders are excluded. This allows source models installed with common load-order prefixes to appear in the model chooser. An enabled source still has to be turned off before it can be assigned per costume.
 
@@ -147,7 +148,7 @@ Natural, Enhanced and Advanced identify derived profile variants discovered from
 - Profile derivation is unavailable when any target in a model cannot be parsed by the supported tagged-property parser.
 - Legacy `.pak`-only models cannot be inventoried or assigned per costume.
 - Profile variants are generated only from disabled source models whose BNM body data can be parsed. Other authored variants remain individually assignable by their source model names, but are not relabeled as generic intensity profiles.
-- Character-ID matching is a conservative first compatibility gate, not a substitute for skeleton and in-game validation.
+- Tifa's shared breast-physics target is allowed as a fallback for other characters; other cross-character fallbacks remain prohibited. This is not a substitute for in-game validation.
 - Saved character defaults are applied to existing costumes when set and can be reapplied after adding costumes. New costumes are not auto-patched on scan.
 - Non-human rigs and unusual costume physics may require dedicated source assets and separate validation.
 
@@ -156,7 +157,7 @@ Natural, Enhanced and Advanced identify derived profile variants discovered from
 Before marking a profile stable:
 - Run unit tests for profile value transformation, compatibility resolution, backup retention and package verification.
 - Test exact outfit target and same-character standard target fallback.
-- Verify cross-character references are rejected before any files are committed.
+- Verify Tifa shared-physics references resolve for other characters and unrelated cross-character references are rejected before any files are committed.
 - Test a costume with more than one detected rig.
 - Switch Natural → Enhanced → Advanced → original and verify the original backup is unchanged.
 - Verify character-default changes leave explicit costume overrides untouched.

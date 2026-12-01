@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.11 – Shared Tifa physics compatibility
+
+- Allow Tifa's shared breast-physics target to be assigned to costumes for other characters.
+- Prefer exact and same-character targets before using the shared Tifa target; retain rejection of unrelated cross-character fallback.
+
 ## 1.6.10 – Physics model discovery
 
 - Discover external IoStore physics models regardless of a generic `ZZ-` load-order prefix while excluding Wardrobe VII's own output folders.

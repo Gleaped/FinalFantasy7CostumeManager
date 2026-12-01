@@ -49,7 +49,7 @@ if os.name == "nt":
         _Popen_init(self, *a, **kw)
     subprocess.Popen.__init__ = _quiet_popen_init
 
-VERSION = "1.6.10"
+VERSION = "1.6.11"
 APP_NAME = "Wardrobe VII"
 APP_TAGLINE = "FF7 Costume Manager"
 HERE = os.path.dirname(os.path.abspath(__file__))

@@ -33,6 +33,7 @@ LEAF = {old.split("/")[-1]: new for old, new in TARGETS.items()}    # BNM leaf n
 _BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+(" + b"|".join(re.escape(k.encode()) for k in LEAF) + rb")") if LEAF else None
 _MODEL_BNM_RE = re.compile(rb"(/Game/(?:[A-Za-z0-9_]+/)+PC\d{4}_\d\d(?:_[A-Za-z0-9]+)*_BNM)")
 _INJECTED_BNM_REGIONS = None
+SHARED_PHYSICS_CHARACTER_ID = "PC0002"
 PHYSICS_INTENSITY_PROFILES = (
     {"id": "realistic", "label": "Natural", "legacy_label": "Realistic (low)", "increment": 0.0},
     {"id": "medium", "label": "Enhanced", "legacy_label": "Medium", "increment": 0.10},
@@ -322,6 +323,13 @@ def _target_character_id(path):
     return match.group(1).upper() if match else None
 
 
+def _has_shared_tifa_physics(model):
+    return any(
+        _target_character_id(target) == SHARED_PHYSICS_CHARACTER_ID
+        for target in model.get("targets", ())
+    )
+
+
 def _character_key(name):
     return re.sub(r"[^a-z0-9]", "", (name or "").casefold())
 
@@ -356,7 +364,9 @@ def model_available_for_costume(model, costume):
         return False
     model_ids = {_target_character_id(target) for target in targets}
     model_ids.discard(None)
-    return bool(costume_ids) and costume_ids.issubset(model_ids)
+    return bool(costume_ids) and (
+        costume_ids.issubset(model_ids) or _has_shared_tifa_physics(model)
+    )
 
 
 def _model_asset_path_for_reference(model, reference, asset_paths):
@@ -368,19 +378,21 @@ def _model_asset_path_for_reference(model, reference, asset_paths):
     character_id = _target_character_id(reference)
     if not character_id:
         return None
-    same_character = [
+    matching_character = [
         target for target in model.get("targets", ())
         if _target_character_id(target) == character_id
     ]
-    same_character.sort(key=lambda target: (
+    candidates = matching_character or [
+        target for target in model.get("targets", ())
+        if _target_character_id(target) == SHARED_PHYSICS_CHARACTER_ID
+    ]
+    candidates.sort(key=lambda target: (
         0 if character_id and re.search(rf"/{character_id}_00_", target, re.IGNORECASE) else 1,
         target.casefold(),
     ))
-    # Never substitute another character's physics asset: naming similarity is not
-    # evidence of skeleton or Bonamik-body compatibility.
-    if not same_character:
+    if not candidates:
         return None
-    return by_leaf.get(same_character[0].rsplit("/", 1)[-1].casefold())
+    return by_leaf.get(candidates[0].rsplit("/", 1)[-1].casefold())
 
 
 def _verify_profile_container(toc, model, packages):

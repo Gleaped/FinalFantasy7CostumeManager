@@ -145,17 +145,25 @@ class PhysicsProfileTests(unittest.TestCase):
             ),
         )
 
-    def test_model_is_available_only_for_all_detected_character_rigs(self):
+    def test_tifa_physics_is_shared_by_all_detected_character_rigs(self):
         model = dict(
             characters=["Tifa"],
             targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"],
         )
         self.assertTrue(physics.model_available_for_costume(model, {"characters": ["Tifa"]}))
-        self.assertFalse(physics.model_available_for_costume(
+        self.assertTrue(physics.model_available_for_costume(
             model, {"character": "Tifa", "characters": ["Tifa", "Cloud"]}))
-        self.assertFalse(physics.model_available_for_costume(model, {"character": "Cloud"}))
+        self.assertTrue(physics.model_available_for_costume(model, {"character": "Cloud"}))
+        self.assertTrue(physics.model_available_for_costume(model, {"character": "Aerith"}))
         self.assertTrue(physics.model_available_for_costume(model, {"characters": []}))
         self.assertTrue(physics.model_available_for_costume(model, {}))
+
+    def test_non_tifa_models_still_require_matching_character_targets(self):
+        model = dict(
+            targets=["/Game/Character/Player/PC0003_00_Aerith_Standard/Model/PC0003_00_BNM"],
+        )
+        self.assertTrue(physics.model_available_for_costume(model, {"character": "Aerith"}))
+        self.assertFalse(physics.model_available_for_costume(model, {"character": "Cloud"}))
 
     def test_model_retarget_inventory_finds_unlisted_costume_targets(self):
         reference = "/Game/Character/Player/PC0002_11_Tifa_NewOutfit/Model/PC0002_11_BNM"
@@ -223,7 +231,7 @@ class PhysicsProfileTests(unittest.TestCase):
             self.assertNotIn("Reading new or changed mods...", messages)
             self.assertEqual(json.loads(cache_path.read_text(encoding="utf-8"))["v"], retrofit.SCAN_VERSION)
 
-    def test_alternate_outfit_uses_same_character_target_but_never_another_rig(self):
+    def test_alternate_outfit_uses_exact_same_character_then_shared_tifa_target(self):
         model = {
             "id": "TifaModel_a1",
             "targets": [
@@ -244,15 +252,29 @@ class PhysicsProfileTests(unittest.TestCase):
             physics._model_asset_path_for_reference(model, alternate, asset_paths),
             "/Game/WardrobeVII/PhysicsModels/TifaModel_a1/PC0002_00_BNM",
         )
-        self.assertIsNone(physics._model_asset_path_for_reference(model, cloud, asset_paths))
+        self.assertEqual(
+            physics._model_asset_path_for_reference(model, cloud, asset_paths),
+            "/Game/WardrobeVII/PhysicsModels/TifaModel_a1/PC0002_00_BNM",
+        )
 
-    def test_cross_character_reference_is_rejected(self):
+    def test_non_tifa_references_fall_back_to_shared_tifa_physics(self):
         model = dict(
             id="TifaModel_a1",
             name="TifaModel",
             targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"],
         )
         reference = "/Game/Character/Player/PC0003_08_Aerith_CostaClothing2/Model/PC0003_08_BNM"
+        self.assertEqual(
+            physics._model_asset_path_for_reference(model, reference, physics._model_asset_paths(model)),
+            "/Game/WardrobeVII/PhysicsModels/TifaModel_a1/PC0002_00_BNM",
+        )
+
+    def test_non_tifa_model_does_not_fall_back_across_characters(self):
+        model = dict(
+            id="AerithModel_a1",
+            targets=["/Game/Character/Player/PC0003_00_Aerith_Standard/Model/PC0003_00_BNM"],
+        )
+        reference = "/Game/Character/Player/PC0000_08_Cloud_CostaClothing/Model/PC0000_08_BNM"
         self.assertIsNone(
             physics._model_asset_path_for_reference(model, reference, physics._model_asset_paths(model)),
         )
@@ -332,6 +354,10 @@ class PhysicsProfileTests(unittest.TestCase):
         self.assertTrue(all(model["characters"] == ["Tifa"] for model in models))
         self.assertTrue(all(physics.model_available_for_costume(
             model, {"character": "Tifa", "characters": ["Tifa"]}) for model in models))
+        self.assertTrue(all(physics.model_available_for_costume(
+            model, {"character": "Cloud", "characters": ["Cloud"]}) for model in models))
+        self.assertTrue(all(physics.model_available_for_costume(
+            model, {"character": "Aerith", "characters": ["Aerith"]}) for model in models))
 
     def test_physics_model_assignment_replacement_and_reset_preserve_original_backup(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -412,7 +438,7 @@ class PhysicsProfileTests(unittest.TestCase):
                 self.assertEqual(utoc.read_bytes(), b"original toc")
                 self.assertEqual(wardrobe.manifest(), {})
 
-    def test_physics_model_assignment_rejects_cross_character_before_writing(self):
+    def test_physics_model_assignment_allows_shared_tifa_model_for_other_character(self):
         with tempfile.TemporaryDirectory() as temp:
             root = pathlib.Path(temp)
             game = root / "game"
@@ -442,12 +468,11 @@ class PhysicsProfileTests(unittest.TestCase):
                                      MANIFEST=str(root / "installed.json")), \
                  mock.patch.object(physics, "retarget_container", side_effect=stage_container) as retarget, \
                  mock.patch.object(physics, "ensure_model_container", side_effect=install_model):
-                with self.assertRaisesRegex(wardrobe.WardrobeError, "no physics targets"):
-                    wardrobe.apply_physics_model("TifaModel", c, log=lambda _: None, cands=[c], models=[model])
+                wardrobe.apply_physics_model("TifaModel", c, log=lambda _: None, cands=[c], models=[model])
 
-                retarget.assert_not_called()
-                self.assertEqual(utoc.read_bytes(), b"original toc")
-                self.assertEqual(wardrobe.manifest(), {})
+                retarget.assert_called_once()
+                self.assertEqual(utoc.read_bytes(), b"cross-character toc")
+                self.assertIn("CloudCostume (physics model)", wardrobe.manifest())
 
     def test_profile_labels_keep_legacy_aliases(self):
         self.assertEqual(

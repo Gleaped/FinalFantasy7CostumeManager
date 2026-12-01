@@ -577,7 +577,7 @@ def _already(src):
     return None
 
 
-def convert_folder(folder, install=True, skip_existing=True, physics=None, log=print):
+def convert_folder(folder, install=True, skip_existing=True, physics=None, log=print, out=None):
     """Convert every Remake costume in a folder. Returns (done, skipped, failed) lists of (item, note)."""
     items = batch_items(folder)
     if not items: raise WardrobeError(f"no .pak, .zip, .rar or .7z in {folder}")
@@ -589,7 +589,8 @@ def convert_folder(folder, install=True, skip_existing=True, physics=None, log=p
             have = _already(src)
             if have: skipped.append((src, f"already converted ({have})")); log(f"  skipped: already converted ({have})"); continue
         try:
-            res = wardrobe.run(src, install=install, physics=physics, log=lambda s: log("  " + s))
+            res = wardrobe.run(src, install=install, physics=physics, out=out or wardrobe.OUT,
+                               log=lambda s: log("  " + s))
             done.append((src, res.get("installed") or res["mod"]))
         except WardrobeError as e:
             note = str(e)

@@ -109,7 +109,7 @@ WardrobeReader comes prebuilt in reader\bin\Release\net10.0. It is part of the p
 - Reunion Mod Loader: https://www.nexusmods.com/finalfantasy7rebirth/mods/1061
 - Dresscode, in End\Mods\Dresscode: https://www.nexusmods.com/finalfantasy7rebirth/mods/1062
 - FFVII Rebirth Mesh Patcher, in End\Binaries\Win64\FFVII-Rebirth-Mesh-Patcher: https://www.nexusmods.com/finalfantasy7rebirth/mods/2217
-- The Intergrade Dresscode template for each character you convert. These carry a Remake-style skeleton, materials and physics for Rebirth. The tool only reads them and never changes them.
+- The Intergrade Dresscode template for each character you convert. These carry a Remake-style skeleton, materials and physics for Rebirth. Setup checks the installed templates and can update older meshes to 1.005; each update is backed up first.
   - Cloud: https://www.nexusmods.com/finalfantasy7rebirth/mods/1246
   - Barret: https://www.nexusmods.com/finalfantasy7rebirth/mods/1260
   - Tifa: https://www.nexusmods.com/finalfantasy7rebirth/mods/1195
@@ -202,6 +202,8 @@ Converted costumes use the template's Rebirth skeleton, so the rest of the physi
 ## Costumes made before Rebirth 1.005
 
 Rebirth patch 1.005 changed how character meshes are stored. A costume built for the older game makes the current one crash, or shows it with broken textures, until it is converted. The FFVII Rebirth Mesh Patcher does that conversion; Wardrobe VII finds the costumes that need it and runs it for you, one costume or all of them at once.
+
+Integrade templates are excluded from the regular Costumes scan because they are conversion inputs, not player costumes. On Setup, choose **Update installed templates to 1.005** to check and update old template meshes. The originals are backed up. If you already converted Remake costumes using an outdated template, convert those original downloads again after updating; the Convert a folder flow can re-convert previously converted downloads and back up installed copies.
 
 The Costumes page scans End\Mods (DressCode costumes) and End\Content\Paks\~mods (mesh replacers). The first scan reads every mod and takes a minute or two. After that only new or changed mods are read again (the results are kept in WardrobeVII\scan_cache.json; delete it to force a full scan).
 

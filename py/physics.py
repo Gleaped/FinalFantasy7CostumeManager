@@ -20,6 +20,7 @@ ROOT = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.
 BUNDLE = os.path.join(ROOT, "physics")
 BASE = "z_WardrobePhysics_P"
 CONTAINER_DIR = "ZZ-WardrobeVII Body Physics"
+MODEL_CONTAINER_DIR = "ZZ-WardrobeVII Physics Models"
 TARGETS = {}
 try:                                             # every outfit BNM the bundled container injects
     import json as _json
@@ -32,6 +33,7 @@ LEAF = {old.split("/")[-1]: new for old, new in TARGETS.items()}    # BNM leaf n
 _BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+(" + b"|".join(re.escape(k.encode()) for k in LEAF) + rb")") if LEAF else None
 _MODEL_BNM_RE = re.compile(rb"(/Game/(?:[A-Za-z0-9_]+/)+PC\d{4}_\d\d(?:_[A-Za-z0-9]+)*_BNM)")
 _INJECTED_BNM_REGIONS = None
+SHARED_PHYSICS_CHARACTER_ID = "PC0002"
 PHYSICS_INTENSITY_PROFILES = (
     {"id": "realistic", "label": "Natural", "legacy_label": "Realistic (low)", "increment": 0.0},
     {"id": "medium", "label": "Enhanced", "legacy_label": "Medium", "increment": 0.10},
@@ -222,6 +224,20 @@ def _profile_variants(model, baselines):
     return variants
 
 
+def _character_names_for_targets(targets):
+    names_by_id = {}
+    for path in TARGETS:
+        match = re.search(r"/(PC\d{4})_\d{2}_([A-Za-z0-9]+)_", path, re.IGNORECASE)
+        if match:
+            names_by_id.setdefault(match.group(1).upper(), match.group(2))
+    return sorted(
+        {names_by_id.get(character_id, character_id)
+         for character_id in (_target_character_id(target) for target in targets)
+         if character_id},
+        key=str.casefold,
+    )
+
+
 def model_candidates(game, log=lambda s: None):
     """Installed IoStore mods that contain player physics assets.
 
@@ -236,7 +252,8 @@ def model_candidates(game, log=lambda s: None):
         for u in sorted(glob.glob(os.path.join(root, "**", "*.utoc"), recursive=True)):
             relative = os.path.relpath(u, root)
             mod_name = relative.split(os.sep, 1)[0]
-            if mod_name.startswith(("ZZ-", "ZZZ-")): continue
+            if mod_name.casefold() in {CONTAINER_DIR.casefold(), MODEL_CONTAINER_DIR.casefold()}:
+                continue
             toc, profile_baselines = None, None
             try:
                 toc = iostore.Toc(u)
@@ -257,9 +274,7 @@ def model_candidates(game, log=lambda s: None):
             if not os.path.isfile(ucas):
                 log(f"Could not inspect physics model container {u}: matching .ucas file is missing")
                 continue
-            characters = sorted({m.group(2) for target in targets
-                                 if (m := re.search(r"/(PC\d{4})_\d\d_([A-Za-z0-9]+)_", target))},
-                                key=str.casefold)
+            characters = _character_names_for_targets(targets)
             found.append(dict(name=mod_name, path=os.path.dirname(u), utoc=u, enabled=enabled,
                               container=os.path.basename(u), label=mod_name, targets=targets, characters=characters,
                               id=_model_id(mod_name, (u, ucas)), _profile_baselines=profile_baselines))
@@ -308,6 +323,13 @@ def _target_character_id(path):
     return match.group(1).upper() if match else None
 
 
+def _has_shared_tifa_physics(model):
+    return any(
+        _target_character_id(target) == SHARED_PHYSICS_CHARACTER_ID
+        for target in model.get("targets", ())
+    )
+
+
 def _character_key(name):
     return re.sub(r"[^a-z0-9]", "", (name or "").casefold())
 
@@ -342,7 +364,9 @@ def model_available_for_costume(model, costume):
         return False
     model_ids = {_target_character_id(target) for target in targets}
     model_ids.discard(None)
-    return bool(costume_ids) and costume_ids.issubset(model_ids)
+    return bool(costume_ids) and (
+        costume_ids.issubset(model_ids) or _has_shared_tifa_physics(model)
+    )
 
 
 def _model_asset_path_for_reference(model, reference, asset_paths):
@@ -354,19 +378,21 @@ def _model_asset_path_for_reference(model, reference, asset_paths):
     character_id = _target_character_id(reference)
     if not character_id:
         return None
-    same_character = [
+    matching_character = [
         target for target in model.get("targets", ())
         if _target_character_id(target) == character_id
     ]
-    same_character.sort(key=lambda target: (
+    candidates = matching_character or [
+        target for target in model.get("targets", ())
+        if _target_character_id(target) == SHARED_PHYSICS_CHARACTER_ID
+    ]
+    candidates.sort(key=lambda target: (
         0 if character_id and re.search(rf"/{character_id}_00_", target, re.IGNORECASE) else 1,
         target.casefold(),
     ))
-    # Never substitute another character's physics asset: naming similarity is not
-    # evidence of skeleton or Bonamik-body compatibility.
-    if not same_character:
+    if not candidates:
         return None
-    return by_leaf.get(same_character[0].rsplit("/", 1)[-1].casefold())
+    return by_leaf.get(candidates[0].rsplit("/", 1)[-1].casefold())
 
 
 def _verify_profile_container(toc, model, packages):
@@ -460,7 +486,7 @@ def _clone_model_container(model, out_dir):
 
 def ensure_model_container(model, game, out_root, log=print):
     """Install a verified namespaced copy of an external physics model."""
-    root = os.path.join(game, "End", "Content", "Paks", "~mods", "ZZ-WardrobeVII Physics Models")
+    root = os.path.join(game, "End", "Content", "Paks", "~mods", MODEL_CONTAINER_DIR)
     dst = os.path.join(root, model["id"])
     base = "z_WardrobeVII_Model_" + model["id"] + "_P"
     if os.path.isdir(dst):

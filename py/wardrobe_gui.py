@@ -1185,14 +1185,11 @@ class App(tk.Tk):
 
         def scanned(models):
             self.jbusy = False
-            available = [m for m in models
-                         if all(physics.model_available_for_costume(m, c) for c in sel)]
-            if not available:
-                self.say(self.jlog, "Physics models are available only when every selected costume has a detected rig.",
-                         "warn")
+            available = [m for m in models if m.get("targets")]
             choices = ["Default — restore the original physics model"]
             choices.extend(f"{m['label']} — {'on globally' if m['enabled'] else 'off'}; "
-                           f"{', '.join(m['characters'])}: {len(m['targets'])} target(s)" for m in available)
+                           f"{', '.join(m['characters']) or 'player rigs'}: {len(m['targets'])} target(s)"
+                           for m in available)
             selected = self.choose("Choose a physics model for the selected costumes:", choices)
             if selected is None:
                 self.jsel_changed()
@@ -1207,7 +1204,7 @@ class App(tk.Tk):
                     APP, f"Assign this model to {len(sel)} selected costume{'s' if len(sel) != 1 else ''}?\n\n"
                          f"Each costume's original .utoc and .ucas are backed up to {wardrobe.BACKUPS}. "
                          "The costumes use isolated copies; keep the source mod off if you only want these costumes affected. "
-                         "Cross-character use may produce unsuitable motion if the rigs differ."):
+                         "Rig compatibility is not checked; cross-character use may produce unsuitable motion."):
                 self.jsel_changed()
                 return
             self.jbusy = True

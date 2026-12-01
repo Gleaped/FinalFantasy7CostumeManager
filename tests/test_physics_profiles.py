@@ -152,7 +152,8 @@ class PhysicsProfileTests(unittest.TestCase):
         self.assertTrue(physics.model_available_for_costume(
             model, {"character": "Tifa", "characters": ["Tifa", "Cloud"]}))
         self.assertTrue(physics.model_available_for_costume(model, {"character": "Cloud"}))
-        self.assertFalse(physics.model_available_for_costume(model, {"characters": []}))
+        self.assertTrue(physics.model_available_for_costume(model, {"characters": []}))
+        self.assertTrue(physics.model_available_for_costume(model, {}))
 
     def test_model_retarget_inventory_finds_unlisted_costume_targets(self):
         reference = "/Game/Character/Player/PC0002_11_Tifa_NewOutfit/Model/PC0002_11_BNM"
@@ -381,7 +382,7 @@ class PhysicsProfileTests(unittest.TestCase):
             utoc.write_bytes(b"original toc")
             ucas.write_bytes(b"original data")
             c = dict(name="CloudCostume", label="Cloud costume", path=str(costume), utoc=str(utoc),
-                     enabled=True, format="1.005", character="Cloud", characters=["Cloud"])
+                     enabled=True, format="1.005", character=None, characters=[])
             model = dict(name="TifaModel", id="TifaModel_a1", enabled=False, characters=["Tifa"],
                          targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"])
 

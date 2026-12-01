@@ -9,9 +9,17 @@ Wardrobe VII has two separate physics features:
 
 This guide describes physics-model assignment. It does not claim that changing mesh weights changes cooked Bonamik damping, stiffness, collision radii or joint limits.
 
+## Managed model library
+
+The **Physics models** page lists the app's bundled models, user-imported models and global IoStore physics sources. Wardrobe VII bundles three creator-authored Heavy Bust variants: **Heavy Bust - Tifa**, **Heavy Bust - Big** and **Heavy Bust - Huge**. Their source containers target Tifa's shared `PC0002` breast-physics asset, which Rebirth uses across character costumes.
+
+Bundled and imported sources remain in the model library. Assigning one creates a verified, namespaced game copy for the costume assignments that use it; restoring the last assignment removes that generated copy. The manager's **Clean unused copies** action also removes orphaned generated copies without touching the model library. Imported source models cannot be removed while an assignment still references them.
+
+The manager can import an isolated model from a `.utoc`, a folder of `.utoc` containers, or a `.zip` mod archive. It requires the matching `.ucas`; signed containers and containers with unrelated packages or non-empty `.pak` sidecars are rejected. Imports are stored under `PhysicsModels` beside the app and do not alter the original download. Installed global sources can be turned off and on from this page; Vortex-managed mods may be redeployed by Vortex, so disable those there to keep them off.
+
 ## The three selectable profiles
 
-When an installed, disabled, isolated IoStore physics model has tagged `mBodies` data that the current parser understands for every target, Wardrobe VII derives three choices from that source model:
+When a disabled, isolated imported or installed IoStore physics model has tagged `mBodies` data that the current parser understands for every target, Wardrobe VII derives three choices from that source model. The bundled Heavy Bust variants are independent source assets and do not receive derived profiles:
 
 | Current label | Legacy label | Change |
 |---|---|---|
@@ -41,7 +49,7 @@ Some costumes contain multiple detected character rigs. A candidate model must c
 
 This compatibility check is based on target character IDs and the game's shared Tifa breast-physics target. It is not a full skeleton-bone equivalence proof. In-game testing is still required for every character/profile family claimed as supported.
 
-The inventory discovers IoStore physics models in both the active `~mods` folder and Wardrobe VII's disabled-mod folder. A `ZZ-` prefix is not reserved; only Wardrobe VII's own body-physics and generated-model output folders are excluded. This allows source models installed with common load-order prefixes to appear in the model chooser. An enabled source still has to be turned off before it can be assigned per costume.
+The inventory discovers bundled models, imported models, and IoStore physics models in both the active `~mods` folder and Wardrobe VII's disabled-mod folder. A `ZZ-` prefix is not reserved; only Wardrobe VII's own body-physics and generated-model output folders are excluded. This allows source models installed with common load-order prefixes to appear in the model chooser. An enabled source still has to be turned off before it can be assigned per costume.
 
 ## Assignment precedence and persistence
 
@@ -60,7 +68,7 @@ WardrobeVII.exe physics-default Tifa <model name or ID>
 
 The command:
 - Resolves the character to its `PC####` ID.
-- Requires exactly one matching installed model.
+- Requires exactly one matching available model.
 - Refuses a model that is globally enabled.
 - Applies the model to current costumes for that character.
 - Preserves explicit costume overrides, including assignments recorded by versions before assignment scopes were added.
@@ -99,7 +107,7 @@ Reset one or more explicit costume overrides to the saved character default:
 WardrobeVII.exe physics-model inherit <costume names>
 ```
 
-The GUI's **Physics model…** dialog also offers **Inherit — use the saved character default**. Each costume resolves its own character ID and saved default. If no character default exists, inheritance restores the original physics. If a saved default's source model is no longer installed, the operation fails without changing the costume.
+The GUI's **Physics model…** dialog also offers **Inherit — use the saved character default**. Each costume resolves its own character ID and saved default. If no character default exists, inheritance restores the original physics. If a saved default's source model is no longer available, the operation fails without changing the costume.
 
 ### Restore original
 
@@ -129,6 +137,7 @@ Do not conflate “restore original” with “inherit character default”: res
 
 ```text
 WardrobeVII.exe physics-models
+WardrobeVII.exe physics-import "<.utoc, folder, or .zip>"
 WardrobeVII.exe physics-model "<profile label or ID>" <costume names>
 WardrobeVII.exe physics-model inherit <costume names>
 WardrobeVII.exe physics-model default <costume names>
@@ -139,7 +148,7 @@ WardrobeVII.exe physics-apply-defaults
 WardrobeVII.exe physics-defaults
 ```
 
-Natural, Enhanced and Advanced identify derived profile variants discovered from a source model; they are not universal built-in assets independent of installed source mods. Use the exact ID printed by `physics-models` if labels are ambiguous.
+Natural, Enhanced and Advanced identify derived profile variants discovered from supported source models. They are distinct from the three bundled Heavy Bust source assets. Use the exact ID printed by `physics-models` if labels are ambiguous.
 
 ## Known limitations
 

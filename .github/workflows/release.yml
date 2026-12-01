@@ -53,7 +53,19 @@ jobs:
             'physics/targets.json',
             'physics/z_WardrobePhysics_P.pak',
             'physics/z_WardrobePhysics_P.ucas',
-            'physics/z_WardrobePhysics_P.utoc'
+            'physics/z_WardrobePhysics_P.utoc',
+            'physics/models/heavy_bust_tifa/model.json',
+            'physics/models/heavy_bust_tifa/z_HeavyBustTifa_P.pak',
+            'physics/models/heavy_bust_tifa/z_HeavyBustTifa_P.ucas',
+            'physics/models/heavy_bust_tifa/z_HeavyBustTifa_P.utoc',
+            'physics/models/heavy_bust_big/model.json',
+            'physics/models/heavy_bust_big/z_HeavyBustBig_P.pak',
+            'physics/models/heavy_bust_big/z_HeavyBustBig_P.ucas',
+            'physics/models/heavy_bust_big/z_HeavyBustBig_P.utoc',
+            'physics/models/heavy_bust_huge/model.json',
+            'physics/models/heavy_bust_huge/z_HeavyBustHuge_P.pak',
+            'physics/models/heavy_bust_huge/z_HeavyBustHuge_P.ucas',
+            'physics/models/heavy_bust_huge/z_HeavyBustHuge_P.utoc'
           )
           foreach ($file in $required) {
             if (-not (Test-Path $file -PathType Leaf)) { throw "Required release file missing: $file" }

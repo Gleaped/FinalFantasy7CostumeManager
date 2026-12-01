@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.12 – Managed physics model library
+
+- Bundle the three creator-authored Heavy Bust physics variants for assignment to costumes across all characters.
+- Add the Physics models manager for bundled/imported sources, global source toggling and unused-copy cleanup.
+- Import isolated physics-only IoStore models from a `.utoc`, folder or `.zip` archive; prevent source removal while assignments use it.
+- Include model-library payload checks in the Windows release workflow.
+
 ## 1.6.11 – Shared Tifa physics compatibility
 
 - Allow Tifa's shared breast-physics target to be assigned to costumes for other characters.

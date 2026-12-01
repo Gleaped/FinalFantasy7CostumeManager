@@ -16,7 +16,8 @@ turns Rebirth and Remake mods off and on.
     WardrobeVII.bat versions                 DressCode, Reunion Mod Loader, Mesh Patcher, BodySliders versions
     WardrobeVII.bat convert-folder <folder>  convert every Remake mod in a folder of downloads
     WardrobeVII.bat physics-update           bring body physics on patched costumes up to date
-    WardrobeVII.bat physics-models           list installed physics models and intensity profiles
+    WardrobeVII.bat physics-models           list bundled, imported and installed physics models
+    WardrobeVII.bat physics-import <source>   import isolated physics-only IoStore models
     WardrobeVII.bat physics-model <model>    select a model/profile, inherit a character default, or restore original
     WardrobeVII.bat physics-default <character> <model>  set a character's default physics model
     WardrobeVII.bat physics-apply-defaults   apply saved character defaults to current costumes
@@ -49,7 +50,7 @@ if os.name == "nt":
         _Popen_init(self, *a, **kw)
     subprocess.Popen.__init__ = _quiet_popen_init
 
-VERSION = "1.6.11"
+VERSION = "1.6.12"
 APP_NAME = "Wardrobe VII"
 APP_TAGLINE = "FF7 Costume Manager"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -873,9 +874,71 @@ def _remove_unused_model_container(model_id):
     if any(v.get("kind") == "physics_model" and v.get("model_id") == model_id
            for v in manifest().values()):
         return
+    import physics as phys
     path = os.path.join(GAME, "End", "Content", "Paks", "~mods",
-                        "ZZ-WardrobeVII Physics Models", model_id)
+                        phys.MODEL_CONTAINER_DIR, model_id)
     if os.path.isdir(path): shutil.rmtree(path)
+
+
+def cleanup_unused_physics_models(log=print):
+    """Remove orphaned Wardrobe VII model copies that have no costume assignments."""
+    import physics as phys
+    root = os.path.join(GAME, "End", "Content", "Paks", "~mods", phys.MODEL_CONTAINER_DIR)
+    if not os.path.isdir(root):
+        return 0
+    used = {record.get("model_id") for record in manifest().values()
+            if record.get("kind") == "physics_model" and record.get("model_id")}
+    removed = 0
+    for name in os.listdir(root):
+        if not re.fullmatch(r"[A-Za-z0-9_]+", name) or name in used:
+            continue
+        path = os.path.join(root, name)
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+            removed += 1
+            log(f"Removed unused physics model copy {name}")
+    return removed
+
+
+def toggle_physics_model_source(model, enabled, log=print):
+    """Turn an installed global physics source container on or off."""
+    import manage
+    if model.get("source_kind") != "installed":
+        raise WardrobeError("only installed global source models can be toggled")
+    if bool(model.get("enabled")) == bool(enabled):
+        raise WardrobeError(f"{model['label']} is already {'on' if enabled else 'off'} globally")
+    return manage.set_enabled(dict(model, kind="replacer"), enabled, log)
+
+
+def remove_imported_physics_model(source_model_id, log=print, models=None):
+    """Remove an imported source model unless an assigned costume still uses it."""
+    import physics as phys
+    models = models if models is not None else phys.model_candidates(
+        GAME, log=log, include_profiles=False
+    )
+    model = next((candidate for candidate in models
+                  if candidate.get("source_model_id", candidate["id"]) == source_model_id), None)
+    if not model:
+        raise WardrobeError(f"physics model {source_model_id!r} is not available")
+    if model.get("source_kind") != "imported":
+        raise WardrobeError("only imported physics models can be removed")
+    if any(record.get("kind") == "physics_model"
+           and record.get("source_model_id", record.get("model_id")) == source_model_id
+           for record in manifest().values()):
+        raise WardrobeError("restore every costume using this model before removing it")
+    library = os.path.normcase(os.path.abspath(phys.MODEL_LIBRARY_DIR))
+    path = os.path.normcase(os.path.abspath(model.get("source_dir", "")))
+    try:
+        inside_library = os.path.commonpath((library, path)) == library
+    except ValueError:
+        inside_library = False
+    if not inside_library or path == library:
+        raise WardrobeError("the imported model path is outside Wardrobe VII's physics library")
+    if os.path.isdir(path):
+        shutil.rmtree(path)
+    cleanup_unused_physics_models(log)
+    log(f"Removed imported physics model {model['label']}")
+    return model
 
 
 def apply_physics_model(model_name, costume, log=print, cands=None, models=None, assignment_scope="costume_override"):
@@ -907,7 +970,7 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None,
         (m.get("profile") or {}).get("label", "").casefold(),
         (m.get("profile") or {}).get("legacy_label", "").casefold())]
     if not matches:
-        raise WardrobeError(f"no installed IoStore physics model matches {model_name!r} (see: {CMD} physics-models)")
+        raise WardrobeError(f"no available IoStore physics model matches {model_name!r} (see: {CMD} physics-models)")
     if len(matches) > 1:
         raise WardrobeError(f"{model_name!r} matches several physics models: " + ", ".join(m["name"] for m in matches))
     model = matches[0]
@@ -949,6 +1012,7 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None,
             label=f"{c['label']} ({model['name']})", character=c.get("character"),
             backup=backup, files=[os.path.relpath(path, c["path"]) for path in files],
             model_id=model["id"], model=model["name"], targets=targets,
+            source_model_id=model.get("source_model_id", model["id"]),
             assignment_scope=assignment_scope,
             time=time.strftime("%Y-%m-%d %H:%M"),
         ))
@@ -1002,7 +1066,7 @@ def set_character_physics_default(character, model_name, log=print):
                 (m.get("profile") or {}).get("legacy_label", "").casefold())]
     if len(matches) != 1:
         if not matches:
-            raise WardrobeError(f"No installed physics model matches {model_name!r}")
+            raise WardrobeError(f"No available physics model matches {model_name!r}")
         raise WardrobeError(f"{model_name!r} matches several models: " + ", ".join(m["label"] for m in matches))
     model = matches[0]
     if model.get("enabled"):
@@ -1615,15 +1679,17 @@ def main(argv=None):
     rt.add_argument("--redo", action="store_true", help="rebuild costumes that already had physics added (from the original backup)")
     rt.add_argument("--preset", help=f"also set this BodySliders preset or body type (see: {CMD} presets)")
     sub.add_parser("physics-update", help="update the body physics of costumes this tool converted (backed up first)")
-    sub.add_parser("physics-models", help="list installed physics models and intensity profiles")
-    pm = sub.add_parser("physics-model", help="select an installed physics model/profile for costumes")
+    sub.add_parser("physics-models", help="list bundled, imported and installed physics models")
+    pi = sub.add_parser("physics-import", help="import isolated physics-only models from .utoc, folder, or .zip")
+    pi.add_argument("source", help="model .utoc, folder containing .utoc files, or .zip mod archive")
+    pm = sub.add_parser("physics-model", help="select an available physics model/profile for costumes")
     pm.add_argument("model", help="model/profile name or ID, 'inherit' to use the character default, or 'default' to restore original")
     pm.add_argument("names", nargs="*", help="costume names; use --character or --all to select a group")
     pm.add_argument("--character", action="append", help="apply to all current costumes for this character (repeatable)")
     pm.add_argument("--all", action="store_true", help="apply to all current costumes with physics targets")
     pd = sub.add_parser("physics-default", help="set a character's default physics model; explicit costume overrides are preserved")
     pd.add_argument("character", help="character name, e.g. Tifa or Cloud")
-    pd.add_argument("model", help="installed, disabled physics model/profile name or ID")
+    pd.add_argument("model", help="available disabled physics model/profile name or ID")
     sub.add_parser("physics-apply-defaults", help="apply saved character defaults to current costumes, preserving explicit overrides")
     sub.add_parser("physics-defaults", help="show saved character physics defaults")
     sub.add_parser("presets", help="list the BodySliders presets and body types")
@@ -1676,7 +1742,8 @@ def main(argv=None):
                 import physics as phys
                 pool.extend(dict(model, kind="replacer", label=model["label"])
                             for model in phys.model_candidates(GAME)
-                            if model["enabled"] == (x.cmd == "off"))
+                            if model.get("source_kind") == "installed"
+                            and model["enabled"] == (x.cmd == "off"))
             mine = {k.lower(): v for k, v in installed().items() if not v.get("inplace") and v.get("game", "Rebirth") == "Rebirth"}
             for n in x.names:
                 manage.set_enabled(dict(mine[n.lower()], label=n) if n.lower() in mine else _find(n, pool), x.cmd == "on")
@@ -1764,12 +1831,22 @@ def main(argv=None):
             import physics
             models = physics.model_candidates(GAME, log=print)
             if not models:
-                print("No installed IoStore physics mods contain player physics targets.")
+                print("No bundled, imported, or installed IoStore physics models contain player physics targets.")
                 print("Legacy .pak-only mods can still be managed with add/on/off, but their targets cannot be listed here.")
             for model in models:
-                state = "on" if model["enabled"] else "off"
+                source_kind = model.get("source_kind")
+                state = ("on globally" if model["enabled"] else "off globally") if source_kind == "installed" else source_kind
                 outfits = ", ".join(t.split("/Model/", 1)[0].rsplit("/", 1)[-1] for t in model["targets"])
                 print(f"{state:<3} {model['label']:<44} {model['id']}  {', '.join(model['characters'])}: {outfits}")
+        elif x.cmd == "physics-import":
+            import physics
+            import zipfile
+            try:
+                imported = physics.import_physics_models(x.source, log=print)
+            except (OSError, RuntimeError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+                raise WardrobeError(str(exc)) from exc
+            for model in imported:
+                print(f"{model['name']}: {model['id']} ({len(model['targets'])} physics target(s))")
         elif x.cmd == "physics-model":
             _, failed = apply_physics_model_many(x.model, x.names, x.character, x.all)
             if failed: sys.exit(1)

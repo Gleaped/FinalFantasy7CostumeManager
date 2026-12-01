@@ -6,6 +6,7 @@ import sys
 import tempfile
 import types
 import unittest
+import zipfile
 from unittest import mock
 import numpy as np
 
@@ -45,6 +46,7 @@ def _load_physics_module():
 physics = _load_physics_module()
 import retrofit
 import wardrobe
+import manage
 
 
 class PhysicsProfileTests(unittest.TestCase):
@@ -120,6 +122,8 @@ class PhysicsProfileTests(unittest.TestCase):
 
             with mock.patch.object(physics.iostore, "Toc", side_effect=Toc), \
                  mock.patch.object(physics.rename, "read_packages", return_value=packages), \
+                 mock.patch.object(physics, "BUILTIN_MODEL_DIR", str(pathlib.Path(game) / "builtins")), \
+                 mock.patch.object(physics, "MODEL_LIBRARY_DIR", str(pathlib.Path(game) / "library")), \
                  mock.patch.object(physics, "_body_bounciness_fields",
                                    side_effect=lambda raw: [(0, 0.0)] if raw == b"cloud"
                                    else [(0, 0.65)] if raw == b"tifa" else []):
@@ -301,7 +305,9 @@ class PhysicsProfileTests(unittest.TestCase):
 
             with mock.patch.object(physics.iostore, "Toc", side_effect=Toc), \
                  mock.patch.object(physics.rename, "read_packages",
-                                   side_effect=lambda toc: active_packages if toc.path == str(active) else other_packages):
+                                   side_effect=lambda toc: active_packages if toc.path == str(active) else other_packages), \
+                 mock.patch.object(physics, "BUILTIN_MODEL_DIR", str(pathlib.Path(game) / "builtins")), \
+                 mock.patch.object(physics, "MODEL_LIBRARY_DIR", str(pathlib.Path(game) / "library")):
                 models = physics.model_candidates(game)
 
         self.assertEqual(len(models), 2)
@@ -343,7 +349,9 @@ class PhysicsProfileTests(unittest.TestCase):
 
             with mock.patch.object(physics.iostore, "Toc", side_effect=Toc), \
                  mock.patch.object(physics.rename, "read_packages",
-                                   side_effect=lambda toc: targets_by_path[toc.path]):
+                                   side_effect=lambda toc: targets_by_path[toc.path]), \
+                 mock.patch.object(physics, "BUILTIN_MODEL_DIR", str(pathlib.Path(game) / "builtins")), \
+                 mock.patch.object(physics, "MODEL_LIBRARY_DIR", str(pathlib.Path(game) / "library")):
                 models = physics.model_candidates(game)
 
         self.assertEqual(len(models), 3)
@@ -358,6 +366,163 @@ class PhysicsProfileTests(unittest.TestCase):
             model, {"character": "Cloud", "characters": ["Cloud"]}) for model in models))
         self.assertTrue(all(physics.model_available_for_costume(
             model, {"character": "Aerith", "characters": ["Aerith"]}) for model in models))
+
+    def test_bundled_heavy_bust_models_are_available_for_on_demand_assignment(self):
+        packages = {
+            "z_HeavyBustTifa_P.utoc": [
+                "/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM",
+                "/Game/Character/Player/PC0002_08_Tifa_CostaClothing/Model/PC0002_08_BNM",
+                "/Game/Character/Player/PC0002_09_Tifa_CostaClothing2/Model/PC0002_09_BNM",
+            ],
+            "z_HeavyBustBig_P.utoc": [
+                "/Game/Character/Player/PC0002_00_BNM",
+                "/Game/Character/Player/PC0002_08_BNM",
+                "/Game/Character/Player/PC0002_09_BNM",
+            ],
+            "z_HeavyBustHuge_P.utoc": [
+                "/Game/Character/Player/PC0002_00_BNM",
+                "/Game/Character/Player/PC0002_08_BNM",
+                "/Game/Character/Player/PC0002_09_BNM",
+            ],
+        }
+
+        class Toc:
+            def __init__(self, path): self.path = path
+            def close(self): pass
+
+        with mock.patch.object(physics.iostore, "Toc", side_effect=Toc), \
+             mock.patch.object(physics.rename, "read_packages", side_effect=lambda toc: {
+                 index: {"name": name} for index, name in enumerate(packages[os.path.basename(toc.path)])
+             }), \
+             mock.patch.object(physics, "_read_profile_baselines", return_value=None), \
+             mock.patch.object(physics, "MODEL_LIBRARY_DIR", os.path.join(ROOT, "missing-model-library")):
+            models = physics.model_candidates("unused-game", include_profiles=False)
+
+        bundled = [model for model in models if model["source_kind"] == "bundled"]
+        self.assertEqual({model["name"] for model in bundled}, {
+            "Heavy Bust - Tifa", "Heavy Bust - Big", "Heavy Bust - Huge",
+        })
+        self.assertTrue(all(not model["enabled"] and model["managed"] for model in bundled))
+        self.assertTrue(all(physics.model_available_for_costume(
+            model, {"character": "Cloud"}) for model in bundled))
+        self.assertEqual(len(models), 3)
+
+    def test_model_metadata_rejects_non_string_ids_and_names(self):
+        with tempfile.TemporaryDirectory() as temp:
+            metadata = pathlib.Path(temp) / "model.json"
+            for value in ({"schema": 1, "id": 123}, {"schema": 1, "name": ["Custom"]}):
+                metadata.write_text(json.dumps(value), encoding="utf-8")
+                with self.assertRaisesRegex(RuntimeError, "invalid physics model"):
+                    physics._load_model_metadata(temp)
+
+    def test_import_physics_model_from_utoc_and_zip_into_managed_library(self):
+        target = "/Game/Character/Player/PC0002_00_BNM"
+
+        class Toc:
+            def __init__(self, path): self.path = path
+            def close(self): pass
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            source = root / "source"; source.mkdir()
+            utoc = source / "z_Custom_P.utoc"; utoc.write_bytes(b"utoc")
+            ucas = source / "z_Custom_P.ucas"; ucas.write_bytes(b"ucas")
+            library = root / "library"
+            with mock.patch.object(physics.iostore, "Toc", side_effect=Toc), \
+                 mock.patch.object(physics.rename, "read_packages", return_value={1: {"name": target}}):
+                imported = physics.import_physics_models(str(utoc), str(library), log=lambda _: None)
+
+                self.assertEqual(imported[0]["name"], "Custom")
+                self.assertEqual((pathlib.Path(imported[0]["source_dir"]) / utoc.name).read_bytes(), b"utoc")
+                self.assertEqual((pathlib.Path(imported[0]["source_dir"]) / ucas.name).read_bytes(), b"ucas")
+                self.assertEqual(
+                    json.loads((pathlib.Path(imported[0]["source_dir"]) / "model.json").read_text())["id"],
+                    imported[0]["id"],
+                )
+
+                archive = root / "another-model.zip"
+                with zipfile.ZipFile(archive, "w") as stream:
+                    stream.write(utoc, "Nested/z_Second_P.utoc")
+                    stream.write(ucas, "Nested/z_Second_P.ucas")
+                zipped = physics.import_physics_models(str(archive), str(library), log=lambda _: None)
+
+        self.assertEqual(len(zipped), 1)
+        self.assertEqual(zipped[0]["name"], "Second")
+        self.assertNotEqual(imported[0]["id"], zipped[0]["id"])
+
+    def test_import_rejects_mixed_content_and_missing_sidecars(self):
+        class Toc:
+            def __init__(self, path): self.path = path
+            def close(self): pass
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            utoc = root / "mixed.utoc"; utoc.write_bytes(b"toc")
+            (root / "mixed.ucas").write_bytes(b"ucas")
+            with mock.patch.object(physics.iostore, "Toc", side_effect=Toc), \
+                 mock.patch.object(physics.rename, "read_packages", return_value={
+                     1: {"name": "/Game/Character/Player/PC0002_00_BNM"},
+                     2: {"name": "/Game/Unrelated/Asset"},
+                 }):
+                with self.assertRaisesRegex(RuntimeError, "physics-only"):
+                    physics.import_physics_models(str(utoc), str(root / "library"), log=lambda _: None)
+
+            (root / "mixed.ucas").unlink()
+            with self.assertRaisesRegex(RuntimeError, "matching .ucas"):
+                physics.import_physics_models(str(utoc), str(root / "library"), log=lambda _: None)
+
+    def test_physics_model_manager_toggles_global_source_containers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            active = root / "game" / "End" / "Content" / "Paks" / "~mods" / "Physics"
+            disabled = root / "game" / "End" / "WardrobeVII_Disabled" / "~mods"
+            active.mkdir(parents=True)
+            utoc = active / "source.utoc"; utoc.write_bytes(b"toc")
+            for extension in (".ucas", ".pak"):
+                utoc.with_suffix(extension).write_bytes(extension.encode())
+            model = dict(source_kind="installed", enabled=True, utoc=str(utoc), label="Global Tifa source")
+
+            with mock.patch.multiple(manage, PAKS_MODS=str(active.parent), DIS_PAKS=str(disabled),
+                                     DISABLED=str(disabled.parent)), \
+                 mock.patch.object(manage, "vortex_of", return_value=None):
+                moved = wardrobe.toggle_physics_model_source(model, False, log=lambda _: None)
+
+            self.assertFalse(utoc.exists())
+            self.assertTrue(pathlib.Path(moved).exists())
+            self.assertTrue(pathlib.Path(moved[:-5] + ".ucas").exists())
+            self.assertTrue(pathlib.Path(moved[:-5] + ".pak").exists())
+
+    def test_unused_model_cleanup_and_import_removal_respect_assignments(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            library = root / "library"
+            imported_dir = library / "Imported_Custom"
+            imported_dir.mkdir(parents=True)
+            source = imported_dir / "model.utoc"; source.write_bytes(b"source")
+            generated_root = root / "game" / "End" / "Content" / "Paks" / "~mods" / physics.MODEL_CONTAINER_DIR
+            used_copy = generated_root / "Imported_Custom"; used_copy.mkdir(parents=True)
+            orphan_copy = generated_root / "Orphan_Model"; orphan_copy.mkdir(parents=True)
+            model = dict(id="Imported_Custom", source_model_id="Imported_Custom", source_kind="imported",
+                         source_dir=str(imported_dir), label="Custom")
+            manifest_path = root / "installed.json"
+            with mock.patch.multiple(wardrobe, GAME=str(root / "game"), MANIFEST=str(manifest_path)), \
+                 mock.patch.object(physics, "MODEL_LIBRARY_DIR", str(library)), \
+                 mock.patch.object(physics, "model_candidates", return_value=[model]):
+                wardrobe.record_install("Costume (physics model)", {
+                    "kind": "physics_model", "model_id": "Imported_Custom", "source_model_id": "Imported_Custom",
+                })
+                with self.assertRaisesRegex(wardrobe.WardrobeError, "restore every costume"):
+                    wardrobe.remove_imported_physics_model("Imported_Custom", log=lambda _: None)
+
+                wardrobe._save_manifest({})
+                removed = wardrobe.remove_imported_physics_model(
+                    "Imported_Custom", log=lambda _: None, models=[model]
+                )
+
+            self.assertEqual(removed["id"], "Imported_Custom")
+            self.assertFalse(imported_dir.exists())
+            self.assertFalse(used_copy.exists())
+            self.assertFalse(orphan_copy.exists())
 
     def test_physics_model_assignment_replacement_and_reset_preserve_original_backup(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -7,7 +7,7 @@ A costume manager for **FINAL FANTASY VII REBIRTH** and **FINAL FANTASY VII REMA
 - Update Rebirth costumes made before patch 1.005 (they crash or show broken textures otherwise).
 - Convert Remake costume mods into Rebirth DressCode costumes, and port Rebirth costumes back to Remake.
 - Add body physics (chest, hips, thighs and belly, all or any of them) and BodySliders presets to installed Rebirth costumes.
-- Assign installed physics models per character or per costume, with Natural, Enhanced and Advanced derived intensity profiles where supported.
+- Manage global physics sources, import isolated models, and assign bundled Heavy Bust variants or other models per character/costume; unused generated copies are removed automatically.
 - Keep hair and cloth physics working when a Rebirth costume is ported to Remake.
 - Check that DressCode, the Reunion Mod Loader, Mesh Patcher and BodySliders are installed and current.
 
@@ -17,7 +17,7 @@ The games' own files are never changed. Everything the tool patches is backed up
 
 Get the ready-to-run package from the [Releases](../../releases) page, extract it anywhere, and double-click `WardrobeVII.exe`. Python is built in. The first run downloads the helper tools it needs (texconv, 7-Zip and a private .NET runtime), each checked against a fixed SHA-256.
 
-See [HELP.md](HELP.md) for the full guide and [PHYSICS_MODELS.md](PHYSICS_MODELS.md) for the physics-model architecture, compatibility rules, assignments and validation requirements.
+See [HELP.md](HELP.md) for the full guide and [PHYSICS_MODELS.md](PHYSICS_MODELS.md) for the physics-model library, compatibility rules, assignments and validation requirements.
 
 ## Requirements
 
@@ -63,11 +63,11 @@ Merging a pull request into `main` (or pushing directly to `main`) runs `.github
 | --- | --- |
 | `py\` | the tool: `wardrobe.py` (command line), `wardrobe_gui.py` (window) and `launcher.py` (the exe's entry point), plus the modules they use |
 | `reader\` | WardrobeReader, which reads and writes Unreal Engine packages through CUE4Parse |
-| `physics\` | the shared physics container installed alongside patched costumes |
+| `physics\` | shared body-physics container and bundled physics-model library |
 
 ## Legal
 
-Wardrobe VII is a fan-made tool and is not affiliated with or endorsed by Square Enix. It ships no game files apart from the small physics container described in THIRD_PARTY.txt, and no encryption keys. Only use it with games you own.
+Wardrobe VII is a fan-made tool and is not affiliated with or endorsed by Square Enix. It ships only the physics assets described in THIRD_PARTY.txt, and no encryption keys. Only use it with games you own.
 
 Licensed under the MIT License (see LICENSE). Third-party components keep their own licenses (see THIRD_PARTY.txt).
 

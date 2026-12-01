@@ -1,4 +1,5 @@
 import json
+import os
 import pathlib
 import struct
 import sys
@@ -28,6 +29,7 @@ def _load_physics_module():
     converter.splice_export = _unavailable_patcher_call
     meshformat = types.ModuleType("meshformat")
     meshformat.OLD = "old"
+    meshformat.ERR = "?"
     with mock.patch.dict(sys.modules, {
         "convert": converter,
         "meshformat": meshformat,
@@ -143,15 +145,15 @@ class PhysicsProfileTests(unittest.TestCase):
             ),
         )
 
-    def test_model_is_available_for_any_detected_character_rig(self):
+    def test_model_is_available_only_for_all_detected_character_rigs(self):
         model = dict(
             characters=["Tifa"],
             targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"],
         )
         self.assertTrue(physics.model_available_for_costume(model, {"characters": ["Tifa"]}))
-        self.assertTrue(physics.model_available_for_costume(
+        self.assertFalse(physics.model_available_for_costume(
             model, {"character": "Tifa", "characters": ["Tifa", "Cloud"]}))
-        self.assertTrue(physics.model_available_for_costume(model, {"character": "Cloud"}))
+        self.assertFalse(physics.model_available_for_costume(model, {"character": "Cloud"}))
         self.assertTrue(physics.model_available_for_costume(model, {"characters": []}))
         self.assertTrue(physics.model_available_for_costume(model, {}))
 
@@ -209,7 +211,7 @@ class PhysicsProfileTests(unittest.TestCase):
             cache_path.write_text(json.dumps({
                 "v": 9,
                 "mods": {
-                    str(utoc).lower(): {"sig": retrofit._sig(str(utoc)), "c": candidate},
+                    os.path.normcase(str(utoc)): {"sig": retrofit._sig(str(utoc)), "c": candidate},
                 },
             }), encoding="utf-8")
             messages = []
@@ -242,21 +244,17 @@ class PhysicsProfileTests(unittest.TestCase):
             physics._model_asset_path_for_reference(model, alternate, asset_paths),
             "/Game/WardrobeVII/PhysicsModels/TifaModel_a1/PC0002_00_BNM",
         )
-        self.assertEqual(
-            physics._model_asset_path_for_reference(model, cloud, asset_paths),
-            "/Game/WardrobeVII/PhysicsModels/TifaModel_a1/PC0002_00_BNM",
-        )
+        self.assertIsNone(physics._model_asset_path_for_reference(model, cloud, asset_paths))
 
-    def test_cross_character_reference_uses_a_model_physics_target(self):
+    def test_cross_character_reference_is_rejected(self):
         model = dict(
             id="TifaModel_a1",
             name="TifaModel",
             targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"],
         )
         reference = "/Game/Character/Player/PC0003_08_Aerith_CostaClothing2/Model/PC0003_08_BNM"
-        self.assertEqual(
+        self.assertIsNone(
             physics._model_asset_path_for_reference(model, reference, physics._model_asset_paths(model)),
-            "/Game/WardrobeVII/PhysicsModels/TifaModel_a1/PC0002_00_BNM",
         )
 
     def test_model_inventory_reports_supported_targets_and_disabled_state(self):
@@ -371,7 +369,7 @@ class PhysicsProfileTests(unittest.TestCase):
                 self.assertEqual(utoc.read_bytes(), b"original toc")
                 self.assertEqual(wardrobe.manifest(), {})
 
-    def test_physics_model_assignment_allows_cross_character_use(self):
+    def test_physics_model_assignment_rejects_cross_character_before_writing(self):
         with tempfile.TemporaryDirectory() as temp:
             root = pathlib.Path(temp)
             game = root / "game"
@@ -382,7 +380,7 @@ class PhysicsProfileTests(unittest.TestCase):
             utoc.write_bytes(b"original toc")
             ucas.write_bytes(b"original data")
             c = dict(name="CloudCostume", label="Cloud costume", path=str(costume), utoc=str(utoc),
-                     enabled=True, format="1.005", character=None, characters=[])
+                     enabled=True, format="1.005", character="Cloud", characters=["Cloud"])
             model = dict(name="TifaModel", id="TifaModel_a1", enabled=False, characters=["Tifa"],
                          targets=["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"])
 
@@ -401,11 +399,130 @@ class PhysicsProfileTests(unittest.TestCase):
                                      MANIFEST=str(root / "installed.json")), \
                  mock.patch.object(physics, "retarget_container", side_effect=stage_container) as retarget, \
                  mock.patch.object(physics, "ensure_model_container", side_effect=install_model):
-                wardrobe.apply_physics_model("TifaModel", c, log=lambda _: None, cands=[c], models=[model])
+                with self.assertRaisesRegex(wardrobe.WardrobeError, "no physics targets"):
+                    wardrobe.apply_physics_model("TifaModel", c, log=lambda _: None, cands=[c], models=[model])
 
-                retarget.assert_called_once()
-                self.assertEqual(utoc.read_bytes(), b"cross-character toc")
-                self.assertEqual(wardrobe.manifest()["CloudCostume (physics model)"]["model_id"], model["id"])
+                retarget.assert_not_called()
+                self.assertEqual(utoc.read_bytes(), b"original toc")
+                self.assertEqual(wardrobe.manifest(), {})
+
+    def test_profile_labels_keep_legacy_aliases(self):
+        self.assertEqual(
+            [(p["id"], p["label"], p["legacy_label"]) for p in physics.PHYSICS_INTENSITY_PROFILES],
+            [
+                ("realistic", "Natural", "Realistic (low)"),
+                ("medium", "Enhanced", "Medium"),
+                ("high", "Advanced", "High"),
+            ],
+        )
+
+    def test_character_physics_defaults_round_trip(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = pathlib.Path(temp) / "physics_assignments.json"
+            with mock.patch.object(wardrobe, "PHYSICS_ASSIGNMENTS", str(path)):
+                wardrobe._save_physics_assignments({
+                    "schema_version": 1,
+                    "character_defaults": {
+                        "PC0002": {"model_id": "TifaModel_123", "label": "TifaModel - Enhanced"}
+                    },
+                })
+                self.assertEqual(
+                    wardrobe.character_physics_defaults()["PC0002"]["model_id"],
+                    "TifaModel_123",
+                )
+                self.assertTrue(path.is_file())
+                self.assertFalse(list(path.parent.glob(".physics_assignments_*.json")))
+
+    def test_character_default_preserves_explicit_and_legacy_overrides(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = pathlib.Path(temp) / "physics_assignments.json"
+            costumes = [
+                {"name": "TifaDefault", "label": "Tifa default", "character": "Tifa", "characters": ["Tifa"]},
+                {"name": "TifaOverride", "label": "Tifa override", "character": "Tifa", "characters": ["Tifa"]},
+                {"name": "TifaLegacyOverride", "label": "Tifa legacy override",
+                 "character": "Tifa", "characters": ["Tifa"]},
+            ]
+            model = {
+                "name": "TifaModel", "label": "TifaModel - Enhanced", "id": "TifaModel_123",
+                "enabled": False, "characters": ["Tifa"],
+                "profile": {"label": "Enhanced", "legacy_label": "Medium"},
+                "targets": ["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"],
+            }
+            applied = []
+
+            def existing(c):
+                if c["name"] == "TifaOverride":
+                    return {"assignment_scope": "costume_override"}
+                if c["name"] == "TifaLegacyOverride":
+                    return {"model_id": "OldModel"}
+                return None
+
+            def apply(model_id, costume, *args, **kwargs):
+                applied.append((model_id, costume["name"], kwargs.get("assignment_scope")))
+
+            with mock.patch.object(wardrobe, "PHYSICS_ASSIGNMENTS", str(path)), \
+                 mock.patch.object(wardrobe, "retrofit_candidates", return_value=costumes), \
+                 mock.patch.object(physics, "model_candidates", return_value=[model]), \
+                 mock.patch.object(wardrobe, "_physics_model_record", side_effect=existing), \
+                 mock.patch.object(wardrobe, "apply_physics_model", side_effect=apply):
+                done, failed, skipped = wardrobe.set_character_physics_default(
+                     "Tifa", "Enhanced", log=lambda _msg: None)
+
+            self.assertEqual([c["name"] for c in done], ["TifaDefault"])
+            self.assertEqual(failed, [])
+            self.assertEqual(
+                [c["name"] for c in skipped],
+                ["TifaOverride", "TifaLegacyOverride"],
+            )
+            self.assertEqual(applied, [("TifaModel_123", "TifaDefault", "character_default")])
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["character_defaults"]["PC0002"]["model_id"], "TifaModel_123")
+
+    def test_apply_saved_defaults_preserves_legacy_assignments(self):
+        costume = {"name": "TifaLegacy", "label": "Tifa legacy", "character": "Tifa",
+                   "characters": ["Tifa"]}
+        model = {
+            "id": "TifaModel_123", "enabled": False,
+            "targets": ["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"],
+        }
+        with mock.patch.object(wardrobe, "character_physics_defaults",
+                               return_value={"PC0002": {"model_id": "TifaModel_123"}}), \
+             mock.patch.object(wardrobe, "retrofit_candidates", return_value=[costume]), \
+             mock.patch.object(physics, "model_candidates", return_value=[model]), \
+             mock.patch.object(wardrobe, "_physics_model_record", return_value={"model_id": "OldModel"}), \
+             mock.patch.object(wardrobe, "apply_physics_model") as apply:
+            done, failed = wardrobe.apply_character_physics_defaults(log=lambda _msg: None)
+        self.assertEqual((done, failed), ([], []))
+        apply.assert_not_called()
+
+    def test_inherit_uses_saved_character_default(self):
+        costume = {"name": "TifaCostume", "label": "Tifa costume", "character": "Tifa",
+                   "characters": ["Tifa"]}
+        models = [{"id": "TifaModel_123"}]
+        with mock.patch.object(wardrobe, "character_physics_defaults",
+                               return_value={"PC0002": {"model_id": "TifaModel_123"}}), \
+             mock.patch.object(physics, "model_candidates", return_value=models), \
+             mock.patch.object(wardrobe, "apply_physics_model", return_value=costume) as apply:
+            result = wardrobe.inherit_character_physics_model(
+                costume, log=lambda _msg: None, cands=[costume], models=models)
+        self.assertIs(result, costume)
+        apply.assert_called_once_with("TifaModel_123", costume, mock.ANY, [costume], models,
+                                      assignment_scope="character_default")
+
+    def test_inherit_without_saved_default_restores_original(self):
+        costume = {"name": "TifaCostume", "label": "Tifa costume", "character": "Tifa",
+                   "characters": ["Tifa"]}
+        with mock.patch.object(wardrobe, "character_physics_defaults", return_value={}), \
+             mock.patch.object(wardrobe, "apply_physics_model", return_value=costume) as apply:
+            wardrobe.inherit_character_physics_model(
+                costume, log=lambda _msg: None, cands=[costume])
+        apply.assert_called_once_with("default", costume, mock.ANY, [costume], None,
+                                      assignment_scope="character_default")
+
+    def test_character_name_resolves_to_stable_player_id(self):
+        self.assertEqual(wardrobe._character_id("Tifa"), "PC0002")
+        self.assertEqual(wardrobe._character_id("PC0002"), "PC0002")
+        self.assertEqual(wardrobe._character_id("Red XIII"), "PC0004")
 
     def test_smooth_radial_falloff_is_bounded_and_monotonic(self):
         d = np.array([0.0, 6.0, 10.0, 17.0, 30.0])

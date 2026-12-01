@@ -90,7 +90,7 @@ jobs:
           $root = Join-Path $PWD 'release/WardrobeVII'
           New-Item -ItemType Directory -Force -Path $root | Out-Null
           Copy-Item 'dist/WardrobeVII.exe' $root
-          Copy-Item 'HELP.md','README.md','PHYSICS_TUNING_1.6.7.md','THIRD_PARTY.txt','LICENSE','WardrobeVII.bat' $root
+          Copy-Item 'HELP.md','README.md','PHYSICS_MODELS.md','CHANGELOG.md','PHYSICS_TUNING_1.6.7.md','THIRD_PARTY.txt','LICENSE','WardrobeVII.bat' $root
           Copy-Item 'physics' (Join-Path $root 'physics') -Recurse
           $readerDest = Join-Path $root 'reader/bin/Release/net10.0'
           New-Item -ItemType Directory -Force -Path $readerDest | Out-Null

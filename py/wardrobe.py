@@ -267,7 +267,7 @@ def components():
         "Install it into End\\Binaries\\Win64 with Vortex or by hand", NEXUS["Mesh Patcher"])
     import crashguard
     cg = crashguard.status(GAME)
-    add("crashguard", "patch", "Costume-change crash fix", cg == "ok",
+    add("crashguard", "patch", "Costume-change and weapon-swap crash fix", cg == "ok",
         {"ok": "on (UE4SS mod CrashGuard)", "game-updated": "not available for this game version"}.get(cg, cg),
         {"game-updated": "The game was updated, so the fix can't be applied safely; check for a newer Wardrobe VII",
          "no-ue4ss": "Needs UE4SS, which comes with most Rebirth mod setups",
@@ -1779,7 +1779,7 @@ def _download(key, dest_dir, log):
 
 def setup(log=print, aes=True, remake_cache=True):
     """Set up everything Wardrobe VII can by itself, for the features this PC can use:
-    the tools it downloads (each checked against a fixed SHA-256), the costume-change crash fix,
+    the tools it downloads (each checked against a fixed SHA-256), the costume-change and weapon-swap crash fix,
     1.005 updates of outdated DressCode templates, the shared body-physics container, the body
     presets, and a copy of the Remake character files when Remake is installed.
     Game mods from Nexus Mods (DressCode, Mesh Patcher, templates) need the user's own download;
@@ -1811,9 +1811,9 @@ def setup(log=print, aes=True, remake_cache=True):
         cg = crashguard.status(GAME)
         if cg in ("missing", "stale", "off"):
             try: crashguard.install(GAME, BACKUPS, log)
-            except (OSError, RuntimeError) as e: log(f"Warning: the costume-change crash fix could not be installed ({e})")
+            except (OSError, RuntimeError) as e: log(f"Warning: the crash fix could not be installed ({e})")
         elif cg == "no-ue4ss":
-            log("Note: the costume-change crash fix needs UE4SS, which is not installed; skipped")
+            log("Note: the crash fix needs UE4SS, which is not installed; skipped")
         if os.path.isdir(os.path.join(PATCHER, "meshedit")):
             try:
                 update_templates(log)
@@ -1882,6 +1882,8 @@ def main(argv=None):
     tr.add_argument("--name", help="output name (default: from the folder name)")
     tr.add_argument("--out", default=OUT, help=f"output folder (default {OUT})")
     tr.add_argument("--install", action="store_true", help="copy into Remake's Paks\\~mods (backs up any existing copy first)")
+    tr.add_argument("--mode", choices=("standard", "outfit_manager"), default="standard",
+                    help="outfit_manager: add bust physics in the layout Outfit Manager (Nexus FF7 Remake mod 2289) uses")
     sc = sub.add_parser("scan", help="flag which costumes need the Remake cache")
     sc.add_argument("paths", nargs="+", help=".pak / archive files or folders of them")
     ad = sub.add_parser("add", help="install a downloaded costume (DressCode, ~mods replacer, or Remake mod)")
@@ -1973,7 +1975,7 @@ def main(argv=None):
             run(x.source, x.character, x.look, x.name, x.display, x.install, x.mesh, x.out, x.cap, physics=x.phys,
                 regions=parse_regions(x.regions))
         elif x.cmd == "to-remake":
-            import rb2rm; rb2rm.port(x.source, x.character, x.mesh, x.name, x.out, x.install)
+            import rb2rm; rb2rm.port(x.source, x.character, x.mesh, x.name, x.out, x.install, mode=x.mode)
         elif x.cmd == "scan":
             scan(x.paths)
         elif x.cmd == "add":

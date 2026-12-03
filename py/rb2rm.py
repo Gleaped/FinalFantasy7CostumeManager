@@ -534,7 +534,9 @@ def cell_pixels(src, cell, suf, region, rect, pad):
 # ------------------------------------------------------------------ the port
 OUTPUT_MODES = {
     "standard": "Standard: replaces the character's standard outfit",
+    "outfit_manager": "Standard, with Outfit Manager bust physics (Nexus FF7 Remake mod 2289)",
 }
+CHEST = re.compile(r"^(C_Spine_[a-d]|[LR]_(Bust|Breast|Pectoral)\w*)$", re.I)
 
 
 def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install=False, log=print, mode="standard"):
@@ -565,6 +567,16 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     vm = remakemesh.parse(vexp)
     slots = remake_slots(folder, P, vm)
     rnames, rparents = remake_bones(P, vm)
+    bust = None
+    if mode == "outfit_manager":
+        import bustphysics
+        names6 = bustphysics.bone_names()
+        if bustphysics.has_bones(rnames):
+            bust = {n: rnames.index(n) for n in names6}
+            log(f"Bust physics: {char}'s Remake skeleton already has the Outfit Manager bust bones; using them")
+        else:
+            bust = bustphysics.add_bones(vm, dict(zip(names6, P.add_names(names6))), rnames, rparents)
+            log("Bust physics: added " + ", ".join(names6) + " (Outfit Manager layout)")
     rworld = remake_world(vm, rparents)
 
     # --- Rebirth parts
@@ -749,6 +761,19 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     B[uvv[keep], rank[keep]] = ub[keep]; Wf[uvv[keep], rank[keep]] = sw[keep]
     tot = Wf.sum(1); empty = tot <= 0
     Wf[empty, 0] = 1; tot[empty] = 1
+    if bust:
+        import bustphysics
+        Wf = Wf / tot[:, None]; tot = np.ones(nv)
+        a_bones = {sd: bust[f"{sd}_Breast_a_Phy"] for sd in bustphysics.SIDES}
+        if np.isin(B, list(a_bones.values())).any():
+            log("Bust physics: the costume already weights the bust bones; kept its weights")
+        else:
+            vpos = np.asarray(rb["pos"], np.float64)
+            centers = {sd: bustphysics.surface_center(vpos, rworld[bust[f"{sd}_Breast_a_Phy"]], rworld[bust[f"{sd}_Breast_b_Phy"]])
+                       for sd in bustphysics.SIDES}
+            chest = {i for i, n in enumerate(rnames) if CHEST.match(n) and i not in bust.values()}
+            n_ = bustphysics.add_weights(B, Wf, vpos, centers, a_bones, chest)
+            log(f"Bust physics: {n_} vertices follow the bust bones")
     Wq = np.floor(Wf / tot[:, None] * 255).astype(np.int64)
     Wq[:, 0] += 255 - Wq.sum(1)
 
@@ -806,6 +831,17 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     P.set_export_size(P.main_export(), P.exports[P.main_export()]["serial_size"] + len(uexp) - len(vexp))
     mrel = rel + f"Model/{pc}_00"
     files[mrel + ".uasset"] = bytes(P.data); files[mrel + ".uexp"] = uexp
+    if bust:
+        import bustphysics, remakebnm
+        bua = os.path.join(folder, "Model", f"{pc}_00_BNM.uasset")
+        if not os.path.isfile(bua): raise WardrobeError(f"the Remake cache has no {pc}_00_BNM; cache Remake again with models")
+        bnm = remakebnm.read_files(bua)
+        if bustphysics.has_solver(bnm):
+            log(f"Bust physics: {pc}_00_BNM already has a Bust solver; kept the game's own")
+        else:
+            bustphysics.add_solver(bnm)
+            files[mrel + "_BNM.uasset"], files[mrel + "_BNM.uexp"] = remakebnm.save(bnm)
+            log(f"Bust physics: added the Bust solver to {pc}_00_BNM")
     dot = normal_check(chk)
     log(f"Mesh: {nv} vertices, {len(secs)} sections, {len(act)} active bones; normal check {dot:+.2f} (vanilla is about -0.7)")
 
@@ -815,7 +851,7 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     os.makedirs(od, exist_ok=True)
     for f in glob.glob(os.path.join(od, "*.pak")): os.remove(f)
     pak = pakv4.write(os.path.join(od, f"zzz{name}_P.pak"), MOUNT, files)
-    json.dump(dict(tool="WardrobeVII", game="Remake", source=os.path.abspath(source), character=char,
+    json.dump(dict(tool="WardrobeVII", game="Remake", source=os.path.abspath(source), character=char, mode=mode,
                    replaces=f"{pc}_00 ({char}'s standard outfit)", time=time.strftime("%Y-%m-%d %H:%M")),
               open(os.path.join(od, wardrobe.MARKER), "w", encoding="utf-8"), indent=1)
     log(f"Output: {pak} ({os.path.getsize(pak) / 1e6:.1f} MB, {len(files)} files, {time.time() - t0:.0f} s)")

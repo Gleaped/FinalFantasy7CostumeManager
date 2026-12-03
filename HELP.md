@@ -143,6 +143,8 @@ Wardrobe VII ships six BodySliders presets, three for women and three for men:
 
 **Rebirth to Remake.** Right-click a Rebirth costume and choose **Convert to Remake**. Remake has no DressCode, so the port replaces the character's standard outfit. Turn it off on the Remake list to get the normal outfit back. The port builds on your own Remake files, so it needs the Remake cache (Setup creates it when Remake is installed).
 
+**Outfit Manager bust physics.** In the Convert to Remake window, the output **Standard, with Outfit Manager bust physics** also adds bust physics in the layout Outfit Manager (Nexus FF7 Remake mod 2289) uses: a `L/R_Breast_Spo` → `_a_Phy` → `_b_Phy` bone chain under `C_Spine_d`, a soft skin-weight layer on the chest, and a "Bust" solver in the outfit's physics asset. Outfit Manager's bounce levels then work on the ported costume. The port's .pak can also be renamed to .ompak for Outfit Manager to load. On the command line: `to-remake <costume> --mode outfit_manager`.
+
 Hair and cloth physics keep working in the port: each Rebirth physics bone is moved onto the nearest bone Remake simulates for that outfit, on the same side of the body. Body physics follows the same rule.
 
 ## Setup
@@ -152,7 +154,7 @@ Hair and cloth physics keep working in the port: each Rebirth physics bone is mo
 **What each feature needs.** The list is grouped by feature, so you can see what you need for the parts you use:
 
 - **Manage Rebirth costumes** (list, install, turn on and off, uninstall): only the game.
-- **Update, physics and stability fixes**: FFVII Rebirth Mesh Patcher, and the costume-change crash fix.
+- **Update, physics and stability fixes**: FFVII Rebirth Mesh Patcher, and the crash fix for costume changes and weapon swaps (needs UE4SS).
 - **Convert Remake costumes to Rebirth**: the Reunion Mod Loader, DressCode, the Intergrade template for each character you convert, and texconv.
 - **Convert Rebirth costumes to Remake**: Remake itself, and the Remake character files copied from your own install.
 - **Optional extras**: BodySliders for body presets, and 7-Zip for .rar and .7z downloads (.zip needs nothing).

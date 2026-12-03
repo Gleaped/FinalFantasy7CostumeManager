@@ -7,6 +7,10 @@ Wardrobe VII bundles these third-party components in reader\bin. Each keeps its 
   Blake3 (Apache 2.0 / CC0), and the other NuGet packages CUE4Parse depends on, each under
   the license on its NuGet page.
 
+Used from your own install, not bundled:
+- FFVII Rebirth Mesh Patcher (MIT, per its README) https://www.nexusmods.com/finalfantasy7rebirth/mods/2217
+  Wardrobe VII loads its library from the game folder for 1.005 updates, physics and stability checks.
+
 Downloaded by Setup only when a feature you use needs them (not bundled), each checked against a fixed SHA-256:
 - texconv, DirectXTex (MIT) https://github.com/microsoft/DirectXTex
 - 7-Zip (LGPL) https://www.7-zip.org

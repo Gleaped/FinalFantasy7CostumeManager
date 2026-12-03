@@ -19,7 +19,20 @@ Three models are bundled. All three work for every character:
 
 All three are tuned to keep side-to-side sway low and to put most of the motion into the vertical bounce. They target the shared `PC0002` body-physics asset, which Rebirth uses for every character's costumes, so they can be assigned to any costume.
 
-The tuning is applied when a model is assigned: Wardrobe VII edits the copy it installs, using the `tuning` rules in the model's `model.json`, and never changes the bundled files. The rules lower the movement-driven (fictitious) forces and the sideways cone limit, stiffen the cone, and raise bounciness and gravity scale on the chest bodies only.
+The tuning is applied when a model is assigned: Wardrobe VII edits the copy it installs, using the `tuning` rules in the model's `model.json`, and never changes the bundled files. The rules only touch the chest bodies and their cone links:
+
+| Setting | Change | Effect |
+| --- | --- | --- |
+| `mActorFictitiousForce` | × 0.75 | less swing from running and stopping |
+| `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.5 | less swing when the character turns |
+| `mActorTransDrag` | × 1.3 (up to 0.4) | less lag behind sideways movement |
+| Cone `mLimitZ` | × 0.7 | a narrower sideways swing |
+| Cone `mLimitY` | × 1.15 (up to 30) | a wider up-and-down swing |
+| `m_Bounciness` | × 1.3 (up to 0.85) | more bounce |
+| `m_ParkRate` | × 0.85 | slower to settle |
+| `mGravityScale` | × 1.1 | more weight |
+
+Bonamik is Y-up. Which cone axis is sideways was read from the shipped values, where the wider limit is the up-and-down one; check it in game.
 
 Models assigned under their earlier names keep working: saved assignments and character defaults are mapped to the current names.
 

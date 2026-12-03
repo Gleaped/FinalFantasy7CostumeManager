@@ -264,11 +264,13 @@ def _load_model_metadata(directory):
 
 def _check_tuning(tuning, path):
     """model.json "tuning": {"bodies": regex, "fields": {field: {scale, add, min, max}}}."""
-    ok = isinstance(tuning, dict) and isinstance(tuning.get("fields"), dict) and tuning["fields"]
+    ok = (isinstance(tuning, dict) and isinstance(tuning.get("fields"), dict) and tuning["fields"]
+          and isinstance(tuning.get("cones", {}), dict))
     if ok and tuning.get("bodies") is not None:
         try: re.compile(tuning["bodies"])
         except (re.error, TypeError): ok = False
-    for name, rule in (tuning.get("fields") or {}).items() if ok else ():
+    rules = list((tuning.get("fields") or {}).items()) + list((tuning.get("cones") or {}).items()) if ok else []
+    for name, rule in rules:
         if not isinstance(name, str) or not isinstance(rule, dict) or not set(rule) <= {"scale", "add", "min", "max", "only_dynamic"}:
             ok = False; break
         for k in ("scale", "add"):
@@ -282,7 +284,7 @@ def _check_tuning(tuning, path):
 
 def _tune_package(raw, tuning):
     import bonamik
-    return bonamik.tune(raw, tuning["fields"], select=tuning.get("bodies"))
+    return bonamik.tune(raw, tuning["fields"], select=tuning.get("bodies"), cones=tuning.get("cones"))
 
 
 def model_candidates(game, log=lambda s: None, include_profiles=True):

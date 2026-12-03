@@ -10,6 +10,9 @@ write. They are pointed at the function's return instead, one byte each. Nothing
 changes. The bytes are checked first, so after a game update that moves the function, the
 guard leaves everything alone and logs why.
 
+It also applies the weapon-swap / asset-load crash fix in loadguard.py (a null export read at
++794ec4 while a package finishes loading), from the same process.
+
 How it runs: a tiny UE4SS Lua mod (Mods/CrashGuard) starts `WardrobeVII.exe crashguard`
 when the game starts. The guard waits for ff7rebirth_.exe, applies the fix and exits.
 """
@@ -143,7 +146,14 @@ def run(logfile=None, wait=180):
     while time.time() < end:
         pid = _find_pid(k32, ps, wt)
         if pid:
-            log(f"game pid {pid}: costume-change crash fix {patch_process(pid, log)}"); return
+            log(f"game pid {pid}: costume-change crash fix {patch_process(pid, log)}")
+            try:
+                import loadguard
+                r = loadguard.patch_process(pid)
+            except Exception as e:
+                r = f"error: {e!r}"
+            log(f"game pid {pid}: weapon-swap/asset-load crash fix {r}")
+            return
         time.sleep(0.5)
     log("the game did not start in time; nothing done")
 
@@ -164,8 +174,8 @@ def _command():
 def _lua(cmd, logfile):
     q = lambda s: '"' + s + '"'
     line = " ".join(q(c) if (" " in c or "\\" in c) else c for c in cmd) + " --log " + q(logfile)
-    return ("-- Written by Wardrobe VII (Setup). Starts the costume-change crash fix when the game starts.\n"
-            "-- It patches one game function in memory only; no game file is changed. Turn off in mods.txt.\n"
+    return ("-- Written by Wardrobe VII (Setup). Starts the costume-change and weapon-swap crash fixes when the game starts.\n"
+            "-- They patch game code in memory only; no game file is changed. Turn off in mods.txt.\n"
             f"local cmd = [=[start \"\" /b {line}]=]\n"
             "local ok, err = pcall(os.execute, cmd)\n"
             "print(\"[CrashGuard] \" .. (ok and \"started\" or (\"could not start: \" .. tostring(err))) .. \"\\n\")\n")

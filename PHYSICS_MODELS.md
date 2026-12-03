@@ -19,6 +19,8 @@ Three models are bundled. All three work for every character:
 
 All three are tuned to keep side-to-side sway low and to put most of the motion into the vertical bounce. They target the shared `PC0002` body-physics asset, which Rebirth uses for every character's costumes, so they can be assigned to any costume.
 
+The tuning is applied when a model is assigned: Wardrobe VII edits the copy it installs, using the `tuning` rules in the model's `model.json`, and never changes the bundled files. The rules lower the movement-driven (fictitious) forces and the sideways cone limit, stiffen the cone, and raise bounciness and gravity scale on the chest bodies only.
+
 Models assigned under their earlier names keep working: saved assignments and character defaults are mapped to the current names.
 
 ## Imported and installed models

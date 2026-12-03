@@ -1020,5 +1020,20 @@ class LegacyModelNameTests(unittest.TestCase):
         self.assertEqual(physics_label("Builtin_HeavyBustBig"), "All Characters - Full")
 
 
+class BundledTuningTests(unittest.TestCase):
+    def test_bundled_models_carry_valid_tuning(self):
+        for name in ("natural", "full", "heavy"):
+            meta = physics._load_model_metadata(os.path.join(ROOT, "physics", "models", "all_characters_" + name))
+            self.assertEqual(meta["tuning"]["bodies"], "Breast")
+            self.assertLess(meta["tuning"]["fields"]["mActorFictitiousForce"]["scale"], 1.0)
+            self.assertGreater(meta["tuning"]["fields"]["m_Bounciness"]["scale"], 1.0)
+
+    def test_invalid_tuning_is_refused(self):
+        for bad in ({}, {"fields": {}}, {"fields": {"m_Mass": {"scale": "x"}}},
+                    {"fields": {"m_Mass": {"bogus": 1}}}, {"bodies": "(", "fields": {"m_Mass": {"scale": 1}}}):
+            with self.assertRaises(RuntimeError):
+                physics._check_tuning(bad, "model.json")
+
+
 if __name__ == "__main__":
     unittest.main()

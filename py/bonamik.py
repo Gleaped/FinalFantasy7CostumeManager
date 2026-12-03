@@ -137,18 +137,32 @@ def dump(raw):
     return exports
 
 
-def tune(raw, rules):
+def body_names(raw, z, fields):
+    """The name values of one body (its bone and body names), for selecting bodies by name."""
+    out = []
+    for t in fields.values():
+        if t["type"] == "NameProperty":
+            try: out.append(_value(raw, z, t) or "")
+            except (struct.error, IndexError, KeyError): pass
+    return [n for n in out if n and n != "None"]
+
+
+def tune(raw, rules, select=None):
     """Return raw with body float fields rescaled.
 
     rules: {field name: dict(scale=, add=, min=, max=, only_dynamic=True)}; a field named in rules
     but absent from a body is left alone. Vector fields take per-axis lists for scale/add.
     Bodies whose m_Bounciness is 0 (static anchors) are skipped unless only_dynamic is False.
+    select: a regular expression; only bodies with a name field matching it are edited.
     The edit keeps the package byte-for-byte except for the edited values.
     """
+    import re
+    pattern = re.compile(select, re.I) if select else None
     out = bytearray(raw)
     z = _zen().ZenPackage(raw)
     changed = 0
     for _, _, fields in bodies(raw, z):
+        if pattern and not any(pattern.search(n) for n in body_names(raw, z, fields)): continue
         bounce = fields.get("m_Bounciness")
         dynamic = bounce is None or struct.unpack_from("<f", raw, bounce["start"])[0] > 0.0
         for name, rule in rules.items():

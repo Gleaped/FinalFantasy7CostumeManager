@@ -256,7 +256,33 @@ def _load_model_metadata(directory):
     model_name = metadata.get("name")
     if model_name is not None and (not isinstance(model_name, str) or not model_name.strip()):
         raise RuntimeError(f"invalid physics model name in {path}")
+    tuning = metadata.get("tuning")
+    if tuning is not None:
+        _check_tuning(tuning, path)
     return metadata
+
+
+def _check_tuning(tuning, path):
+    """model.json "tuning": {"bodies": regex, "fields": {field: {scale, add, min, max}}}."""
+    ok = isinstance(tuning, dict) and isinstance(tuning.get("fields"), dict) and tuning["fields"]
+    if ok and tuning.get("bodies") is not None:
+        try: re.compile(tuning["bodies"])
+        except (re.error, TypeError): ok = False
+    for name, rule in (tuning.get("fields") or {}).items() if ok else ():
+        if not isinstance(name, str) or not isinstance(rule, dict) or not set(rule) <= {"scale", "add", "min", "max", "only_dynamic"}:
+            ok = False; break
+        for k in ("scale", "add"):
+            v = rule.get(k, 1.0 if k == "scale" else 0.0)
+            vals = v if isinstance(v, list) else [v]
+            if not vals or not all(isinstance(x, (int, float)) and math.isfinite(x) for x in vals):
+                ok = False
+    if not ok:
+        raise RuntimeError(f"invalid physics model tuning in {path}")
+
+
+def _tune_package(raw, tuning):
+    import bonamik
+    return bonamik.tune(raw, tuning["fields"], select=tuning.get("bodies"))
 
 
 def model_candidates(game, log=lambda s: None, include_profiles=True):
@@ -318,7 +344,7 @@ def model_candidates(game, log=lambda s: None, include_profiles=True):
                 enabled=enabled, source_kind=source_kind, managed=source_kind != "installed",
                 container=os.path.basename(u), label=model_name, targets=targets,
                 characters=characters, id=model_id, source_model_id=model_id,
-                _profile_baselines=profile_baselines,
+                tuning=metadata.get("tuning"), _profile_baselines=profile_baselines,
             ))
     counts = {}
     for model in found: counts[model["name"]] = counts.get(model["name"], 0) + 1
@@ -625,6 +651,9 @@ def _clone_model_container(model, out_dir):
                 )
                 for target in model["targets"]
             }
+        elif model.get("tuning"):
+            post_edit = {target.casefold(): functools.partial(_tune_package, tuning=model["tuning"])
+                         for target in model["targets"]}
         written = rename.rename_container(
             toc, redirects, toc.mount, _container_path_for(toc, packages), out_dir, base,
             container_name="WardrobeVII_Physics_Model_" + model["id"], quiet=True,

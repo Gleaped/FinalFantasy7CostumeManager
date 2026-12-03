@@ -49,7 +49,7 @@ class BustPhysicsTests(unittest.TestCase):
         n = bp.add_weights(B, W, pos, {"L": np.zeros(3)}, {"L": 9}, chest={1})
         self.assertEqual(n, 2)                                   # far vertex and non-chest vertex untouched
         self.assertAlmostEqual(W[0, list(B[0]).index(9)], 0.70)
-        self.assertAlmostEqual(W[1, list(B[1]).index(9)], 0.38)
+        self.assertAlmostEqual(W[1, list(B[1]).index(9)], 0.65)
         np.testing.assert_allclose(W.sum(1), 1.0)
         self.assertNotIn(9, B[2]); self.assertNotIn(9, B[3])
 

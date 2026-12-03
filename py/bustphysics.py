@@ -22,9 +22,10 @@ SPO = {
     "R": ((0.5637547, 0.46238342, 0.53147954, 0.43117484), (-0.778408, -11.897127, 0.6080723)),
 }
 TIP = 22.0
-# radial falloff of the a_Phy weight (cm from the breast centre -> weight)
+# radial falloff of the a_Phy weight (cm from the breast centre -> weight). The centre sits about 3 cm
+# inside the surface, so the front of the chest gets about 0.65, close to vanilla Remake Tifa.
 FALLOFF_D = np.array([0.0, 1.0, 3.0, 5.0, 7.0, 10.0, 12.0])
-FALLOFF_W = np.array([0.70, 0.68, 0.38, 0.19, 0.07, 0.03, 0.0])
+FALLOFF_W = np.array([0.70, 0.70, 0.65, 0.45, 0.22, 0.06, 0.0])
 RADIUS = 12.0
 
 SOLVER = {"GroupName": "Bust", "IsEnable": 1, "IsUseConeSEQ": 1, "IsEnableDraw": 0, "ColIter": 1, "ConsIter": 0,

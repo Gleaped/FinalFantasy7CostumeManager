@@ -1,8 +1,19 @@
 # Changelog
 
+## 1.7.0 – One costume page
+
+- Everything you do to a costume is on the Costumes page's right-click menu: turn on or off, check stability, update to 1.005, body physics, physics model, body preset, convert to the other game, restore original files and uninstall. The Installed, conversion, physics-model and cache pages are gone.
+- New stability checks flag costumes likely to crash or fail to load: 1.004 meshes, missing or truncated container files, data past the end of the .ucas, bundled copies of the mod loader's files, templates still in the 1.004 format, missing physics containers or models, weapons given body physics, and mods that replace the same outfit or supply the same character files. **Check stability** reads the selected costumes in full; `WardrobeVII.exe stability` does the same from the command line.
+- Downloads with several versions of a costume can install all of them at once.
+- Setup works per feature: it lists what each feature needs and downloads only what is missing. Plain .zip downloads no longer need 7-Zip, and the release reader needs no separate .NET runtime.
+- Backups, caches and work files can be cleared from Setup. Clearing backups can keep the originals of costumes that are still patched.
+- Six bundled BodySliders presets, three for women and three for men, replace the earlier list. Setup can make them the only presets BodySliders lists.
+- The bundled physics models are renamed **All Characters - Natural**, **Full** and **Heavy**, and retuned for less side-to-side sway and more vertical bounce. Existing assignments and defaults follow the new names.
+- Nexus Mods API key support is removed; the Setup page links each mod for manual download.
+
 ## 1.6.12 – Managed physics model library
 
-- Bundle the three creator-authored Heavy Bust physics variants for assignment to costumes across all characters.
+- Bundle three creator-authored physics models for assignment to costumes across all characters.
 - Add the Physics models manager for bundled/imported sources, global source toggling and unused-copy cleanup.
 - Import isolated physics-only IoStore models from a `.utoc`, folder or `.zip` archive; prevent source removal while assignments use it.
 - Include model-library payload checks in the Windows release workflow.

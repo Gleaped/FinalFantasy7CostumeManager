@@ -1,9 +1,9 @@
 """
 Wardrobe VII, an FF7 Remake / Rebirth costume manager.
 
-Converts FF7 Remake costume mods to Rebirth DressCode costumes and back, updates costumes made
-before Rebirth 1.005, adds body physics and BodySliders presets to installed costumes, and
-turns Rebirth and Remake mods off and on.
+Installs, checks and manages costume mods for both games: finds costumes likely to crash, converts
+Remake costumes to Rebirth DressCode costumes and back, updates costumes made before Rebirth 1.005,
+adds body physics, physics models and body presets, and turns mods off and on.
 
     WardrobeVII.bat costumes [--all]         installed costumes: game format and physics status
     WardrobeVII.bat update [names] [--all]   update pre-1.005 costumes in place (originals backed up)
@@ -24,7 +24,8 @@ turns Rebirth and Remake mods off and on.
     WardrobeVII.bat physics-defaults         list saved character physics defaults
     WardrobeVII.bat installed                costumes this tool installed
     WardrobeVII.bat uninstall <name>         remove one (a copy goes to the backups folder)
-    WardrobeVII.bat setup                    download texconv, 7-Zip, .NET 10, numpy, AESDumpster
+    WardrobeVII.bat stability [names]        find costumes likely to crash or fail to load
+    WardrobeVII.bat setup                    set up what this PC's features need (downloads only what is missing)
     WardrobeVII.bat templates                installed DressCode templates and their looks
     WardrobeVII.bat check                    are all requirements present?
     WardrobeVII.bat help                     the full help page (HELP.md)
@@ -50,7 +51,7 @@ if os.name == "nt":
         _Popen_init(self, *a, **kw)
     subprocess.Popen.__init__ = _quiet_popen_init
 
-VERSION = "1.6.12"
+VERSION = "1.7.0"
 APP_NAME = "Wardrobe VII"
 APP_TAGLINE = "FF7 Costume Manager"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -58,6 +59,8 @@ FROZEN = getattr(sys, "frozen", False)              # running as WardrobeVII.exe
 ROOT = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(HERE)
 CMD = "WardrobeVII.exe" if FROZEN else "WardrobeVII.bat"   # how the help and messages name the tool
 if __doc__: __doc__ = __doc__.replace("WardrobeVII.bat", CMD)
+if HERE not in sys.path: sys.path.insert(0, HERE)
+from physics_names import canonical_id  # noqa: E402
 sys.path.insert(0, HERE)
 
 SETTINGS = os.path.join(ROOT, "settings.json")      # this PC only; never packaged
@@ -1151,6 +1154,32 @@ def remove_imported_physics_model(source_model_id, log=print, models=None):
     return model
 
 
+def stability_context():
+    """What the stability checks need to know about this install (see stability.check)."""
+    import physics
+    ctx = dict(container_status=physics.container_status(GAME),
+               models_dir=os.path.join(GAME, "End", "Content", "Paks", "~mods", physics.MODEL_CONTAINER_DIR))
+    try:
+        import meshformat as mf
+        ctx["templates_old"] = [ch for ch, d in templates(quick=True).items()
+                                for u in glob.glob(os.path.join(MODS, d, "Content", "Paks", "WindowsNoEditor", "*.utoc"))
+                                if mf.utoc_format(u) == mf.OLD]
+    except Exception:
+        ctx["templates_old"] = []
+    return ctx
+
+
+def stability_report(names=(), log=print):
+    """Full stability checks for the named costumes (every costume when none are named).
+    Returns (unstable, warnings) counts."""
+    import stability
+    cands = retrofit_candidates(log)
+    ctx = stability_context()
+    stability.check_all(cands, ctx)
+    selected = [_find(n, cands) for n in names] if names else cands
+    return stability.check_selected(cands, selected, ctx, log)
+
+
 def apply_physics_model(model_name, costume, log=print, cands=None, models=None, assignment_scope="costume_override"):
     """Assign a disabled IoStore physics mod to one costume, or restore its prior state."""
     import physics as phys
@@ -1175,6 +1204,7 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None,
     if c.get("format") == OLD_FORMAT:
         raise WardrobeError(f"{c['label']} uses the pre-1.005 format; update it before assigning a physics model")
     models = models if models is not None else phys.model_candidates(GAME, log=log)
+    model_name = canonical_id(model_name)
     matches = [m for m in models if model_name.casefold() in (
         m["name"].casefold(), m.get("label", m["name"]).casefold(), m["id"].casefold(),
         (m.get("profile") or {}).get("label", "").casefold(),
@@ -1255,7 +1285,7 @@ def inherit_character_physics_model(costume, log=print, cands=None, models=None)
     if not assignment:
         return apply_physics_model("default", c, log, cands, models,
                                    assignment_scope="character_default")
-    model_id = assignment.get("model_id") if isinstance(assignment, dict) else assignment
+    model_id = canonical_id(assignment.get("model_id") if isinstance(assignment, dict) else assignment)
     models = models if models is not None else phys.model_candidates(GAME, log=log)
     if not any(m["id"] == model_id for m in models):
         raise WardrobeError(f"{c['label']}: saved {pc_id} default model {model_id!r} is not installed")
@@ -1327,7 +1357,7 @@ def apply_character_physics_defaults(log=print):
     models = phys.model_candidates(GAME, log=log)
     done, failed = [], []
     for pc_id, assignment in defaults.items():
-        model_id = assignment.get("model_id") if isinstance(assignment, dict) else assignment
+        model_id = canonical_id(assignment.get("model_id") if isinstance(assignment, dict) else assignment)
         model = next((m for m in models if m["id"] == model_id), None)
         if not model:
             log(f"{pc_id}: saved default model {model_id!r} is not currently installed; skipped")
@@ -1933,6 +1963,8 @@ def main(argv=None):
     k.add_argument("--textures-only", action="store_true", help="only texture and material folders (smaller)")
     sub.add_parser("templates", help="list installed templates and their looks")
     sub.add_parser("check", help="check requirements")
+    sb = sub.add_parser("stability", help="find costumes likely to crash or fail to load (every costume when none are named)")
+    sb.add_argument("names", nargs="*")
     sub.add_parser("help", help="show the help page")
     sub.add_parser("gui", help="open the window")
     x = a.parse_args(argv)
@@ -2023,6 +2055,10 @@ def main(argv=None):
                     fm = (c.get("format") or "-") + ("*" if c.get("updated") else "")
                     print(f"{fm:<7} {c['status']:<13} {c['character'] or '?':<9} {c['label']:<60} {c['detail']}")
             print("(* = updated to 1.005 by this tool)")
+        elif x.cmd == "stability":
+            crash, warn = stability_report(x.names)
+            print(f"{crash} unstable, {warn} with warnings")
+            sys.exit(1 if crash else 0)
         elif x.cmd == "update":
             if not x.names and not x.all: raise WardrobeError("name a costume, or use --all")
             ok, bad = update_many(x.names, x.all)

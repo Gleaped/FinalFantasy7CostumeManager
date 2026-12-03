@@ -1,179 +1,97 @@
-# Wardrobe VII Physics Models
+# Wardrobe VII physics
 
-## Scope and terminology
+Wardrobe VII has two physics features:
 
-Wardrobe VII has two separate physics features:
+1. **Body physics** adds chest, hips, thighs and belly bone chains and skin weights to a costume. The chains are simulated by the shared body-physics container that Setup installs.
+2. **Physics models** point a costume's physics references at a private copy of a physics-only mod, which changes how the simulated body moves.
 
-1. **Body-physics retrofit** adds chest, hips, thighs and belly bone chains/skin weights to a costume and uses the bundled shared body-physics container.
-2. **Physics-model assignment** retargets the costume's existing physics-asset references to an isolated copy of a discovered physics-only IoStore model.
+Both are on the Costumes page's right-click menu, under **Body physics** and **Physics model**.
 
-This guide describes physics-model assignment. It does not claim that changing mesh weights changes cooked Bonamik damping, stiffness, collision radii or joint limits.
+## Bundled physics models
 
-## Managed model library
+Three models are bundled. All three work for every character:
 
-The **Physics models** page lists the app's bundled models, user-imported models and global IoStore physics sources. Wardrobe VII bundles three creator-authored Heavy Bust variants: **Heavy Bust - Tifa**, **Heavy Bust - Big** and **Heavy Bust - Huge**. Their source containers target Tifa's shared `PC0002` breast-physics asset, which Rebirth uses across character costumes.
+| Model | Motion |
+| --- | --- |
+| All Characters - Natural | Subtle |
+| All Characters - Full | Moderate |
+| All Characters - Heavy | Strong |
 
-Bundled and imported sources remain in the model library. Assigning one creates a verified, namespaced game copy for the costume assignments that use it; restoring the last assignment removes that generated copy. The manager's **Clean unused copies** action also removes orphaned generated copies without touching the model library. Imported source models cannot be removed while an assignment still references them.
+All three are tuned to keep side-to-side sway low and to put most of the motion into the vertical bounce. They target the shared `PC0002` body-physics asset, which Rebirth uses for every character's costumes, so they can be assigned to any costume.
 
-The manager can import an isolated model from a `.utoc`, a folder of `.utoc` containers, or a `.zip` mod archive. It requires the matching `.ucas`; signed containers and containers with unrelated packages or non-empty `.pak` sidecars are rejected. Imports are stored under `PhysicsModels` beside the app and do not alter the original download. Installed global sources can be turned off and on from this page; Vortex-managed mods may be redeployed by Vortex, so disable those there to keep them off.
+Models assigned under their earlier names keep working: saved assignments and character defaults are mapped to the current names.
 
-## The three selectable profiles
+## Imported and installed models
 
-When a disabled, isolated imported or installed IoStore physics model has tagged `mBodies` data that the current parser understands for every target, Wardrobe VII derives three choices from that source model. The bundled Heavy Bust variants are independent source assets and do not receive derived profiles:
+**Import a physics model…** adds a physics-only mod from its `.utoc`, a folder of containers, or a `.zip`. The container needs its `.ucas`. Signed containers, containers with unrelated packages and containers with a non-empty `.pak` are refused. Imports are stored in the `PhysicsModels` folder next to the app; the download is not changed.
 
-| Current label | Legacy label | Change |
-|---|---|---|
-| Natural | Realistic (low) | Preserve source `m_Bounciness` values |
-| Enhanced | Medium | Add 0.10 to each positive `m_Bounciness`, capped at 1.0 |
-| Advanced | High | Add 0.20 to each positive `m_Bounciness`, capped at 1.0 |
+Physics-only mods installed in the game's `~mods` folder also appear in the menu. Turn such a mod off before assigning it per costume, so it does not apply to every costume at once.
 
-Zero/static bodies remain unchanged. Damping and other simulation settings are not changed. The profile parser verifies that the output retains the expected number of body fields and values.
+For an imported or installed model whose physics data can be read, three intensity profiles are offered:
 
-**Important:** these are derived intensity profiles, not three separately authored Bonamik simulations. The source physics model determines the underlying simulation, body layout, collision definitions and all parameters other than the bounciness increment. If the requirement is three genuinely different authored simulations, separate validated source assets are required. Do not label the current derived profiles as independent authored models.
+| Profile | Change |
+| --- | --- |
+| Natural | The model's own values |
+| Enhanced | +0.10 to each moving body's bounciness, up to 1.0 |
+| Advanced | +0.20 to each moving body's bounciness, up to 1.0 |
 
-Legacy profile labels remain accepted by the CLI so existing commands and notes continue to work. Use the profile ID or the full label shown by `physics-models` where several source models produce the same profile label.
+Static bodies and every other setting stay as the model has them.
 
-## Character compatibility
+## How a model is matched to a costume
 
-The assignment resolver:
-1. Uses an exact physics-target leaf when the model contains it.
-2. Otherwise searches for a target belonging to the same `PC####` character ID, preferring the standard (`00`) outfit target.
-3. If the source has no target for that character, uses its Tifa (`PC0002`) physics target, reflecting Rebirth's shared breast-physics asset.
-4. Refuses the assignment if no compatible target exists.
+1. The exact outfit's physics target, when the model has it.
+2. Otherwise the same character's standard outfit target.
+3. Otherwise the shared `PC0002` target.
+4. Otherwise the costume is left unchanged.
 
-Tifa's breast-physics target is the intentional cross-character exception: Rebirth costumes use that shared physics asset when they have no character-specific breast-physics target. Other cross-character substitutions remain prohibited; package-name similarity alone does not prove compatibility.
+Every physics reference in the costume must resolve before anything is written.
 
-The candidate filter accepts models containing Tifa's shared target for any detected character rig; other models must contain targets for all detected character IDs. The final package retargeter remains authoritative: it examines every physics reference in the costume container and aborts before committing if any reference cannot be resolved.
+## Assignments and defaults
 
-Some costumes contain multiple detected character rigs. A candidate model must cover all detected rigs; the retarget step must successfully resolve all actual physics references. Unknown character metadata is not treated as positive compatibility proof.
+- **A model's name** assigns it to the selected costumes. That costume keeps it even when the character's default changes.
+- **Make default for <character>** saves a character default and applies it to that character's costumes, except those with their own assignment.
+- **Character default** puts a costume back on its character's default (or its original physics when there is none).
+- **Original physics** restores the costume's own physics. The character default stays saved.
 
-This compatibility check is based on target character IDs and the game's shared Tifa breast-physics target. It is not a full skeleton-bone equivalence proof. In-game testing is still required for every character/profile family claimed as supported.
+Defaults are saved in `physics_assignments.json`; per-costume assignments in `installed.json`. New costumes are not changed automatically; run `WardrobeVII.exe physics-apply-defaults` after adding some.
 
-The inventory discovers bundled models, imported models, and IoStore physics models in both the active `~mods` folder and Wardrobe VII's disabled-mod folder. A `ZZ-` prefix is not reserved; only Wardrobe VII's own body-physics and generated-model output folders are excluded. This allows source models installed with common load-order prefixes to appear in the model chooser. An enabled source still has to be turned off before it can be assigned per costume.
+## Safety
 
-## Assignment precedence and persistence
+- The source model is copied into Wardrobe VII's own namespace; the original mod is never edited.
+- The costume's `.utoc` and `.ucas` are backed up before the first change. Switching models keeps that first backup.
+- A generated model copy is removed once no costume uses it.
+- The stability checks flag a costume whose model copy is missing, and a weapon or prop that was given body physics.
 
-There are two persistence locations:
+## Body-physics skin weights
 
-- `installed.json`: per-costume model assignment records, original backup location, namespaced model ID, targets and assignment scope.
-- `physics_assignments.json`: character default preferences, schema version 1.
+The chains added by **Body physics** are weighted with smooth, region-aware falloffs:
 
-### Character default
+- Chest influence is at most 0.36, hips 0.44, thighs 0.52 and belly 0.32; the total from added chains is capped at 0.76 per vertex.
+- When the mesh has a skin section, chains are placed from it; clothing still gets blended weights.
+- Head, arm and hair influence fades out, and hair and head sections are excluded.
+- Rebuilds remove the old weights from the chains being replaced, renormalize the rest, then apply these weights.
 
-Use the GUI's **Set character default…** action or:
+Skin weights decide how much of the mesh follows a chain. How the chain itself moves (springs, damping, limits, collision) comes from the physics asset, which is what the physics models change.
 
-```text
-WardrobeVII.exe physics-default Tifa <model name or ID>
+## Command line
+
 ```
-
-The command:
-- Resolves the character to its `PC####` ID.
-- Requires exactly one matching available model.
-- Refuses a model that is globally enabled.
-- Applies the model to current costumes for that character.
-- Preserves explicit costume overrides, including assignments recorded by versions before assignment scopes were added.
-- Records the selected model as the character's default even if individual costumes fail compatibility; failures are reported.
-- Writes the default preference atomically using a same-directory temporary file and `os.replace`.
-
-A saved default is a preference, not an automatic background patch. New costumes are not modified merely because they are installed. Run:
-
-```text
-WardrobeVII.exe physics-apply-defaults
-```
-
-to apply saved defaults to the current costume inventory. Explicit per-costume overrides are preserved.
-
-Inspect saved preferences with:
-
-```text
-WardrobeVII.exe physics-defaults
-```
-
-### Per-costume override
-
-Use:
-
-```text
-WardrobeVII.exe physics-model "<model name or ID>" <costume names>
-```
-
-or select one or more costumes and use **Physics model…** in the GUI. This records `assignment_scope=costume_override`. Character-default application will not overwrite it.
-
-### Inherit character default
-
-Reset one or more explicit costume overrides to the saved character default:
-
-```text
-WardrobeVII.exe physics-model inherit <costume names>
-```
-
-The GUI's **Physics model…** dialog also offers **Inherit — use the saved character default**. Each costume resolves its own character ID and saved default. If no character default exists, inheritance restores the original physics. If a saved default's source model is no longer available, the operation fails without changing the costume.
-
-### Restore original
-
-The command is:
-
-```text
-WardrobeVII.exe physics-model default <costume names>
-```
-
-This always restores the original physics references from the pre-assignment backup and removes the active assignment record. It does not delete the character's saved default preference. To reapply that preference later, run `physics-apply-defaults`.
-
-Do not conflate “restore original” with “inherit character default”: restore-original deliberately returns to the original package, while a later application of the saved character default is an explicit operation.
-
-## Namespaced assets, backups and safety
-
-- Source model mods must be globally disabled before assignment.
-- Only isolated IoStore physics-only containers are accepted by the existing cloning pipeline.
-- Mixed-content or signed containers remain refused.
-- The model is copied to a Wardrobe VII-owned namespace; the original mod is not edited.
-- Costume `.utoc` and `.ucas` files are backed up before replacement.
-- When switching profiles/models, the existing original backup is retained rather than backing up the already-patched package.
-- Costume writes use the existing transactional `_replace_all` implementation in `retrofit.py`.
-- Generated model containers are removed only when no manifest record still references that model ID.
-- `physics-model default` uses the existing restore mechanism and preserves the backup directory.
-
-## CLI reference
-
-```text
 WardrobeVII.exe physics-models
-WardrobeVII.exe physics-import "<.utoc, folder, or .zip>"
-WardrobeVII.exe physics-model "<profile label or ID>" <costume names>
+WardrobeVII.exe physics-import "<.utoc, folder or .zip>"
+WardrobeVII.exe physics-model "<model or profile>" <costume names>
+WardrobeVII.exe physics-model <model> --character Tifa
 WardrobeVII.exe physics-model inherit <costume names>
 WardrobeVII.exe physics-model default <costume names>
-WardrobeVII.exe physics-model <model> --character Tifa
-WardrobeVII.exe physics-model <model> --all
 WardrobeVII.exe physics-default Tifa <model>
 WardrobeVII.exe physics-apply-defaults
 WardrobeVII.exe physics-defaults
 ```
 
-Natural, Enhanced and Advanced identify derived profile variants discovered from supported source models. They are distinct from the three bundled Heavy Bust source assets. Use the exact ID printed by `physics-models` if labels are ambiguous.
+## Testing a model
 
-## Known limitations
+These are offline checks; test in the game before relying on a model:
 
-- The release does not ship three independently authored cooked physics simulations for every character.
-- Derived profile changes affect only positive `m_Bounciness`; they do not adjust damping, stiffness, collision radii, joint limits or skin weights.
-- Profile derivation is unavailable when any target in a model cannot be parsed by the supported tagged-property parser.
-- Legacy `.pak`-only models cannot be inventoried or assigned per costume.
-- Profile variants are generated only from disabled source models whose BNM body data can be parsed. Other authored variants remain individually assignable by their source model names, but are not relabeled as generic intensity profiles.
-- Tifa's shared breast-physics target is allowed as a fallback for other characters; other cross-character fallbacks remain prohibited. This is not a substitute for in-game validation.
-- Saved character defaults are applied to existing costumes when set and can be reapplied after adding costumes. New costumes are not auto-patched on scan.
-- Non-human rigs and unusual costume physics may require dedicated source assets and separate validation.
-
-## Validation checklist
-
-Before marking a profile stable:
-- Run unit tests for profile value transformation, compatibility resolution, backup retention and package verification.
-- Test exact outfit target and same-character standard target fallback.
-- Verify Tifa shared-physics references resolve for other characters and unrelated cross-character references are rejected before any files are committed.
-- Test a costume with more than one detected rig.
-- Switch Natural → Enhanced → Advanced → original and verify the original backup is unchanged.
-- Verify character-default changes leave explicit costume overrides untouched.
-- Verify `physics-apply-defaults` applies to new eligible costumes and preserves overrides.
-- Test idle, walk, run, crouch, stairs, combat, dodge, menu transitions, weapon assignment and summon/resource spawning.
-- Check hair/cloth separation and Tifa hair interactions.
-- Test body-slider extremes and unusual costume geometry.
-- Record game version, costume ID, source physics mod/version, profile ID, logs and observed issues.
-
-A successful parser/unit test is not proof of in-game stability.
+- idle, walk, run, stairs, combat, dodge and menu transitions;
+- changing weapons and costumes;
+- extreme BodySliders values;
+- hair and cloth clipping.

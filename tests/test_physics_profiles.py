@@ -367,19 +367,19 @@ class PhysicsProfileTests(unittest.TestCase):
         self.assertTrue(all(physics.model_available_for_costume(
             model, {"character": "Aerith", "characters": ["Aerith"]}) for model in models))
 
-    def test_bundled_heavy_bust_models_are_available_for_on_demand_assignment(self):
+    def test_bundled_models_are_available_for_on_demand_assignment(self):
         packages = {
-            "z_HeavyBustTifa_P.utoc": [
+            "z_AllCharactersNatural_P.utoc": [
                 "/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM",
                 "/Game/Character/Player/PC0002_08_Tifa_CostaClothing/Model/PC0002_08_BNM",
                 "/Game/Character/Player/PC0002_09_Tifa_CostaClothing2/Model/PC0002_09_BNM",
             ],
-            "z_HeavyBustBig_P.utoc": [
+            "z_AllCharactersFull_P.utoc": [
                 "/Game/Character/Player/PC0002_00_BNM",
                 "/Game/Character/Player/PC0002_08_BNM",
                 "/Game/Character/Player/PC0002_09_BNM",
             ],
-            "z_HeavyBustHuge_P.utoc": [
+            "z_AllCharactersHeavy_P.utoc": [
                 "/Game/Character/Player/PC0002_00_BNM",
                 "/Game/Character/Player/PC0002_08_BNM",
                 "/Game/Character/Player/PC0002_09_BNM",
@@ -400,7 +400,10 @@ class PhysicsProfileTests(unittest.TestCase):
 
         bundled = [model for model in models if model["source_kind"] == "bundled"]
         self.assertEqual({model["name"] for model in bundled}, {
-            "Heavy Bust - Tifa", "Heavy Bust - Big", "Heavy Bust - Huge",
+            "All Characters - Natural", "All Characters - Full", "All Characters - Heavy",
+        })
+        self.assertEqual({model["id"] for model in bundled}, {
+            "Builtin_AllCharactersNatural", "Builtin_AllCharactersFull", "Builtin_AllCharactersHeavy",
         })
         self.assertTrue(all(not model["enabled"] and model["managed"] for model in bundled))
         self.assertTrue(all(physics.model_available_for_costume(
@@ -1005,6 +1008,16 @@ class PhysicsProfileTests(unittest.TestCase):
         self.assertGreater(profiles["thighs"][2], 18.0)
         self.assertGreater(profiles["hips"][0], profiles["chest"][0])
         self.assertLessEqual(inject.W_TOTAL, 0.80)
+
+
+class LegacyModelNameTests(unittest.TestCase):
+    def test_saved_ids_and_names_map_to_renamed_models(self):
+        from physics_names import canonical_id, physics_label
+        self.assertEqual(canonical_id("Builtin_HeavyBustTifa"), "Builtin_AllCharactersNatural")
+        self.assertEqual(canonical_id("Builtin_HeavyBustHuge"), "Builtin_AllCharactersHeavy")
+        self.assertEqual(canonical_id("Heavy Bust - Big"), "All Characters - Full")
+        self.assertEqual(canonical_id("Imported_Something"), "Imported_Something")
+        self.assertEqual(physics_label("Builtin_HeavyBustBig"), "All Characters - Full")
 
 
 if __name__ == "__main__":

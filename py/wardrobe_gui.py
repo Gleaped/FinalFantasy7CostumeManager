@@ -517,19 +517,7 @@ class App(tk.Tk):
         self.job(scan, self.jlog, [self.jrescan], self.jprog, done)
 
     def _stability_context(self):
-        import physics
-        ctx = dict(container_status=physics.container_status(wardrobe.GAME),
-                   models_dir=os.path.join(wardrobe.GAME, "End", "Content", "Paks", "~mods", physics.MODEL_CONTAINER_DIR))
-        try:
-            import meshformat as mf
-            old = []
-            for ch, d in wardrobe.templates(quick=True).items():
-                for u in glob.glob(os.path.join(wardrobe.MODS, d, "Content", "Paks", "WindowsNoEditor", "*.utoc")):
-                    if mf.utoc_format(u) == mf.OLD: old.append(ch)
-            ctx["templates_old"] = old
-        except Exception:
-            ctx["templates_old"] = []
-        return ctx
+        return wardrobe.stability_context()
 
     def fill_costumes(self):
         if not hasattr(self, "jtree") or self.jbusy: return

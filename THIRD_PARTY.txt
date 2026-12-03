@@ -7,14 +7,14 @@ Wardrobe VII bundles these third-party components in reader\bin. Each keeps its 
   Blake3 (Apache 2.0 / CC0), and the other NuGet packages CUE4Parse depends on, each under
   the license on its NuGet page.
 
-Downloaded on first run by "Download missing tools" (not bundled), each checked against a fixed SHA-256:
+Downloaded by Setup only when a feature you use needs them (not bundled), each checked against a fixed SHA-256:
 - texconv, DirectXTex (MIT) https://github.com/microsoft/DirectXTex
 - 7-Zip (LGPL) https://www.7-zip.org
 - .NET 10 runtime (MIT) https://dotnet.microsoft.com
 - AESDumpster https://github.com/GHFear/AESDumpster (only used to read the key from your own Remake install)
 - numpy (BSD), installed with pip
 
-No Remake AES key or other authors' mods are included. The three Heavy Bust physics variants in
+No Remake AES key or other authors' mods are included. The three "All Characters" physics models in
 physics\models are original models created by the Wardrobe VII project owner and included with
 their permission. They remain creator-owned; this notice does not grant a separate license to
 reuse them outside Wardrobe VII.

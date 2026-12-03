@@ -571,8 +571,12 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     if mode == "outfit_manager":
         import bustphysics
         names6 = bustphysics.bone_names()
-        bust = bustphysics.add_bones(vm, dict(zip(names6, P.add_names(names6))), rnames, rparents)
-        log("Bust physics: added " + ", ".join(names6) + " (Outfit Manager layout)")
+        if bustphysics.has_bones(rnames):
+            bust = {n: rnames.index(n) for n in names6}
+            log(f"Bust physics: {char}'s Remake skeleton already has the Outfit Manager bust bones; using them")
+        else:
+            bust = bustphysics.add_bones(vm, dict(zip(names6, P.add_names(names6))), rnames, rparents)
+            log("Bust physics: added " + ", ".join(names6) + " (Outfit Manager layout)")
     rworld = remake_world(vm, rparents)
 
     # --- Rebirth parts
@@ -764,13 +768,11 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
         if np.isin(B, list(a_bones.values())).any():
             log("Bust physics: the costume already weights the bust bones; kept its weights")
         else:
-            centers = {}
-            for sd in bustphysics.SIDES:
-                vb_ = rnames.index(f"{sd}_Bust_Spo") if f"{sd}_Bust_Spo" in rnames else None
-                a_, b_ = rworld[bust[f"{sd}_Breast_a_Phy"]], rworld[bust[f"{sd}_Breast_b_Phy"]]
-                centers[sd] = rworld[vb_] if vb_ is not None else a_ + (b_ - a_) / max(1e-6, np.linalg.norm(b_ - a_)) * 8.0
+            vpos = np.asarray(rb["pos"], np.float64)
+            centers = {sd: bustphysics.surface_center(vpos, rworld[bust[f"{sd}_Breast_a_Phy"]], rworld[bust[f"{sd}_Breast_b_Phy"]])
+                       for sd in bustphysics.SIDES}
             chest = {i for i, n in enumerate(rnames) if CHEST.match(n) and i not in bust.values()}
-            n_ = bustphysics.add_weights(B, Wf, np.asarray(rb["pos"], np.float64), centers, a_bones, chest)
+            n_ = bustphysics.add_weights(B, Wf, vpos, centers, a_bones, chest)
             log(f"Bust physics: {n_} vertices follow the bust bones")
     Wq = np.floor(Wf / tot[:, None] * 255).astype(np.int64)
     Wq[:, 0] += 255 - Wq.sum(1)
@@ -834,9 +836,12 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
         bua = os.path.join(folder, "Model", f"{pc}_00_BNM.uasset")
         if not os.path.isfile(bua): raise WardrobeError(f"the Remake cache has no {pc}_00_BNM; cache Remake again with models")
         bnm = remakebnm.read_files(bua)
-        bustphysics.add_solver(bnm)
-        files[mrel + "_BNM.uasset"], files[mrel + "_BNM.uexp"] = remakebnm.save(bnm)
-        log(f"Bust physics: added the Bust solver to {pc}_00_BNM")
+        if bustphysics.has_solver(bnm):
+            log(f"Bust physics: {pc}_00_BNM already has a Bust solver; kept the game's own")
+        else:
+            bustphysics.add_solver(bnm)
+            files[mrel + "_BNM.uasset"], files[mrel + "_BNM.uexp"] = remakebnm.save(bnm)
+            log(f"Bust physics: added the Bust solver to {pc}_00_BNM")
     dot = normal_check(chk)
     log(f"Mesh: {nv} vertices, {len(secs)} sections, {len(act)} active bones; normal check {dot:+.2f} (vanilla is about -0.7)")
 

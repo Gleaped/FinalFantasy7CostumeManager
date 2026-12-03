@@ -53,6 +53,19 @@ class BustPhysicsTests(unittest.TestCase):
         np.testing.assert_allclose(W.sum(1), 1.0)
         self.assertNotIn(9, B[2]); self.assertNotIn(9, B[3])
 
+    def test_centre_sits_just_inside_the_front_surface(self):
+        rng = np.random.default_rng(1)
+        torso = rng.uniform([-10, -10, 0], [6, 10, 20], (4000, 3))        # front surface at x = 6
+        c = bp.surface_center(torso, a=[-5, 0, 10], b=[17, 0, 10])
+        self.assertAlmostEqual(c[0], 3.0, delta=0.5)
+        self.assertAlmostEqual(c[1], 0.0); self.assertAlmostEqual(c[2], 10.0)
+
+    def test_existing_bones_are_detected(self):
+        self.assertTrue(bp.has_bones(["C_Spine_d"] + bp.bone_names()))
+        self.assertFalse(bp.has_bones(["C_Spine_d"]))
+        with self.assertRaises(ValueError):
+            bp.has_bones(["L_Breast_Spo"])
+
     def test_solver_round_trips_through_the_bnm_writer(self):
         bnm = {"SceneManager": {"TotalGroup": 25, "TotalConesInBatch[0]": 88}, "Solvers": [{"GroupId": 0, "GroupName": "Hair"}],
                "Bodies": [{"Index": 0, "JointName": "X"}], "Links": [], "TotalKinematics": 113, "TotalCones": 157,

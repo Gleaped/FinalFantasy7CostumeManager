@@ -62,7 +62,7 @@ def add_bones(m, name_index, rnames, rparents):
     """Append the six bones to a parsed Remake mesh (remakemesh.parse). name_index: {name: index in the
     .uasset name table} for the six names. Returns {name: bone index}; rnames/rparents are extended."""
     if PARENT not in rnames: raise ValueError(f"the skeleton has no {PARENT}")
-    if any(n in rnames for n in bone_names()): raise ValueError("the skeleton already has bust physics bones")
+    if has_bones(rnames): raise ValueError("the skeleton already has bust physics bones")
     d = bytearray(m["d"]); o = _skeleton_at(m)
     n = struct.unpack_from("<I", d, o)[0]
     info_end = o + 4 + 12 * n
@@ -90,6 +90,33 @@ def add_bones(m, name_index, rnames, rparents):
         L.start += grow
     m["lod_count_at"] += grow; m["tail_at"] += grow
     return idx
+
+
+def has_bones(rnames):
+    """True when the skeleton already has all six bones (vanilla Remake Tifa does), False when it has
+    none; raises when it has only some of them."""
+    got = [n in rnames for n in bone_names()]
+    if all(got): return True
+    if any(got): raise ValueError("the skeleton has only some of the bust physics bones")
+    return False
+
+
+def has_solver(bnm):
+    return any(s.get("GroupName") == "Bust" for s in bnm.get("Solvers", []))
+
+
+def surface_center(pos, a, b, radius=8.0, depth=3.0):
+    """The breast centre for the weight layer: on the chain's axis (a -> b), `depth` cm inside the
+    front-most mesh surface within `radius` cm of the axis. The pivot itself sits inside the torso."""
+    a = np.asarray(a, float); b = np.asarray(b, float)
+    L = np.linalg.norm(b - a)
+    if L < 1e-6: return a
+    d = (b - a) / L
+    rel = pos - a; t = rel @ d
+    perp = np.linalg.norm(rel - t[:, None] * d, axis=1)
+    sel = (perp < radius) & (t > 0) & (t < 1.5 * L)
+    if not sel.any(): return a + d * min(8.0, L)
+    return a + d * max(0.0, float(np.percentile(t[sel], 98)) - depth)
 
 
 def falloff(dist):
@@ -125,7 +152,7 @@ def add_weights(B, W, pos, centers, a_bones, chest):
 def add_solver(bnm):
     """Append the Bust solver, its four bodies and two cone links to a remakebnm.load() tree."""
     sm = bnm["SceneManager"]
-    if any(s.get("GroupName") == "Bust" for s in bnm.get("Solvers", [])): raise ValueError("the asset already has a Bust solver")
+    if has_solver(bnm): raise ValueError("the asset already has a Bust solver")
     gid = int(sm.get("TotalGroup", len(bnm.get("Solvers", []))))
     bnm.setdefault("Solvers", []).append(dict(SOLVER, GroupId=gid))
     bodies = bnm.setdefault("Bodies", []); links = bnm.setdefault("Links", [])

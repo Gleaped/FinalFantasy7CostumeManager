@@ -267,7 +267,7 @@ def components():
         "Install it into End\\Binaries\\Win64 with Vortex or by hand", NEXUS["Mesh Patcher"])
     import crashguard
     cg = crashguard.status(GAME)
-    add("crashguard", "patch", "Costume-change crash fix", cg == "ok",
+    add("crashguard", "patch", "Costume-change and weapon-swap crash fix", cg == "ok",
         {"ok": "on (UE4SS mod CrashGuard)", "game-updated": "not available for this game version"}.get(cg, cg),
         {"game-updated": "The game was updated, so the fix can't be applied safely; check for a newer Wardrobe VII",
          "no-ue4ss": "Needs UE4SS, which comes with most Rebirth mod setups",
@@ -1779,7 +1779,7 @@ def _download(key, dest_dir, log):
 
 def setup(log=print, aes=True, remake_cache=True):
     """Set up everything Wardrobe VII can by itself, for the features this PC can use:
-    the tools it downloads (each checked against a fixed SHA-256), the costume-change crash fix,
+    the tools it downloads (each checked against a fixed SHA-256), the costume-change and weapon-swap crash fix,
     1.005 updates of outdated DressCode templates, the shared body-physics container, the body
     presets, and a copy of the Remake character files when Remake is installed.
     Game mods from Nexus Mods (DressCode, Mesh Patcher, templates) need the user's own download;
@@ -1811,9 +1811,9 @@ def setup(log=print, aes=True, remake_cache=True):
         cg = crashguard.status(GAME)
         if cg in ("missing", "stale", "off"):
             try: crashguard.install(GAME, BACKUPS, log)
-            except (OSError, RuntimeError) as e: log(f"Warning: the costume-change crash fix could not be installed ({e})")
+            except (OSError, RuntimeError) as e: log(f"Warning: the crash fix could not be installed ({e})")
         elif cg == "no-ue4ss":
-            log("Note: the costume-change crash fix needs UE4SS, which is not installed; skipped")
+            log("Note: the crash fix needs UE4SS, which is not installed; skipped")
         if os.path.isdir(os.path.join(PATCHER, "meshedit")):
             try:
                 update_templates(log)

@@ -152,7 +152,7 @@ Hair and cloth physics keep working in the port: each Rebirth physics bone is mo
 **What each feature needs.** The list is grouped by feature, so you can see what you need for the parts you use:
 
 - **Manage Rebirth costumes** (list, install, turn on and off, uninstall): only the game.
-- **Update, physics and stability fixes**: FFVII Rebirth Mesh Patcher, and the costume-change crash fix.
+- **Update, physics and stability fixes**: FFVII Rebirth Mesh Patcher, and the crash fix for costume changes and weapon swaps (needs UE4SS).
 - **Convert Remake costumes to Rebirth**: the Reunion Mod Loader, DressCode, the Intergrade template for each character you convert, and texconv.
 - **Convert Rebirth costumes to Remake**: Remake itself, and the Remake character files copied from your own install.
 - **Optional extras**: BodySliders for body presets, and 7-Zip for .rar and .7z downloads (.zip needs nothing).

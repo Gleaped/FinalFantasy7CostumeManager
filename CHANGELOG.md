@@ -9,6 +9,7 @@
 - Backups, caches and work files can be cleared from Setup. Clearing backups can keep the originals of costumes that are still patched.
 - Six bundled BodySliders presets, three for women and three for men, replace the earlier list. Setup can make them the only presets BodySliders lists.
 - The bundled physics models are renamed **All Characters - Natural**, **Full** and **Heavy**, and retuned for less side-to-side sway and more vertical bounce. Existing assignments and defaults follow the new names.
+- CrashGuard also fixes a crash when changing weapons or loading an area (a null export while a package finishes loading). Run Setup again to update it.
 - Nexus Mods API key support is removed; the Setup page links each mod for manual download.
 
 ## 1.6.12 – Managed physics model library

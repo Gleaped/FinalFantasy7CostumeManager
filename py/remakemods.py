@@ -225,6 +225,35 @@ def _add_all_versions(src, root, cl, name, log):
 
 
 
+def _add_variants(src, variants, name, log):
+    """Every version of a download made of shared paks plus alternatives, each in its own folder:
+    the first is turned on and the rest are installed turned off."""
+    stem = name or wardrobe.default_name(src, None)
+    done = []
+    for k, (vn, paks) in enumerate(variants.items(), 1):
+        vname = f"{stem}_{re.sub(r'[^A-Za-z0-9]+', '_', vn).strip('_')}"[:60]
+        log(f"[{k}/{len(variants)}] {vn}")
+        dst = os.path.join(mods_dir(), vname)
+        if os.path.exists(dst):
+            log(f"  Error: {vname} is already installed"); continue
+        os.makedirs(dst)
+        for p in paks:
+            base = os.path.splitext(p)[0]
+            for e in (".pak", ".sig"):
+                if os.path.isfile(base + e): shutil.copy2(base + e, dst)
+        m = wardrobe.manifest()
+        m[f"{vname} (Remake, added)"] = dict(path=dst, kind="added", label=vname, game="Remake",
+                                             source=os.path.abspath(src), time=time.strftime("%Y-%m-%d %H:%M"),
+                                             backup=None, first_install=True)
+        wardrobe._save_manifest(m)
+        path = dst
+        if done: path = set_enabled(path, False, log=lambda s: log("  " + s))
+        done.append(path)
+    if not done: raise WardrobeError("no version could be installed")
+    log(f"Installed {len(done)} versions; the first is on, switch between them on the Costumes page.")
+    return done
+
+
 def add_mod(src, pick=None, name=None, log=print):
     """Install a download into Remake. Remake mods (.pak) are copied into ~mods\\<name>;
     Rebirth costumes are ported to Remake first. Returns [installed paths]."""
@@ -233,12 +262,23 @@ def add_mod(src, pick=None, name=None, log=print):
     try:
         cl = manage.classify(root)
         items = cl["items"]
-        if pick == manage.ALL_VERSIONS:
+        variants = manage.remake_variants(items) if cl["kind"] == "remake" else {}
+        if variants:
+            if not pick:
+                raise manage.Options("this download holds several versions; pick one", [manage.ALL_VERSIONS] + list(variants))
+            if pick == manage.ALL_VERSIONS:
+                return _add_variants(src, variants, name, log)
+            hit = [k for k in variants if k.casefold() == pick.casefold()] or [k for k in variants if pick.casefold() in k.casefold()]
+            if not hit: raise WardrobeError(f"nothing in the download matches {pick!r}")
+            items = variants[hit[0]]
+            name = name or f"{wardrobe.default_name(src, None)}_{re.sub(r'[^A-Za-z0-9]+', '_', hit[0]).strip('_')}"
+            pick = None
+        elif pick == manage.ALL_VERSIONS:
             return _add_all_versions(src, root, cl, name, log)
         if pick:
             items = [i for i in items if pick.lower() in os.path.relpath(i, root).lower()]
             if not items: raise WardrobeError(f"nothing in the download matches {pick!r}")
-        else:
+        elif not variants:
             opts = manage._options(root, items) or ([os.path.relpath(os.path.dirname(i), root) for i in items]
                                                     if cl["fomod"] and len(items) > 1 else [])
             if opts: raise manage.Options("this download holds several versions; pick one", [manage.ALL_VERSIONS] + opts)

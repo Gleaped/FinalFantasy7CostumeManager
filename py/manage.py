@@ -407,6 +407,67 @@ def _options(root, items):
 
 
 ALL_VERSIONS = "All versions"
+SHARED_PAK = re.compile(r"(?i)(?:^|[^a-z])(common|base|core|shared|main|required)(?:[^a-z]|$)")
+
+
+def _pak_files(path):
+    """Asset paths inside a plain Remake .pak, or None when its index can't be read."""
+    try:
+        import remakemods
+        return {n.casefold() for n in remakemods.pak_files(path)}
+    except Exception:
+        return None
+
+
+def _stem_tail(name, siblings):
+    """What sets one pak's name apart from its siblings, e.g. 'White' in 'Outfit_White_P'."""
+    stems = [re.sub(r"(?i)_p$", "", os.path.splitext(os.path.basename(x))[0]) for x in siblings]
+    me = re.sub(r"(?i)_p$", "", os.path.splitext(os.path.basename(name))[0])
+    pre = os.path.commonprefix(stems); suf = os.path.commonprefix([x[::-1] for x in stems])[::-1]
+    tail = me[len(pre):len(me) - len(suf) if suf and len(pre) + len(suf) < len(me) else len(me)]
+    return re.sub(r"[^A-Za-z0-9]+", " ", tail).strip() or me
+
+
+def remake_variants(items):
+    """Remake downloads that are one shared .pak plus alternative .pak files in the same folder
+    (for example a common pak and three outfit variants). Returns {version name: [paks]}, where each
+    version is the shared paks plus one alternative, or {} when the paks are not alternatives.
+
+    Alternatives are paks that replace the same assets as each other; shared paks overlap none.
+    When a pak index can't be read, a pak named common/base/core/shared/main is taken as shared."""
+    by = {}
+    for p in items: by.setdefault(os.path.dirname(p), []).append(p)
+    out = {}
+    for folder, paks in by.items():
+        if len(paks) < 2: continue
+        files = {p: _pak_files(p) for p in paks}
+        if all(v is not None for v in files.values()):
+            alts = [p for p in paks if any(o is not p and files[p] & files[o] for o in paks)]
+        else:
+            shared_named = [p for p in paks if SHARED_PAK.search(os.path.splitext(os.path.basename(p))[0])]
+            alts = [p for p in paks if p not in shared_named] if shared_named else []
+        if len(alts) < 2: continue
+        shared = [p for p in paks if p not in alts]
+        for a in sorted(alts):
+            name = _stem_tail(a, alts)
+            while name in out: name += "+"
+            out[name] = shared + [a]
+    return out
+
+
+def _convert_version(paks, name, physics, log, regions, display=None):
+    """Convert one version (its shared paks plus one alternative) from a temporary folder."""
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="_version_", dir=wardrobe.CACHE if os.path.isdir(wardrobe.CACHE) else None)
+    try:
+        for p in paks:
+            for ext in (".pak", ".sig", ".utoc", ".ucas"):
+                f = os.path.splitext(p)[0] + ext
+                if os.path.isfile(f): shutil.copy2(f, tmp)
+        return wardrobe.run(tmp, install=True, physics=None if physics else False, name=name,
+                            display=(display or name).replace("_", " "), log=log, regions=regions)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _version_name(root, item, stem):
@@ -427,6 +488,9 @@ def add_mod(src, physics=False, preset=None, pick=None, name=None, log=print, re
     try:
         cl = classify(root)
         items = cl["items"]
+        variants = remake_variants(items) if cl["kind"] == "remake" else {}
+        if variants:
+            return _add_remake_variants(src, variants, pick, physics, name, log, regions)
         if pick == ALL_VERSIONS:
             return _add_all_versions(src, root, cl, physics, preset, name, log, regions)
         if pick:
@@ -452,6 +516,34 @@ def add_mod(src, physics=False, preset=None, pick=None, name=None, log=print, re
     finally:
         if tmp: shutil.rmtree(tmp, ignore_errors=True)
     _after_add(done, physics, preset, log, regions)
+    return done
+
+
+def _add_remake_variants(src, variants, pick, physics, name, log, regions):
+    """Convert a Remake download made of shared paks plus alternatives: one version, or all of them."""
+    if not pick:
+        raise Options("this download holds several versions; pick one", [ALL_VERSIONS] + list(variants))
+    if pick == ALL_VERSIONS:
+        todo = list(variants.items())
+    else:
+        todo = [(k, v) for k, v in variants.items() if k.casefold() == pick.casefold()] or \
+               [(k, v) for k, v in variants.items() if pick.casefold() in k.casefold()]
+        if not todo: raise WardrobeError(f"nothing in the download matches {pick!r}")
+    stem = name or wardrobe.default_name(src, None)
+    log(f"This is an FF7 Remake mod with {len(variants)} versions: converting "
+        + ("all of them" if len(todo) > 1 else todo[0][0]) + " for Rebirth")
+    done, failed = [], []
+    for k, (vname, paks) in enumerate(todo, 1):
+        cname = f"{stem}_{re.sub(r'[^A-Za-z0-9]+', '_', vname).strip('_')}"[:60] if len(variants) > 1 else stem
+        if len(todo) > 1: log(f"[{k}/{len(todo)}] {vname}")
+        try:
+            res = _convert_version(paks, cname, physics, lambda s: log("  " + s) if len(todo) > 1 else log(s), regions)
+            done.append(res.get("installed") or res["mod"])
+        except WardrobeError as e:
+            log(f"  Error: {e}"); failed.append(vname)
+    if not done: raise WardrobeError("no version could be converted")
+    if len(todo) > 1:
+        log(f"Converted {len(done)} version{'s' if len(done) != 1 else ''}" + (f"; {len(failed)} failed" if failed else ""))
     return done
 
 

@@ -1882,6 +1882,8 @@ def main(argv=None):
     tr.add_argument("--name", help="output name (default: from the folder name)")
     tr.add_argument("--out", default=OUT, help=f"output folder (default {OUT})")
     tr.add_argument("--install", action="store_true", help="copy into Remake's Paks\\~mods (backs up any existing copy first)")
+    tr.add_argument("--mode", choices=("standard", "outfit_manager"), default="standard",
+                    help="outfit_manager: add bust physics in the layout Outfit Manager (Nexus FF7 Remake mod 2289) uses")
     sc = sub.add_parser("scan", help="flag which costumes need the Remake cache")
     sc.add_argument("paths", nargs="+", help=".pak / archive files or folders of them")
     ad = sub.add_parser("add", help="install a downloaded costume (DressCode, ~mods replacer, or Remake mod)")
@@ -1973,7 +1975,7 @@ def main(argv=None):
             run(x.source, x.character, x.look, x.name, x.display, x.install, x.mesh, x.out, x.cap, physics=x.phys,
                 regions=parse_regions(x.regions))
         elif x.cmd == "to-remake":
-            import rb2rm; rb2rm.port(x.source, x.character, x.mesh, x.name, x.out, x.install)
+            import rb2rm; rb2rm.port(x.source, x.character, x.mesh, x.name, x.out, x.install, mode=x.mode)
         elif x.cmd == "scan":
             scan(x.paths)
         elif x.cmd == "add":

@@ -76,6 +76,83 @@ class Pkg:
         if self.bulk_at is not None:
             struct.pack_into("<q", d, self.bulk_at, struct.unpack_from("<q", d, self.bulk_at)[0] + delta)
 
+    def _summary_offsets(self):
+        """[(byte position, size)] of every summary field that holds a header offset (i32, or i64 for
+        BulkDataStartOffset), for a cooked UE4.18-era package. Raises if the summary doesn't parse."""
+        d = self.data
+        legacy = struct.unpack_from("<i", d, 4)[0]; o = 8
+        if legacy != -4: o += 4
+        o += 8
+        ncv = struct.unpack_from("<i", d, o)[0]; o += 4 + ncv * 20
+        out = [(o, 4)]; o += 4                                    # TotalHeaderSize
+        _, o = _fstr(d, o); o += 4                                # FolderName, PackageFlags
+        out.append((o + 4, 4)); o += 8                            # NameCount, NameOffset
+        if self.ver >= 459: out.append((o + 4, 4)); o += 8        # GatherableTextData count, offset
+        out += [(o + 4, 4), (o + 12, 4), (o + 16, 4)]; o += 20    # Export/Import offsets, DependsOffset
+        if self.ver >= 384: out.append((o + 4, 4)); o += 8        # SoftPackageReferences count, offset
+        if self.ver >= 510: out.append((o, 4)); o += 4            # SearchableNamesOffset
+        out.append((o, 4)); o += 4                                # ThumbnailTableOffset
+        o += 16                                                   # Guid
+        ng = struct.unpack_from("<i", d, o)[0]; o += 4
+        if not 0 <= ng < 1000: raise ValueError("unexpected package summary (generations)")
+        self.generations_at = o; self.generation_count = ng; o += 8 * ng
+        for _ in range(2):                                        # SavedBy / CompatibleWith engine versions
+            o += 10; _, o = _fstr(d, o)
+        o += 4                                                    # CompressionFlags
+        nc = struct.unpack_from("<i", d, o)[0]; o += 4
+        if nc: raise ValueError("compressed packages are not supported")
+        o += 4                                                    # PackageSource
+        na = struct.unpack_from("<i", d, o)[0]; o += 4
+        for _ in range(na): _, o = _fstr(d, o)
+        if legacy > -7: o += 4                                    # NumTextureAllocations
+        out.append((o, 4)); o += 4                                # AssetRegistryDataOffset
+        if self.bulk_at is not None and o != self.bulk_at: raise ValueError("unexpected package summary (bulk offset)")
+        out.append((o, 8)); o += 8                                # BulkDataStartOffset
+        out.append((o, 4)); o += 4                                # WorldTileInfoDataOffset
+        nch = struct.unpack_from("<i", d, o)[0]; o += 4 + 4 * nch
+        out.append((o + 4, 4))                                    # PreloadDependency count, offset
+        return out
+
+    def add_names(self, new):
+        """Append names to the name table (existing indices stay valid) and fix every offset after it.
+        Returns the indices of `new` (names already present keep their index)."""
+        d = self.data
+        nn_at = None
+        legacy = struct.unpack_from("<i", d, 4)[0]; o = 8 + (4 if legacy != -4 else 0) + 8
+        ncv = struct.unpack_from("<i", d, o)[0]; o += 4 + ncv * 20 + 4
+        _, o = _fstr(d, o); o += 4; nn_at = o
+        nn, no = struct.unpack_from("<ii", d, nn_at)
+        fields = self._summary_offsets()
+        end = no
+        for _ in range(nn):
+            _, end = _fstr(d, end)
+            if self.ver >= 504: end += 4
+        idx, blob = [], bytearray()
+        have = {n: i for i, n in enumerate(self.names)}
+        for n in new:
+            if n in have: idx.append(have[n]); continue
+            b = n.encode("latin-1") + b"\0"
+            blob += struct.pack("<i", len(b)) + b + (b"\0\0\0\0" if self.ver >= 504 else b"")
+            have[n] = len(self.names); self.names.append(n); idx.append(have[n])
+        if not blob: return idx
+        delta = len(blob)
+        for at, size in fields:
+            f = "<i" if size == 4 else "<q"
+            v = struct.unpack_from(f, d, at)[0]
+            if v >= end or (at == fields[0][0]): struct.pack_into(f, d, at, v + delta)
+        struct.pack_into("<i", d, nn_at, len(self.names))
+        if self.generation_count:                                 # the newest generation's name count
+            struct.pack_into("<i", d, self.generations_at + 8 * (self.generation_count - 1) + 4, len(self.names))
+        for e in self.exports:
+            e["serial_offset"] += delta; struct.pack_into("<q", d, e["at"] + 28 + 8, e["serial_offset"])
+        d[end:end] = blob
+        shift = lambda q: q + delta if q >= end else q
+        for e in self.exports: e["at"] = shift(e["at"])
+        if self.bulk_at is not None: self.bulk_at = shift(self.bulk_at)
+        self.header_size += delta
+        self.summary_tail = shift(self.summary_tail)
+        return idx
+
     def export_range(self, i):
         """(start, end) of export i inside the .uexp."""
         e = self.exports[i]; a = e["serial_offset"] - self.header_size

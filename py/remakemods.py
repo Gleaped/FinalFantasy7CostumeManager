@@ -183,6 +183,48 @@ def set_enabled(c, on, log=print):
 
 
 # ------------------------------------------------------------------ install a download
+def _add_all_versions(src, root, cl, name, log):
+    """Every version of a multi-version download. In Remake each one replaces the same outfit, so the
+    first is turned on and the rest are installed turned off, ready to switch on the Costumes page."""
+    import manage
+    stem = name or wardrobe.default_name(src, None)
+    groups = {}
+    for it in cl["items"]:
+        groups.setdefault(it if cl["kind"] == "dresscode" else os.path.dirname(it), []).append(it)
+    done = []
+    for k, (folder, items) in enumerate(sorted(groups.items()), 1):
+        vname = manage._version_name(root, os.path.join(folder, "x") if cl["kind"] == "dresscode" else items[0], stem)
+        log(f"[{k}/{len(groups)}] {os.path.relpath(folder, root)}")
+        try:
+            if cl["kind"] == "remake":
+                dst = os.path.join(mods_dir(), vname)
+                if os.path.exists(dst): raise WardrobeError(f"{vname} is already installed")
+                os.makedirs(dst)
+                for p in items:
+                    base = os.path.splitext(p)[0]
+                    for e in (".pak", ".sig"):
+                        if os.path.isfile(base + e): shutil.copy2(base + e, dst)
+                m = wardrobe.manifest()
+                m[f"{vname} (Remake, added)"] = dict(path=dst, kind="added", label=vname, game="Remake",
+                                                     source=os.path.abspath(src), time=time.strftime("%Y-%m-%d %H:%M"),
+                                                     backup=None, first_install=True)
+                wardrobe._save_manifest(m)
+                path = dst
+            else:
+                import rb2rm
+                res = rb2rm.port(folder, name=vname, install=True, log=lambda s: log("  " + s))
+                path = res.get("installed") or res.get("mod")
+            if done and path and os.path.exists(path):
+                path = set_enabled(path, False, log=lambda s: log("  " + s))
+            done.append(path)
+        except WardrobeError as e:
+            log(f"  Error: {e}")
+    if not done: raise WardrobeError("no version could be installed")
+    log(f"Installed {len(done)} versions; the first is on, switch between them on the Costumes page.")
+    return done
+
+
+
 def add_mod(src, pick=None, name=None, log=print):
     """Install a download into Remake. Remake mods (.pak) are copied into ~mods\\<name>;
     Rebirth costumes are ported to Remake first. Returns [installed paths]."""
@@ -191,13 +233,15 @@ def add_mod(src, pick=None, name=None, log=print):
     try:
         cl = manage.classify(root)
         items = cl["items"]
+        if pick == manage.ALL_VERSIONS:
+            return _add_all_versions(src, root, cl, name, log)
         if pick:
             items = [i for i in items if pick.lower() in os.path.relpath(i, root).lower()]
             if not items: raise WardrobeError(f"nothing in the download matches {pick!r}")
         else:
             opts = manage._options(root, items) or ([os.path.relpath(os.path.dirname(i), root) for i in items]
                                                     if cl["fomod"] and len(items) > 1 else [])
-            if opts: raise manage.Options("this download holds several versions; pick one", opts)
+            if opts: raise manage.Options("this download holds several versions; pick one", [manage.ALL_VERSIONS] + opts)
         if cl["kind"] != "remake":
             import rb2rm
             log("This is a Rebirth costume: porting it to Remake")

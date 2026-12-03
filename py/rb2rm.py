@@ -288,13 +288,12 @@ def find_utocs(source, log):
         if not u: raise WardrobeError(f"no .utoc found in {source} (a Rebirth mod has .utoc/.ucas files)")
         return sorted(u)
     if source.lower().endswith(wardrobe.ARCHIVES):
-        if not os.path.isfile(wardrobe.SEVENZIP): raise WardrobeError("7-Zip is needed to open archives (Check tab: Download missing tools)")
         h = hashlib.md5(f"{source}{os.path.getsize(source)}{os.path.getmtime(source)}".encode()).hexdigest()[:8]
         work = os.path.join(wardrobe.CACHE, "rb_" + re.sub(r"\W+", "_", os.path.splitext(os.path.basename(source))[0])[:40] + "_" + h)
         if not os.path.isfile(os.path.join(work, "staged.ok")):
             shutil.rmtree(work, ignore_errors=True)
             log(f"Extracting {os.path.basename(source)}")
-            wardrobe._run([wardrobe.SEVENZIP, "x", "-y", f"-o{work}", source], log, "7-Zip")
+            wardrobe.extract_archive(source, work, log)
             open(os.path.join(work, "staged.ok"), "w").write(source)
         return find_utocs(work, log)
     raise WardrobeError(f"{source} is not a Rebirth mod folder, .utoc or archive")
@@ -533,7 +532,14 @@ def cell_pixels(src, cell, suf, region, rect, pad):
 
 
 # ------------------------------------------------------------------ the port
-def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install=False, log=print):
+OUTPUT_MODES = {
+    "standard": "Standard: replaces the character's standard outfit",
+}
+
+
+def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install=False, log=print, mode="standard"):
+    if mode not in OUTPUT_MODES: raise WardrobeError(f"unknown Remake output mode {mode!r}")
+    wardrobe.ensure_texconv(log)
     t0 = time.time()
     utocs = find_utocs(source, log)
     log("Reading " + ", ".join(os.path.basename(u) for u in utocs))

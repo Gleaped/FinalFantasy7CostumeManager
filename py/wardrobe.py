@@ -218,49 +218,96 @@ class WardrobeError(Exception):
 
 
 # ------------------------------------------------------------------ checks
-def requirements():
-    """[(name, ok, detail, how to fix)]"""
+# What each feature needs. Setup installs everything it can by itself; the rest are game mods
+# from Nexus Mods that each feature needs only when it is used.
+FEATURES = (
+    ("core", "Wardrobe VII"),
+    ("manage", "Manage Rebirth costumes"),
+    ("patch", "Update, physics and stability fixes"),
+    ("to_rebirth", "Convert Remake costumes to Rebirth"),
+    ("to_remake", "Convert Rebirth costumes to Remake"),
+    ("extras", "Optional extras"),
+)
+
+
+def reader_needs_dotnet():
+    """True when WardrobeReader is a framework-dependent build that needs a .NET 10 runtime.
+    The release ships a self-contained reader, so nothing has to be installed for it."""
+    cfg = os.path.splitext(READER)[0] + ".runtimeconfig.json"
+    try: data = json.load(open(cfg, encoding="utf-8"))
+    except (OSError, ValueError): return False
+    opts = data.get("runtimeOptions", {})
+    return bool(opts.get("framework") or opts.get("frameworks")) and not opts.get("includedFrameworks")
+
+
+def components():
+    """Every component a feature can use: [dict(key, feature, name, ok, optional, auto, detail, fix, url)].
+    auto: Setup can install it without the user doing anything."""
     out = []
-    def add(name, ok, detail, fix): out.append((name, bool(ok), detail, fix))
-    add("Python 3.10+", sys.version_info >= (3, 10), sys.version.split()[0], "Install Python from python.org")
-    try:
-        import numpy; add("numpy", True, numpy.__version__, "")
-    except ImportError:
-        add("numpy", False, "missing", f"Run: {CMD} setup  (or: python -m pip install numpy)")
-    ok = _has_dotnet10()
-    add(".NET 10 runtime", ok, "found" if ok else "not found", f"Run: {CMD} setup")
-    add("WardrobeReader", os.path.isfile(READER), READER, "The package is incomplete: extract Wardrobe VII again (reader\\bin is part of it)")
-    add("Rebirth game folder", os.path.isdir(MODS), MODS, "Set WARDROBE_REBIRTH to your FINAL FANTASY VII REBIRTH folder")
-    add("FFVII Rebirth Mesh Patcher", os.path.isdir(os.path.join(PATCHER, "meshedit")), PATCHER,
-        "Install FFVII Rebirth Mesh Patcher into End\\Binaries\\Win64: " + NEXUS["Mesh Patcher"])
-    add("texconv (DirectXTex)", os.path.isfile(TEXCONV), TEXCONV, f"Run: {CMD} setup")
-    add("DressCode", os.path.isdir(os.path.join(MODS, "Dresscode")), os.path.join(MODS, "Dresscode"), "Install Dresscode and Reunion Mod Loader into End\\Mods: " + NEXUS["Dresscode"] + "  " + NEXUS["Reunion Mod Loader"])
-    add("7-Zip (only for .zip/.rar/.7z input)", os.path.isfile(SEVENZIP), SEVENZIP, f"Run: {CMD} setup")
-    tpl = templates(quick=True)
-    add("Character templates", bool(tpl), ", ".join(f"{c} ({d})" for c, d in tpl.items()) or "none",
-        "Install the Intergrade Dresscode templates into End\\Mods: " + "  ".join(f"{c} {u}" for c, u in TEMPLATE_PAGES.items()))
-    miss = [c for c in TEMPLATE_PAGES if c not in tpl]
-    if tpl and miss:
-        add("Templates not installed (optional)", False, ", ".join(miss),
-            "Only needed for those characters: " + "  ".join(f"{c} {TEMPLATE_PAGES[c]}" for c in miss))
+    def add(key, feature, name, ok, detail, fix="", url=None, auto=False, optional=False):
+        out.append(dict(key=key, feature=feature, name=name, ok=bool(ok), detail=detail, fix=fix,
+                        url=url, auto=auto, optional=optional))
+    if not FROZEN:
+        add("python", "core", "Python 3.10+", sys.version_info >= (3, 10), sys.version.split()[0], "Install Python from python.org")
+        try:
+            import numpy; add("numpy", "core", "numpy", True, numpy.__version__)
+        except ImportError:
+            add("numpy", "core", "numpy", False, "missing", "Setup installs it with pip", auto=True)
+    add("reader", "core", "WardrobeReader", os.path.isfile(READER), READER,
+        "The package is incomplete: extract Wardrobe VII again (reader\\bin is part of it)")
+    if reader_needs_dotnet():
+        ok = _has_dotnet10()
+        add("dotnet", "core", ".NET 10 runtime", ok, "found" if ok else "not found", "Setup downloads a private copy", auto=True)
+    add("rebirth", "manage", "FINAL FANTASY VII REBIRTH", os.path.isdir(MODS), GAME,
+        "Pick the game folder above")
+    add("patcher", "patch", "FFVII Rebirth Mesh Patcher", os.path.isdir(os.path.join(PATCHER, "meshedit")), PATCHER,
+        "Install it into End\\Binaries\\Win64 with Vortex or by hand", NEXUS["Mesh Patcher"])
     import crashguard
     cg = crashguard.status(GAME)
-    add("Costume-change crash fix", cg == "ok",
+    add("crashguard", "patch", "Costume-change crash fix", cg == "ok",
         {"ok": "on (UE4SS mod CrashGuard)", "game-updated": "not available for this game version"}.get(cg, cg),
         {"game-updated": "The game was updated, so the fix can't be applied safely; check for a newer Wardrobe VII",
-         "no-ue4ss": "Install UE4SS (it comes with most Rebirth mod setups), then run Setup",
-         "off": "Turned off in ue4ss\\Mods\\mods.txt; run Setup to turn it back on"}.get(cg, f"Run: {CMD} setup"))
-    bs = os.path.join(GAME, "End", "Binaries", "Win64", "BodySliders Presets")
-    add("BodySliders (optional)", os.path.isdir(bs), bs, "Optional: " + NEXUS["BodySliders"])
-    try:
-        import rb2rm; rbc = rb2rm.rebirth_cache_info()
-    except Exception: rbc = {}
-    add("Rebirth cache (optional)", rbc, ", ".join(f.split("/")[-1] for f in rbc) if rbc else os.path.join(ROOT, "rebirth_cache"),
-        "Optional: filled automatically when you port to Remake, or ahead of time on the Game caches page")
+         "no-ue4ss": "Needs UE4SS, which comes with most Rebirth mod setups",
+         "off": "Turned off in ue4ss\\Mods\\mods.txt; Setup turns it back on"}.get(cg, "Setup installs it"),
+        auto=cg in ("missing", "stale", "off"), optional=cg in ("no-ue4ss", "game-updated"))
+    dc = os.path.isdir(os.path.join(MODS, "Dresscode")) and os.path.isdir(os.path.join(MODS, "FF7RML"))
+    add("dresscode", "to_rebirth", "DressCode and Reunion Mod Loader", dc, os.path.join(MODS, "Dresscode"),
+        "Install both into End\\Mods", NEXUS["Dresscode"])
+    tpl = templates(quick=True)
+    add("templates", "to_rebirth", "Character templates", bool(tpl),
+        ", ".join(tpl) or "none", "Install the Intergrade template of each character you convert",
+        TEMPLATE_PAGES.get("Tifa"))
+    add("texconv", "to_rebirth", "texconv (DirectXTex)", os.path.isfile(TEXCONV), TEXCONV,
+        "Setup downloads it", auto=True)
+    rm = os.path.isdir(remake_paks())
+    add("remake", "to_remake", "FINAL FANTASY VII REMAKE INTERGRADE", rm, settings().get("remake") or REMAKE,
+        "Only needed to use Remake: pick its folder above", optional=not rm)
     rc = remake_cache_info()
-    add("Remake cache (optional)", rc, ", ".join(rc) if rc else REMAKE_CACHE,
-        f"Optional: if you own Remake Intergrade, run: {CMD} cache-remake --key <your key>")
+    add("remake_cache", "to_remake", "Remake character files", rc, ", ".join(rc) if rc else "not copied yet",
+        "Setup copies them from your own Remake install", auto=rm and not rc, optional=not rm)
+    bs = os.path.isdir(os.path.join(GAME, "End", "Binaries", "Win64", "BodySliders Presets"))
+    add("bodysliders", "extras", "BodySliders (body presets)", bs, "installed" if bs else "not installed",
+        "Only needed for body presets", NEXUS["BodySliders"], optional=True)
+    add("sevenzip", "extras", "7-Zip (.rar and .7z downloads)", os.path.isfile(SEVENZIP),
+        SEVENZIP if os.path.isfile(SEVENZIP) else "downloaded the first time a .rar or .7z is opened",
+        "Downloaded automatically when needed", auto=False, optional=True)
     return out
+
+
+def requirements():
+    """[(name, ok, detail, how to fix)] for the command line check; optional parts are named so."""
+    return [((c["name"] + " (optional)") if c["optional"] else c["name"], c["ok"], c["detail"],
+             (c["fix"] + (": " + c["url"] if c["url"] else "")) if not c["ok"] else "") for c in components()]
+
+
+def missing_for(feature):
+    """Names of the required components a feature still lacks."""
+    order = [k for k, _ in FEATURES]
+    need = {"manage": {"core", "manage"}, "patch": {"core", "manage", "patch"},
+            "to_rebirth": {"core", "manage", "patch", "to_rebirth"},
+            "to_remake": {"core", "manage", "patch", "to_remake"}}.get(feature, {feature})
+    return [c["name"] for c in components() if c["feature"] in need and not c["ok"] and not c["optional"]
+            and c["key"] not in ("texconv", "remake_cache", "crashguard") and c["feature"] in order]
 
 
 # ------------------------------------------------------------------ Remake cache
@@ -454,6 +501,57 @@ def _run(cmd, log, what):
     return r.stdout
 
 
+def extract_archive(src, dst, log=print):
+    """Unpack a .zip (built in) or a .rar / .7z (7-Zip, downloaded by Setup the first time one is needed)."""
+    os.makedirs(dst, exist_ok=True)
+    if src.lower().endswith(".zip"):
+        import zipfile
+        root = os.path.realpath(dst)
+        try:
+            with zipfile.ZipFile(src) as z:
+                for info in z.infolist():
+                    target = os.path.realpath(os.path.join(dst, info.filename))
+                    if os.path.commonpath((root, target)) != root:
+                        raise WardrobeError(f"{os.path.basename(src)} holds a file outside its own folder ({info.filename}); not extracting it")
+                z.extractall(dst)
+            return dst
+        except (zipfile.BadZipFile, NotImplementedError) as e:
+            if not os.path.isfile(SEVENZIP): raise WardrobeError(f"{os.path.basename(src)} could not be opened ({e})")
+            log(f"  the built-in unzip could not read it ({e}); trying 7-Zip")
+    if not os.path.isfile(SEVENZIP):
+        ensure_sevenzip(log)
+    _run([SEVENZIP, "x", "-y", f"-o{dst}", src], log, "7-Zip")
+    return dst
+
+
+def ensure_sevenzip(log=print):
+    """Download 7-Zip into the tools folder (only .rar and .7z downloads need it)."""
+    global SEVENZIP
+    if os.path.isfile(SEVENZIP): return SEVENZIP
+    log("Opening .rar and .7z files needs 7-Zip; downloading it once")
+    dl = os.path.join(TOOLS, "downloads")
+    zr = _download("7zr", dl, log); inst = _download("7z", dl, log)
+    dst = os.path.join(TOOLS, "7-Zip")
+    _run([zr, "x", "-y", f"-o{dst}", inst], log, "7zr")
+    SEVENZIP = os.path.join(dst, "7z.exe")
+    if not os.path.isfile(SEVENZIP): raise WardrobeError("7-Zip did not unpack as expected")
+    shutil.rmtree(dl, ignore_errors=True)
+    log(f"7-Zip -> {dst}")
+    return SEVENZIP
+
+
+def ensure_texconv(log=print):
+    """Download texconv (DirectXTex) into the tools folder; texture conversion needs it."""
+    global TEXCONV
+    if os.path.isfile(TEXCONV): return TEXCONV
+    dl = os.path.join(TOOLS, "downloads")
+    f = _download("texconv", dl, log); TEXCONV = os.path.join(TOOLS, "texconv.exe"); shutil.copy2(f, TEXCONV)
+    os.environ["WARDROBE_TEXCONV"] = TEXCONV
+    shutil.rmtree(dl, ignore_errors=True)
+    log(f"texconv -> {TEXCONV}")
+    return TEXCONV
+
+
 def stage(source, log=print):
     """Unpack a mod into the cache: returns (work dir, raw dir, [pak names])."""
     source = os.path.abspath(source)
@@ -475,10 +573,9 @@ def stage(source, log=print):
     shutil.rmtree(work, ignore_errors=True); os.makedirs(paks_dir)
     for f in files:
         if f.lower().endswith(ARCHIVES):
-            if not os.path.isfile(SEVENZIP): raise WardrobeError("7-Zip is needed to open archives; install it or extract the .pak yourself")
             log(f"Extracting {os.path.basename(f)}")
             tmp = os.path.join(work, "archive")
-            _run([SEVENZIP, "x", "-y", f"-o{tmp}", f], log, "7-Zip")
+            extract_archive(f, tmp, log)
             for p in glob.glob(os.path.join(tmp, "**", "*"), recursive=True):
                 if p.lower().endswith((".pak", ".utoc", ".ucas", ".sig")): shutil.copy2(p, paks_dir)
             shutil.rmtree(tmp, ignore_errors=True)
@@ -597,9 +694,9 @@ def scan(paths, log=print):
 # ------------------------------------------------------------------ convert
 def run(source, character=None, look=0, name=None, display=None, install=False, mesh=None,
         out=OUT, cap=None, log=print, physics=None, regions=None):
-    missing = [n for n, ok, _, _ in requirements()
-               if not ok and not n.startswith(("BodySliders", "7-Zip", "DressCode", "Remake cache", "Templates not", "Costume-change"))]
-    if missing: raise WardrobeError("missing requirements: " + ", ".join(missing) + f" (run: {CMD} check)")
+    missing = [n for n in missing_for("to_rebirth") if n != "DressCode and Reunion Mod Loader"]
+    if missing: raise WardrobeError("missing requirements: " + ", ".join(missing) + " (see Setup)")
+    ensure_texconv(log)
     info = inspect(source, log)
     meshes = info["meshes"]
     if mesh:
@@ -847,6 +944,119 @@ def uninstall(name, restore=False, log=print):
         log(f"Removed the shared body physics container (no installed costume uses it)")
     log("Restart the game for the change to show.")
     return bk
+
+
+def _norm(p):
+    return os.path.normcase(os.path.abspath(p)) if p else ""
+
+
+def records_for(c):
+    """Manifest records that belong to one costume from the costume list:
+    dict(installed=name or None, patches=[names], model=name or None)."""
+    out = dict(installed=None, patches=[], model=None)
+    path, utoc = _norm(c.get("path")), _norm(c.get("utoc"))
+    for name, rec in manifest().items():
+        if rec.get("kind") == "physics_model":
+            if _norm(rec.get("utoc")) == utoc: out["model"] = name
+        elif rec.get("inplace"):
+            if _norm(rec.get("utoc")) == utoc: out["patches"].append(name)
+        elif path and (_norm(rec.get("path")) == path or
+                       (c.get("kind") == "replacer" and _norm(rec.get("path")) == _norm(os.path.dirname(c.get("utoc") or "")))):
+            out["installed"] = name
+    if not out["installed"] and c.get("made") and os.path.isfile(os.path.join(c.get("path", ""), MARKER)):
+        out["installed"] = os.path.basename(c["path"].rstrip("\\/"))
+    # the physics patch is undone before the 1.005 update it was added on top of
+    out["patches"].sort(key=lambda n: manifest().get(n, {}).get("kind") == "format")
+    return out
+
+
+def restore_costume(c, log=print):
+    """Undo everything Wardrobe VII patched into an installed costume (physics model, body physics,
+    1.005 update), putting its original files back from the backups."""
+    recs = records_for(c)
+    if not (recs["model"] or recs["patches"]):
+        raise WardrobeError(f"{c['label']}: Wardrobe VII has not changed this costume")
+    if recs["model"]:
+        apply_physics_model("default", c, log)
+    for name in recs["patches"]:
+        uninstall(name, log=log)
+    return c
+
+
+def remove_costume(c, log=print):
+    """Uninstall a costume from the list. Ones Wardrobe VII installed go through uninstall();
+    any other mod is copied to the backups folder and then removed, unless Vortex manages it."""
+    import manage
+    recs = records_for(c)
+    if recs["model"] or recs["patches"]:
+        restore_costume(c, log)
+    if recs["installed"]:
+        return uninstall(recs["installed"], log=log)
+    if c.get("game") == "Remake":
+        top = c["path"]
+    elif c.get("kind") == "dresscode":
+        top = c["path"]
+    else:
+        top = os.path.dirname(c["utoc"])
+    if os.path.isfile(os.path.join(top, manage.VORTEX_MARK)) or manage.vortex_of(top):
+        raise WardrobeError(f"{c['label']} is managed by Vortex; remove it in Vortex instead (nothing was changed)")
+    root = _norm(top)
+    protected = {_norm(MODS), _norm(os.path.join(GAME, "End", "Content", "Paks", "~mods")), _norm(GAME)}
+    if root in protected or not os.path.exists(top):
+        raise WardrobeError(f"{c['label']}: can't tell which files belong to it; remove it by hand")
+    bk = os.path.join(BACKUPS, f"{os.path.basename(top.rstrip(chr(92) + '/'))}_removed_{time.strftime('%Y%m%d_%H%M%S')}")
+    if os.path.isfile(top):
+        os.makedirs(bk); base = os.path.splitext(top)[0]
+        for e in (".pak", ".sig", ".utoc", ".ucas"):
+            if os.path.isfile(base + e): shutil.copy2(base + e, bk); os.remove(base + e)
+    else:
+        shutil.copytree(top, bk); shutil.rmtree(top)
+    log(f"Removed {c['label']} (a copy is in {bk}). Restart the game for the change to show.")
+    return bk
+
+
+def backup_usage():
+    """(total bytes, bytes that hold originals of patched costumes) in the backups folder."""
+    keep = _kept_backups(False)
+    total = backup_folder_size()
+    held = sum(backup_folder_size(p) for p in keep if os.path.isdir(p))
+    return total, held
+
+
+def _kept_backups(include_originals):
+    keep = set()
+    for rec in manifest().values():
+        bk = rec.get("backup")
+        if not bk: continue
+        if rec.get("kind") == "physics_model" or (rec.get("inplace") and not include_originals):
+            keep.add(_norm(bk))
+    return keep
+
+
+def clear_backups(include_originals=False, log=print):
+    """Delete the backups folder's contents. Backups that hold the original files of costumes
+    Wardrobe VII patched are kept (Restore original needs them) unless include_originals is set;
+    then those costumes simply keep their current files. Returns the bytes freed."""
+    if not os.path.isdir(BACKUPS): return 0
+    keep = _kept_backups(include_originals)
+    freed = 0
+    for entry in sorted(os.listdir(BACKUPS)):
+        p = os.path.join(BACKUPS, entry)
+        if _norm(p) in keep: continue
+        try:
+            size = backup_folder_size(p) if os.path.isdir(p) else os.path.getsize(p)
+            shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
+            freed += size
+        except OSError as e:
+            log(f"Warning: could not delete {p} ({e})")
+    if include_originals:
+        m = manifest()
+        gone = [k for k, v in m.items() if v.get("inplace") and v.get("backup") and not os.path.isdir(v["backup"])]
+        for k in gone: m.pop(k)
+        if gone: _save_manifest(m)
+    log(f"Freed {freed / 1e6:.0f} MB of backups" + ("" if include_originals else
+        f"; kept {len(keep)} backup{'s' if len(keep) != 1 else ''} needed to restore patched costumes"))
+    return freed
 
 
 def record_install(name, rec):
@@ -1486,10 +1696,10 @@ def repair_all_bodies(log=print, characters=None):
                 excluded_unknown=skipped_unknown)
 
 
-def presets():
-    """BodySliders presets and body types that can be applied (read only)."""
-    import retrofit as rf
-    return rf.preset_choices(GAME)
+def presets(character=None):
+    """Body presets for a character: the three for its gender, or all six (see bodypresets.py)."""
+    import bodypresets
+    return bodypresets.choices(character)
 
 
 def apply_preset(name, preset, log=print, cands=None):
@@ -1537,32 +1747,23 @@ def _download(key, dest_dir, log):
     return out
 
 
-def setup(log=print, aes=True):
-    """Download and install everything this tool can fetch by itself, into ROOT\\tools.
-    Game mods from Nexus (Dresscode, Mesh Patcher, templates) can't be fetched: Nexus downloads need
-    your own login, so those are listed with their pages instead."""
-    global TEXCONV, SEVENZIP
+def setup(log=print, aes=True, remake_cache=True):
+    """Set up everything Wardrobe VII can by itself, for the features this PC can use:
+    the tools it downloads (each checked against a fixed SHA-256), the costume-change crash fix,
+    1.005 updates of outdated DressCode templates, the shared body-physics container, the body
+    presets, and a copy of the Remake character files when Remake is installed.
+    Game mods from Nexus Mods (DressCode, Mesh Patcher, templates) need the user's own download;
+    they are listed with their pages, and only for the features that use them."""
     os.makedirs(TOOLS, exist_ok=True)
     dl = os.path.join(TOOLS, "downloads")
-    try:
-        import numpy  # noqa
-    except ImportError:
-        if FROZEN: raise WardrobeError("numpy is missing from this build; download Wardrobe VII again")
-        log("Installing numpy (pip)")
-        r = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "numpy"], capture_output=True, text=True)
-        if r.returncode: raise WardrobeError("pip could not install numpy:\n" + r.stdout[-800:] + r.stderr[-800:])
-    if not os.path.isfile(TEXCONV):
-        f = _download("texconv", dl, log); TEXCONV = os.path.join(TOOLS, "texconv.exe"); shutil.copy2(f, TEXCONV)
-        os.environ["WARDROBE_TEXCONV"] = TEXCONV
-        log(f"texconv -> {TEXCONV}")
-    if not os.path.isfile(SEVENZIP):
-        zr = _download("7zr", dl, log); inst = _download("7z", dl, log)
-        dst = os.path.join(TOOLS, "7-Zip")
-        _run([zr, "x", "-y", f"-o{dst}", inst], log, "7zr")
-        SEVENZIP = os.path.join(dst, "7z.exe")
-        if not os.path.isfile(SEVENZIP): raise WardrobeError("7-Zip did not unpack as expected")
-        log(f"7-Zip -> {dst}")
-    if not _has_dotnet10():
+    if not FROZEN:
+        try:
+            import numpy  # noqa
+        except ImportError:
+            log("Installing numpy (pip)")
+            r = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "numpy"], capture_output=True, text=True)
+            if r.returncode: raise WardrobeError("pip could not install numpy:\n" + r.stdout[-800:] + r.stderr[-800:])
+    if reader_needs_dotnet() and not _has_dotnet10():
         z = _download("dotnet", dl, log)
         import zipfile
         shutil.rmtree(DOTNET_LOCAL, ignore_errors=True)
@@ -1570,22 +1771,48 @@ def setup(log=print, aes=True):
         os.environ["DOTNET_ROOT"] = DOTNET_LOCAL
         os.environ["PATH"] = DOTNET_LOCAL + os.pathsep + os.environ.get("PATH", "")
         log(f".NET 10 runtime -> {DOTNET_LOCAL} (private to this tool; nothing installed system-wide)")
-    if aes:
-        try: log(f"AESDumpster -> {ensure_aesdumpster(log)}")
-        except Exception as e: log(f"AESDumpster could not be downloaded ({e}); only needed for the Remake cache")
+    have_rebirth = os.path.isdir(MODS)
+    have_remake = os.path.isdir(remake_paks())
+    if have_rebirth or have_remake:
+        ensure_texconv(log)
     shutil.rmtree(dl, ignore_errors=True)
-    import crashguard
-    cg = crashguard.status(GAME)
-    if cg in ("missing", "stale", "off"):
-        try: crashguard.install(GAME, BACKUPS, log)
-        except (OSError, RuntimeError) as e: log(f"The costume-change crash fix could not be installed ({e})")
+    if have_rebirth:
+        import crashguard
+        cg = crashguard.status(GAME)
+        if cg in ("missing", "stale", "off"):
+            try: crashguard.install(GAME, BACKUPS, log)
+            except (OSError, RuntimeError) as e: log(f"Warning: the costume-change crash fix could not be installed ({e})")
+        elif cg == "no-ue4ss":
+            log("Note: the costume-change crash fix needs UE4SS, which is not installed; skipped")
+        if os.path.isdir(os.path.join(PATCHER, "meshedit")):
+            try:
+                update_templates(log)
+            except Exception as e:
+                log(f"Warning: the DressCode templates could not be checked ({type(e).__name__}: {e})")
+            try:
+                import physics as phys
+                if phys.container_status(GAME) in ("missing", "old") and any(_uses_physics(r) for r in installed().values()):
+                    phys.ensure_container(GAME, BACKUPS, log)
+            except Exception as e:
+                log(f"Warning: the shared body-physics container could not be checked ({type(e).__name__}: {e})")
+        import bodypresets
+        if bodypresets.available(GAME):
+            try: bodypresets.install(GAME, log)
+            except OSError as e: log(f"Warning: the body presets could not be installed ({e})")
+    if have_remake and remake_cache and not remake_cache_info():
+        try:
+            cache_remake(log=log)
+        except WardrobeError as e:
+            log(f"Warning: the Remake character files could not be copied ({e}); Remake conversion needs them")
     log("")
     bad = 0
-    for n, ok, detail, fix in requirements():
-        log(f"[{'OK' if ok else '--'}] {n}: {detail}" + ("" if ok else f"\n       {fix}"))
-        bad += (not ok) and not n.startswith(("BodySliders", "7-Zip", "Remake cache", "Templates not", "Costume-change"))
+    for c in components():
+        if c["ok"] or c["optional"]: continue
+        if c["feature"] == "to_remake" and not have_remake: continue
+        log(f"[--] {c['name']}: {c['fix']}" + (f"  {c['url']}" if c["url"] else ""))
+        bad += 1
     log("Setup finished: everything is ready." if not bad else
-        "Setup finished. The items marked -- above are game mods from Nexus Mods; install them with Vortex or by hand from the links.")
+        "Setup finished. Each item marked -- is only needed for the feature it is listed under on the Setup page.")
     return not bad
 
 
@@ -1641,8 +1868,7 @@ def main(argv=None):
         o.add_argument("--game", choices=("rebirth", "remake"), default="rebirth")
     cfp = sub.add_parser("conflicts", help="costumes that replace the same outfit mesh")
     cfp.add_argument("--game", choices=("rebirth", "remake"), default="rebirth")
-    vs = sub.add_parser("versions", help="DressCode, Reunion Mod Loader, Mesh Patcher and BodySliders versions")
-    vs.add_argument("--offline", action="store_true", help="don't ask Nexus Mods for the newest versions")
+    sub.add_parser("versions", help="DressCode, Reunion Mod Loader, Mesh Patcher and BodySliders versions on this PC")
     th = sub.add_parser("thumbs", help="make the preview pictures for the costume list")
     th.add_argument("names", nargs="*")
     cf = sub.add_parser("convert-folder", help="convert every Remake costume in a folder of downloads")
@@ -1696,8 +1922,8 @@ def main(argv=None):
     ap = sub.add_parser("preset", help="set a BodySliders preset for installed costumes")
     ap.add_argument("preset", help="preset name, or a body type listed by 'presets' (each character uses their own version of it)")
     ap.add_argument("names", nargs="+")
-    st = sub.add_parser("setup", help="download and install the tools this needs")
-    st.add_argument("--no-aesdumpster", action="store_true")
+    st = sub.add_parser("setup", help="set up everything this PC's features need")
+    st.add_argument("--no-remake-cache", action="store_true", help="don't copy the Remake character files")
     i = sub.add_parser("inspect", help="show what is inside a mod")
     i.add_argument("source")
     k = sub.add_parser("cache-remake", help="cache vanilla Remake character files from your own Remake install")
@@ -1760,11 +1986,9 @@ def main(argv=None):
                   "No two turned-on mods replace the same outfit.")
         elif x.cmd == "versions":
             import manage
-            for r in manage.versions(online=not x.offline, log=print):
+            for r in manage.versions(log=print):
                 have = r["vortex"] or r["installed"] or "-"
                 print(f"{r['name']:<30} {have:<12} {r['status']:<34} {r['url'] or ''}")
-            if not settings().get("nexus_api_key"):
-                print("(add your Nexus Mods API key to settings.json as nexus_api_key to check for updates)")
         elif x.cmd == "thumbs":
             import manage
             cands = [c for c in retrofit_candidates(print) if c["kind"] == "dresscode"]
@@ -1868,7 +2092,7 @@ def main(argv=None):
             cands = retrofit_candidates()
             for n in x.names: apply_preset(n, x.preset, cands=cands)
         elif x.cmd == "setup":
-            sys.exit(0 if setup(aes=not x.no_aesdumpster) else 1)
+            sys.exit(0 if setup(remake_cache=not x.no_remake_cache) else 1)
         elif x.cmd == "inspect":
             info = inspect(x.source)
             print(f"Paks: {', '.join(info['paks'])}\nUnpacked to: {info['raw']}")
@@ -1891,9 +2115,10 @@ def main(argv=None):
                 for k, n in enumerate(template_looks(ch)): print(f"   {k:>2}  {n}")
         elif x.cmd == "check":
             bad = 0
-            for n, ok, detail, fix in requirements():
-                print(f"[{'OK' if ok else '--'}] {n}: {detail}" + ("" if ok else f"\n       fix: {fix}"))
-                bad += (not ok) and not n.startswith(("BodySliders", "7-Zip", "Remake cache", "Templates not", "Costume-change"))
+            for c in components():
+                print(f"[{'OK' if c['ok'] else '--'}] {c['name']}{' (optional)' if c['optional'] else ''}: {c['detail']}"
+                      + ("" if c["ok"] else f"\n       {c['fix']}" + (f"  {c['url']}" if c["url"] else "")))
+                bad += (not c["ok"]) and not c["optional"] and c["feature"] in ("core", "manage")
             sys.exit(1 if bad else 0)
         elif x.cmd == "help":
             print(open(HELP, encoding="utf-8").read())

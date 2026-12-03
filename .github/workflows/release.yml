@@ -54,24 +54,28 @@ jobs:
             'physics/z_WardrobePhysics_P.pak',
             'physics/z_WardrobePhysics_P.ucas',
             'physics/z_WardrobePhysics_P.utoc',
-            'physics/models/heavy_bust_tifa/model.json',
-            'physics/models/heavy_bust_tifa/z_HeavyBustTifa_P.pak',
-            'physics/models/heavy_bust_tifa/z_HeavyBustTifa_P.ucas',
-            'physics/models/heavy_bust_tifa/z_HeavyBustTifa_P.utoc',
-            'physics/models/heavy_bust_big/model.json',
-            'physics/models/heavy_bust_big/z_HeavyBustBig_P.pak',
-            'physics/models/heavy_bust_big/z_HeavyBustBig_P.ucas',
-            'physics/models/heavy_bust_big/z_HeavyBustBig_P.utoc',
-            'physics/models/heavy_bust_huge/model.json',
-            'physics/models/heavy_bust_huge/z_HeavyBustHuge_P.pak',
-            'physics/models/heavy_bust_huge/z_HeavyBustHuge_P.ucas',
-            'physics/models/heavy_bust_huge/z_HeavyBustHuge_P.utoc'
+            'physics/models/all_characters_natural/model.json',
+            'physics/models/all_characters_natural/z_AllCharactersNatural_P.pak',
+            'physics/models/all_characters_natural/z_AllCharactersNatural_P.ucas',
+            'physics/models/all_characters_natural/z_AllCharactersNatural_P.utoc',
+            'physics/models/all_characters_full/model.json',
+            'physics/models/all_characters_full/z_AllCharactersFull_P.pak',
+            'physics/models/all_characters_full/z_AllCharactersFull_P.ucas',
+            'physics/models/all_characters_full/z_AllCharactersFull_P.utoc',
+            'physics/models/all_characters_heavy/model.json',
+            'physics/models/all_characters_heavy/z_AllCharactersHeavy_P.pak',
+            'physics/models/all_characters_heavy/z_AllCharactersHeavy_P.ucas',
+            'physics/models/all_characters_heavy/z_AllCharactersHeavy_P.utoc'
           )
           foreach ($file in $required) {
             if (-not (Test-Path $file -PathType Leaf)) { throw "Required release file missing: $file" }
           }
           $targets = Get-Content 'physics/targets.json' -Raw | ConvertFrom-Json
           if ($targets.PSObject.Properties.Count -lt 1) { throw 'Physics targets table is empty.' }
+          foreach ($gender in 'Female', 'Male') {
+            $count = @(Get-ChildItem 'presets' -Filter "$gender - *.json").Count
+            if ($count -ne 3) { throw "Expected 3 $gender body presets, found $count." }
+          }
 
       - name: Publish self-contained WardrobeReader
         shell: pwsh
@@ -102,8 +106,9 @@ jobs:
           $root = Join-Path $PWD 'release/WardrobeVII'
           New-Item -ItemType Directory -Force -Path $root | Out-Null
           Copy-Item 'dist/WardrobeVII.exe' $root
-          Copy-Item 'HELP.md','README.md','PHYSICS_MODELS.md','CHANGELOG.md','PHYSICS_TUNING_1.6.7.md','THIRD_PARTY.txt','LICENSE','WardrobeVII.bat' $root
+          Copy-Item 'HELP.md','README.md','PHYSICS_MODELS.md','CHANGELOG.md','THIRD_PARTY.txt','LICENSE' $root
           Copy-Item 'physics' (Join-Path $root 'physics') -Recurse
+          Copy-Item 'presets' (Join-Path $root 'presets') -Recurse
           $readerDest = Join-Path $root 'reader/bin/Release/net10.0'
           New-Item -ItemType Directory -Force -Path $readerDest | Out-Null
           Copy-Item 'reader/bin/Release/net10.0/*' $readerDest -Recurse -Force
@@ -138,10 +143,10 @@ jobs:
             **Included**
             - WardrobeVII.exe (PyInstaller, windowed application)
             - Self-contained WardrobeReader.exe and runtime dependencies
-            - Bundled physics containers and target manifest
+            - Bundled physics containers, physics models and body presets
             - HELP.md, README.md, license and third-party notices
 
-            Extract the complete ZIP as a folder. Keep the `reader` and `physics` directories beside `WardrobeVII.exe`.
+            Extract the complete ZIP as a folder. Keep the `reader`, `physics` and `presets` folders beside `WardrobeVII.exe`.
             Verify the ZIP using `SHA256SUMS.txt`.
 
             Build and static tests run in GitHub Actions; the release has not been tested against a live game installation.

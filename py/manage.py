@@ -332,21 +332,9 @@ def exe_version(path):
         return None
 
 
-def nexus_latest(mod_id, key):
-    """The current version on Nexus Mods, with the user's own API key (settings: nexus_api_key)."""
-    import urllib.request
-    rq = urllib.request.Request(f"https://api.nexusmods.com/v1/games/finalfantasy7rebirth/mods/{mod_id}.json",
-                                headers={"apikey": key, "Application-Name": "WardrobeVII", "Application-Version": wardrobe.VERSION,
-                                         "User-Agent": f"WardrobeVII/{wardrobe.VERSION}"})
-    with urllib.request.urlopen(rq, timeout=15) as r:
-        return json.load(r).get("version")
-
-
-def versions(online=None, log=lambda s: None):
-    """[dict(name, id, url, installed, vortex, latest, status)] for the mod loaders. online: check
-    Nexus for the newest version (needs nexus_api_key in settings.json; default: when it is set)."""
-    key = wardrobe.settings().get("nexus_api_key")
-    online = bool(key) if online is None else online and bool(key)
+def versions(log=lambda s: None):
+    """[dict(name, id, url, installed, vortex, status)] for the mod loaders, read from this PC only.
+    Newer versions are not looked up online; each row links to its Nexus Mods page instead."""
     vx = {}
     for rec in vortex_index().values():
         if rec["id"] and rec["version"] and _vt(rec["version"]) > _vt(vx.get(rec["id"], "")): vx[rec["id"]] = rec["version"]
@@ -362,14 +350,7 @@ def versions(online=None, log=lambda s: None):
         else:
             present = os.path.isdir(os.path.join(END, where))
         r = dict(name=name, id=mid, url=nexus_url(mid), present=present, installed=inst, vortex=vx.get(mid), latest=None)
-        have = r["vortex"] or inst
-        if online and present:
-            try: r["latest"] = nexus_latest(mid, key)
-            except Exception as e: log(f"{name}: could not check Nexus ({type(e).__name__})")
-        if not present: r["status"] = "not installed"
-        elif r["latest"] and have and _vt(r["latest"]) > _vt(have): r["status"] = f"update available ({r['latest']})"
-        elif r["latest"]: r["status"] = "up to date"
-        else: r["status"] = "installed"
+        r["status"] = "installed" if present else "not installed"
         out.append(r)
     exe = os.path.join(END, "Binaries", "Win64", "ff7rebirth_.exe")
     gv = exe_version(exe) if os.path.isfile(exe) else None
@@ -377,25 +358,6 @@ def versions(online=None, log=lambda s: None):
                        latest=None, status="installed" if gv else "not found"))
     d, rml = out[1], out[2]
     if d["present"] and not rml["present"]: d["status"] += "; needs Reunion Mod Loader"
-    return out
-
-
-def mod_updates(cands, log=lambda s: None):
-    """Nexus updates for installed costumes Vortex knows the Nexus id of (needs nexus_api_key).
-    Returns {nexus id: (installed version, latest version)} for the out-of-date ones."""
-    key = wardrobe.settings().get("nexus_api_key")
-    if not key: raise WardrobeError("checking costumes for updates needs your Nexus Mods API key: put it in settings.json as nexus_api_key "
-                               "(nexusmods.com > Settings > API Keys)")
-    ids = {}
-    for c in cands:
-        v = vortex_of(c["utoc"] if c["kind"] == "replacer" else c["path"])
-        if v and v["id"] and v["version"]: ids[v["id"]] = max(ids.get(v["id"], ""), v["version"], key=_vt)
-    out = {}
-    for k, (mid, have) in enumerate(sorted(ids.items()), 1):
-        try: latest = nexus_latest(mid, key)
-        except Exception as e: log(f"Nexus {mid}: {type(e).__name__}"); continue
-        if latest and _vt(latest) > _vt(have): out[mid] = (have, latest)
-        if k % 20 == 0: log(f"Checked {k} of {len(ids)}")
     return out
 
 
@@ -409,9 +371,8 @@ def _extract(src, log):
     tmp = os.path.join(wardrobe.CACHE, "add_" + time.strftime("%Y%m%d_%H%M%S") + "_" + hashlib.md5(src.encode()).hexdigest()[:6])
     shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
     if low.endswith(wardrobe.ARCHIVES):
-        if not os.path.isfile(wardrobe.SEVENZIP): raise WardrobeError("7-Zip is needed to open archives: run Setup > Download missing tools")
         log(f"Extracting {os.path.basename(src)}")
-        wardrobe._run([wardrobe.SEVENZIP, "x", "-y", f"-o{tmp}", src], log, "7-Zip")
+        wardrobe.extract_archive(src, tmp, log)
     elif low.endswith(CONTAINER_EXT):
         base = os.path.splitext(src)[0]
         for e in CONTAINER_EXT:
@@ -445,21 +406,100 @@ def _options(root, items):
     return folders if len(folders) > 1 and len(set(names)) < len(names) else []
 
 
+ALL_VERSIONS = "All versions"
+SHARED_PAK = re.compile(r"(?i)(?:^|[^a-z])(common|base|core|shared|main|required)(?:[^a-z]|$)")
+
+
+def _pak_files(path):
+    """Asset paths inside a plain Remake .pak, or None when its index can't be read."""
+    try:
+        import remakemods
+        return {n.casefold() for n in remakemods.pak_files(path)}
+    except Exception:
+        return None
+
+
+def _stem_tail(name, siblings):
+    """What sets one pak's name apart from its siblings, e.g. 'White' in 'Outfit_White_P'."""
+    stems = [re.sub(r"(?i)_p$", "", os.path.splitext(os.path.basename(x))[0]) for x in siblings]
+    me = re.sub(r"(?i)_p$", "", os.path.splitext(os.path.basename(name))[0])
+    pre = os.path.commonprefix(stems); suf = os.path.commonprefix([x[::-1] for x in stems])[::-1]
+    tail = me[len(pre):len(me) - len(suf) if suf and len(pre) + len(suf) < len(me) else len(me)]
+    return re.sub(r"[^A-Za-z0-9]+", " ", tail).strip() or me
+
+
+def remake_variants(items):
+    """Remake downloads that are one shared .pak plus alternative .pak files in the same folder
+    (for example a common pak and three outfit variants). Returns {version name: [paks]}, where each
+    version is the shared paks plus one alternative, or {} when the paks are not alternatives.
+
+    Alternatives are paks that replace the same assets as each other; shared paks overlap none.
+    When a pak index can't be read, a pak named common/base/core/shared/main is taken as shared."""
+    by = {}
+    for p in items: by.setdefault(os.path.dirname(p), []).append(p)
+    out = {}
+    for folder, paks in by.items():
+        if len(paks) < 2: continue
+        files = {p: _pak_files(p) for p in paks}
+        if all(v is not None for v in files.values()):
+            alts = [p for p in paks if any(o is not p and files[p] & files[o] for o in paks)]
+        else:
+            shared_named = [p for p in paks if SHARED_PAK.search(os.path.splitext(os.path.basename(p))[0])]
+            alts = [p for p in paks if p not in shared_named] if shared_named else []
+        if len(alts) < 2: continue
+        shared = [p for p in paks if p not in alts]
+        for a in sorted(alts):
+            name = _stem_tail(a, alts)
+            while name in out: name += "+"
+            out[name] = shared + [a]
+    return out
+
+
+def _convert_version(paks, name, physics, log, regions, display=None):
+    """Convert one version (its shared paks plus one alternative) from a temporary folder."""
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="_version_", dir=wardrobe.CACHE if os.path.isdir(wardrobe.CACHE) else None)
+    try:
+        for p in paks:
+            for ext in (".pak", ".sig", ".utoc", ".ucas"):
+                f = os.path.splitext(p)[0] + ext
+                if os.path.isfile(f): shutil.copy2(f, tmp)
+        return wardrobe.run(tmp, install=True, physics=None if physics else False, name=name,
+                            display=(display or name).replace("_", " "), log=log, regions=regions)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _version_name(root, item, stem):
+    """A folder-safe name for one version of a multi-version download."""
+    rel = os.path.relpath(os.path.dirname(item), root)
+    tail = re.sub(r"[^A-Za-z0-9]+", "_", rel.replace(os.sep, "_")).strip("_")
+    tail = re.sub(r"(?i)^(fomod_|options?_|versions?_|\d+_)+", "", tail) or "Version"
+    return f"{stem}_{tail}"[:60]
+
+
 def add_mod(src, physics=False, preset=None, pick=None, name=None, log=print, regions=None):
     """Install a downloaded costume. src: .zip/.rar/.7z, a folder, or a .utoc/.pak.
-    pick: which option folder (part of its path) when the download holds several versions.
+    pick: which option folder (part of its path) when the download holds several versions,
+    or ALL_VERSIONS for every one of them (DressCode costumes and Remake conversions each become
+    their own costume; outfit replacers are all installed with only the first turned on).
     Returns [installed paths]."""
     root, tmp = _extract(src, log)
     try:
         cl = classify(root)
         items = cl["items"]
+        variants = remake_variants(items) if cl["kind"] == "remake" else {}
+        if variants:
+            return _add_remake_variants(src, variants, pick, physics, name, log, regions)
+        if pick == ALL_VERSIONS:
+            return _add_all_versions(src, root, cl, physics, preset, name, log, regions)
         if pick:
             items = [i for i in items if pick.lower() in os.path.relpath(i, root).lower()]
             if not items: raise WardrobeError(f"nothing in the download matches {pick!r}")
         else:
             opts = _options(root, items) or ([os.path.relpath(os.path.dirname(i), root) for i in items]
                                              if cl["fomod"] and len(items) > 1 else [])
-            if opts: raise Options("this download holds several versions; pick one", opts)
+            if opts: raise Options("this download holds several versions; pick one", [ALL_VERSIONS] + opts)
         if cl["kind"] == "remake":
             log("This is an FF7 Remake mod: converting it for Rebirth")
             res = wardrobe.run(src, install=True, physics=None if physics else False, name=name, log=log, regions=regions)
@@ -476,6 +516,74 @@ def add_mod(src, physics=False, preset=None, pick=None, name=None, log=print, re
     finally:
         if tmp: shutil.rmtree(tmp, ignore_errors=True)
     _after_add(done, physics, preset, log, regions)
+    return done
+
+
+def _add_remake_variants(src, variants, pick, physics, name, log, regions):
+    """Convert a Remake download made of shared paks plus alternatives: one version, or all of them."""
+    if not pick:
+        raise Options("this download holds several versions; pick one", [ALL_VERSIONS] + list(variants))
+    if pick == ALL_VERSIONS:
+        todo = list(variants.items())
+    else:
+        todo = [(k, v) for k, v in variants.items() if k.casefold() == pick.casefold()] or \
+               [(k, v) for k, v in variants.items() if pick.casefold() in k.casefold()]
+        if not todo: raise WardrobeError(f"nothing in the download matches {pick!r}")
+    stem = name or wardrobe.default_name(src, None)
+    log(f"This is an FF7 Remake mod with {len(variants)} versions: converting "
+        + ("all of them" if len(todo) > 1 else todo[0][0]) + " for Rebirth")
+    done, failed = [], []
+    for k, (vname, paks) in enumerate(todo, 1):
+        cname = f"{stem}_{re.sub(r'[^A-Za-z0-9]+', '_', vname).strip('_')}"[:60] if len(variants) > 1 else stem
+        if len(todo) > 1: log(f"[{k}/{len(todo)}] {vname}")
+        try:
+            res = _convert_version(paks, cname, physics, lambda s: log("  " + s) if len(todo) > 1 else log(s), regions)
+            done.append(res.get("installed") or res["mod"])
+        except WardrobeError as e:
+            log(f"  Error: {e}"); failed.append(vname)
+    if not done: raise WardrobeError("no version could be converted")
+    if len(todo) > 1:
+        log(f"Converted {len(done)} version{'s' if len(done) != 1 else ''}" + (f"; {len(failed)} failed" if failed else ""))
+    return done
+
+
+def _add_all_versions(src, root, cl, physics, preset, name, log, regions):
+    """Every version in a multi-version download, each as its own costume."""
+    stem = name or wardrobe.default_name(src, None)
+    groups = {}
+    for it in cl["items"]:
+        groups.setdefault(os.path.dirname(it) if cl["kind"] != "dresscode" else it, []).append(it)
+    done, failed = [], []
+    for k, (folder, items) in enumerate(sorted(groups.items()), 1):
+        vname = _version_name(root, items[0] if cl["kind"] != "dresscode" else os.path.join(folder, "x"), stem)
+        log(f"[{k}/{len(groups)}] {os.path.relpath(folder, root)}")
+        try:
+            if cl["kind"] == "remake":
+                res = wardrobe.run(folder, install=True, physics=None if physics else False, name=vname,
+                                   display=vname.replace("_", " "), log=lambda s: log("  " + s), regions=regions)
+                done.append(res.get("installed") or res["mod"])
+            elif cl["kind"] == "dresscode":
+                n = [os.path.splitext(f)[0] for f in os.listdir(folder) if f.lower().endswith(".uplugin")][0]
+                dst = os.path.join(wardrobe.MODS, n)
+                if any(_norm(dst) == _norm(d) for d in done):
+                    log(f"  {n} is the same DressCode costume as an earlier version; installed turned off")
+                    dst = os.path.join(DIS_MODS, vname)
+                    done.append(_place_folder(folder, dst, vname, src, log))
+                else:
+                    done.append(_place_folder(folder, dst, n, src, log))
+            else:
+                dst = os.path.join(PAKS_MODS, vname)
+                path = _place_files(items, dst, vname, src, log)
+                if done:                                   # replacers of one outfit: only the first is on
+                    path = set_enabled(path, False, log=lambda s: log("  " + s))
+                    log("  installed turned off (it replaces the same outfit as the first version)")
+                done.append(path)
+        except WardrobeError as e:
+            log(f"  Error: {e}"); failed.append(folder)
+    if not done: raise WardrobeError("no version could be installed")
+    on = [p for p in done if not _under(p, DISABLED)]
+    if cl["kind"] != "remake": _after_add(on, physics, preset, log, regions)
+    log(f"Installed {len(done)} version{'s' if len(done) != 1 else ''}" + (f"; {len(failed)} failed" if failed else ""))
     return done
 
 

@@ -1,0 +1,143 @@
+{
+ "format": "UUEPBS preset",
+ "version": 4,
+ "help": "Wardrobe VII body preset, Female - Full: Fuller chest and hips, narrower waist, stronger legs. Load from the F6 window (Presets).",
+ "bones": {
+  "L_Breast_Spo": {
+   "length": 1.32,
+   "width": 1.32,
+   "depth": 1.32,
+   "children": "scale_too",
+   "pivot": "tip",
+   "jiggle": 1.9
+  },
+  "R_Breast_Spo": {
+   "length": 1.32,
+   "width": 1.32,
+   "depth": 1.32,
+   "children": "scale_too",
+   "pivot": "tip",
+   "jiggle": 1.9
+  },
+  "L_Butt_Spo": {
+   "length": 1.22,
+   "width": 1.22,
+   "depth": 1.22,
+   "children": "scale_too",
+   "pivot": "tip",
+   "jiggle": 1.7
+  },
+  "R_Butt_Spo": {
+   "length": 1.22,
+   "width": 1.22,
+   "depth": 1.22,
+   "children": "scale_too",
+   "pivot": "tip",
+   "jiggle": 1.7
+  },
+  "L_Hip_Spo": {
+   "length": 1.22,
+   "width": 1.22,
+   "depth": 1.22,
+   "children": "scale_too",
+   "pivot": "tip"
+  },
+  "R_Hip_Spo": {
+   "length": 1.22,
+   "width": 1.22,
+   "depth": 1.22,
+   "children": "scale_too",
+   "pivot": "tip"
+  },
+  "C_Hip_a": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "C_Spine_b": {
+   "length": 1,
+   "width": 0.9,
+   "depth": 0.9,
+   "children": "keep_size"
+  },
+  "L_UpperLeg_a": {
+   "length": 1,
+   "width": 1.1,
+   "depth": 1.1,
+   "children": "keep_size"
+  },
+  "L_FemorisA_Spo": {
+   "length": 1,
+   "width": 1.1,
+   "depth": 1.1,
+   "children": "keep_size"
+  },
+  "L_FemorisB_Spo": {
+   "length": 1,
+   "width": 1.1,
+   "depth": 1.1,
+   "children": "keep_size"
+  },
+  "L_FemorisC_Spo": {
+   "length": 1,
+   "width": 1.1,
+   "depth": 1.1,
+   "children": "keep_size"
+  },
+  "L_FemorisBicepsA_Spo": {
+   "length": 1,
+   "width": 1.1,
+   "depth": 1.1,
+   "children": "keep_size"
+  },
+  "L_FemorisBicepsB_Spo": {
+   "length": 1,
+   "width": 1.1,
+   "depth": 1.1,
+   "children": "keep_size"
+  },
+  "R_UpperLeg_a": {
+   "length": 1,
+   "width": 1.1,
+   "depth": 1.1,
+   "children": "keep_size"
+  },
+  "R_FemorisA_Spo": {
+   "length": 1,
+   "width": 1.1,
+   "depth": 1.1,
+   "children": "keep_size"
+  },
+  "R_FemorisB_Spo": {
+   "length": 1,
+   "width": 1.1,
+   "depth": 1.1,
+   "children": "keep_size"
+  },
+  "R_FemorisC_Spo": {
+   "length": 1,
+   "width": 1.1,
+   "depth": 1.1,
+   "children": "keep_size"
+  },
+  "R_FemorisBicepsA_Spo": {
+   "length": 1,
+   "width": 1.1,
+   "depth": 1.1,
+   "children": "keep_size"
+  },
+  "R_FemorisBicepsB_Spo": {
+   "length": 1,
+   "width": 1.1,
+   "depth": 1.1,
+   "children": "keep_size"
+  }
+ },
+ "looks": {
+  "tone": 0,
+  "sweat": -0.5,
+  "hair": "off",
+  "brows": "follow"
+ }
+}

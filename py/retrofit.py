@@ -43,7 +43,7 @@ BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+?(PC\d{4})_\d\d[A-Za-z0-9_]*_BNM
 VANILLA_MESH = re.compile(r"^/Game/Character/Player/PC\d{4}_\d\d_[A-Za-z0-9]+_[A-Za-z0-9_]+/Model/PC\d{4}_\d\d[A-Za-z0-9_]*$")
 MARKER_BYTES = {k: v.encode() for k, v in physics.inject.MARKERS.items()}
 
-SCAN_VERSION = 10                                 # cache detected physics rigs for model compatibility checks
+SCAN_VERSION = 11                                 # 11: physics references kept for the stability check
 READY, HAS, NATIVE, UNSUPPORTED, STREAMED, NOPHYS, DONE = (
     "ready", "has physics", "native", "unsupported", "vanilla LODs", "no physics", "retrofitted")
 
@@ -97,6 +97,31 @@ def mesh_status(toc, pid, p):
     return NOPHYS, None, "no physics asset found", characters
 
 
+ANY_BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+[A-Za-z0-9_]*_BNM")
+
+
+def _physics_refs(toc, listed):
+    """Every physics-asset path the costume's meshes name (for the stability check)."""
+    refs = set()
+    for _pid, p in listed:
+        try: refs.update(m.decode() for m in ANY_BNM_RE.findall(_head(toc, p["chunk"])))
+        except Exception: continue
+    return sorted(refs)
+
+
+def physics_refs(utoc):
+    """Physics references of an installed costume container, read now (not from the scan cache)."""
+    toc = iostore.Toc(utoc)
+    try:
+        pk = rename.read_packages(toc)
+        meshes = physics.costume_meshes(toc, pk)
+        listed = [(pid, p) for pid, p in pk.items()
+                  if p["name"].lower() in meshes or VANILLA_MESH.match(p["name"])]
+        return _physics_refs(toc, listed)
+    finally:
+        toc.close()
+
+
 def _summary(rows):
     order = [READY, STREAMED, UNSUPPORTED, HAS, NATIVE, NOPHYS]
     rows.sort(key=lambda r: order.index(r[0]))
@@ -114,6 +139,7 @@ def _scan_dresscode(d, made=False):
         meshes = physics.costume_meshes(toc, pk)
         listed = [(pid, p) for pid, p in pk.items() if p["name"].lower() in meshes]
         rows = [mesh_status(toc, pid, p) for pid, p in listed]
+        refs = _physics_refs(toc, listed)
     finally:
         toc.close()
     if not meshes:
@@ -129,7 +155,7 @@ def _scan_dresscode(d, made=False):
         detail = "converted by Wardrobe VII" + (f"; {detail}" if detail else "")
     return dict(kind="dresscode", name=name, label=name, path=d, utoc=us[0], status=st, character=char,
                 characters=characters, detail=detail, meshes=sorted(meshes),
-                models=sorted(p["name"] for _, p in listed), format=fmt, made=made)
+                models=sorted(p["name"] for _, p in listed), format=fmt, made=made, physics_refs=refs)
 
 
 def _label(u):
@@ -145,6 +171,7 @@ def _scan_replacer(u):
         pk = rename.read_packages(toc)
         hits = {pid: p for pid, p in pk.items() if VANILLA_MESH.match(p["name"])}
         rows = [mesh_status(toc, pid, p) for pid, p in hits.items()]
+        refs = _physics_refs(toc, hits.items())
     finally:
         toc.close()
     if not hits:
@@ -157,7 +184,7 @@ def _scan_replacer(u):
     return dict(kind="replacer", name=stem, label=f"{_label(u)} ({stem})", path=os.path.dirname(u), utoc=u,
                 status=st, character=char, characters=characters, detail=detail,
                 meshes=sorted(p["name"].lower() for p in hits.values()),
-                models=sorted(p["name"] for p in hits.values()), format=fmt)
+                models=sorted(p["name"] for p in hits.values()), format=fmt, physics_refs=refs)
 
 
 def _sig(u):
@@ -175,7 +202,7 @@ def _load_cache(path):
         mods = c["mods"]
         if c.get("v") == SCAN_VERSION:
             return mods
-        if c.get("v") == 9:
+        if c.get("v") in (9, 10):                 # still valid; physics_refs is read again on demand
             for entry in mods.values():
                 candidate = entry.get("c") if isinstance(entry, dict) else None
                 if isinstance(candidate, dict) and "characters" not in candidate:
@@ -449,28 +476,25 @@ def presets_dir(game):
 
 
 def presets(game):
-    """{name: path} of the BodySliders preset files (read only; never written)."""
-    d = presets_dir(game)
-    return {os.path.basename(f)[:-5]: f for f in sorted(glob.glob(os.path.join(d, "*.json")))
-            if not os.path.basename(f).startswith("_")}
+    """{name: path} of Wardrobe VII's six body presets (three per gender; see bodypresets.py)."""
+    import bodypresets
+    return bodypresets.bundled()
 
 
-def preset_choices(game):
-    """Body types that exist for several characters ("Athletic" for "Aerith - Athletic",
-    "Tifa - Athletic", ...), then every preset by its own name."""
-    names = list(presets(game))
-    styles = {}
-    for n in names:
-        if " - " in n: styles.setdefault(n.split(" - ", 1)[1], []).append(n.split(" - ", 1)[0])
-    return [s for s, who in styles.items() if len(who) > 1] + names
+def preset_choices(game, character=None):
+    """The three presets for a character's gender, or all six."""
+    import bodypresets
+    return bodypresets.choices(character)
 
 
 def pick_preset(game, choice, character):
-    """The preset file for `choice` on `character`: an exact preset name, or a body type that
-    is looked up as '<character> - <body type>'. None when that character has no such preset."""
-    ps = presets(game)
+    """The preset file for `choice` on `character`. A gender-neutral body type ("Natural") picks the
+    character's own gender version. None when there is no such preset."""
+    import bodypresets
+    ps = bodypresets.bundled()
     if choice in ps: return ps[choice]
-    return ps.get(f"{character} - {choice}") if character else None
+    g = bodypresets.gender(character)
+    return ps.get(f"{g} - {choice}") if g else None
 
 
 def apply_preset(c, game, choice, backups, log=print):

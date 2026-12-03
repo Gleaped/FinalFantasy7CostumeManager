@@ -1,0 +1,293 @@
+{
+ "format": "UUEPBS preset",
+ "version": 4,
+ "help": "Wardrobe VII body preset, Male - Toned: Lightly more muscular. Load from the F6 window (Presets).",
+ "bones": {
+  "L_Bust_Spo": {
+   "length": 1.08,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "scale_too",
+   "pivot": "tip"
+  },
+  "R_Bust_Spo": {
+   "length": 1.08,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "scale_too",
+   "pivot": "tip"
+  },
+  "L_Shoulder_a": {
+   "length": 1.03,
+   "width": 1.03,
+   "depth": 1.03,
+   "children": "keep_size"
+  },
+  "R_Shoulder_a": {
+   "length": 1.03,
+   "width": 1.03,
+   "depth": 1.03,
+   "children": "keep_size"
+  },
+  "C_Spine_d": {
+   "length": 1,
+   "width": 1.03,
+   "depth": 1.03,
+   "children": "keep_size"
+  },
+  "C_Spine_b": {
+   "length": 1,
+   "width": 0.97,
+   "depth": 0.97,
+   "children": "keep_size"
+  },
+  "L_UpperArm_a": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "L_DeltoidA_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "L_DeltoidB_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "L_DeltoidC_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "L_DeltoidD_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "L_Biceps_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "L_BicepsA_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "L_BicepsB_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "L_Triceps_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "R_UpperArm_a": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "R_DeltoidA_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "R_DeltoidB_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "R_DeltoidC_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "R_DeltoidD_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "R_Biceps_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "R_BicepsA_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "R_BicepsB_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "R_Triceps_Spo": {
+   "length": 1,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "keep_size"
+  },
+  "L_Forearm_a": {
+   "length": 1,
+   "width": 1.05,
+   "depth": 1.05,
+   "children": "keep_size"
+  },
+  "L_ForearmrollA_Spo": {
+   "length": 1,
+   "width": 1.05,
+   "depth": 1.05,
+   "children": "keep_size"
+  },
+  "L_ForearmrollB_Spo": {
+   "length": 1,
+   "width": 1.05,
+   "depth": 1.05,
+   "children": "keep_size"
+  },
+  "L_ForearmrollC_Spo": {
+   "length": 1,
+   "width": 1.05,
+   "depth": 1.05,
+   "children": "keep_size"
+  },
+  "R_Forearm_a": {
+   "length": 1,
+   "width": 1.05,
+   "depth": 1.05,
+   "children": "keep_size"
+  },
+  "R_ForearmrollA_Spo": {
+   "length": 1,
+   "width": 1.05,
+   "depth": 1.05,
+   "children": "keep_size"
+  },
+  "R_ForearmrollB_Spo": {
+   "length": 1,
+   "width": 1.05,
+   "depth": 1.05,
+   "children": "keep_size"
+  },
+  "R_ForearmrollC_Spo": {
+   "length": 1,
+   "width": 1.05,
+   "depth": 1.05,
+   "children": "keep_size"
+  },
+  "L_UpperLeg_a": {
+   "length": 1,
+   "width": 1.06,
+   "depth": 1.06,
+   "children": "keep_size"
+  },
+  "L_FemorisA_Spo": {
+   "length": 1,
+   "width": 1.06,
+   "depth": 1.06,
+   "children": "keep_size"
+  },
+  "L_FemorisB_Spo": {
+   "length": 1,
+   "width": 1.06,
+   "depth": 1.06,
+   "children": "keep_size"
+  },
+  "L_FemorisC_Spo": {
+   "length": 1,
+   "width": 1.06,
+   "depth": 1.06,
+   "children": "keep_size"
+  },
+  "L_FemorisBicepsA_Spo": {
+   "length": 1,
+   "width": 1.06,
+   "depth": 1.06,
+   "children": "keep_size"
+  },
+  "L_FemorisBicepsB_Spo": {
+   "length": 1,
+   "width": 1.06,
+   "depth": 1.06,
+   "children": "keep_size"
+  },
+  "R_UpperLeg_a": {
+   "length": 1,
+   "width": 1.06,
+   "depth": 1.06,
+   "children": "keep_size"
+  },
+  "R_FemorisA_Spo": {
+   "length": 1,
+   "width": 1.06,
+   "depth": 1.06,
+   "children": "keep_size"
+  },
+  "R_FemorisB_Spo": {
+   "length": 1,
+   "width": 1.06,
+   "depth": 1.06,
+   "children": "keep_size"
+  },
+  "R_FemorisC_Spo": {
+   "length": 1,
+   "width": 1.06,
+   "depth": 1.06,
+   "children": "keep_size"
+  },
+  "R_FemorisBicepsA_Spo": {
+   "length": 1,
+   "width": 1.06,
+   "depth": 1.06,
+   "children": "keep_size"
+  },
+  "R_FemorisBicepsB_Spo": {
+   "length": 1,
+   "width": 1.06,
+   "depth": 1.06,
+   "children": "keep_size"
+  },
+  "L_Hip_Spo": {
+   "length": 1.08,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "scale_too",
+   "pivot": "tip"
+  },
+  "R_Hip_Spo": {
+   "length": 1.08,
+   "width": 1.08,
+   "depth": 1.08,
+   "children": "scale_too",
+   "pivot": "tip"
+  }
+ },
+ "looks": {
+  "tone": 0,
+  "sweat": -0.5,
+  "hair": "off",
+  "brows": "follow"
+ }
+}

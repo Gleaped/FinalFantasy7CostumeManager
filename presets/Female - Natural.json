@@ -1,0 +1,59 @@
+{
+ "format": "UUEPBS preset",
+ "version": 4,
+ "help": "Wardrobe VII body preset, Female - Natural: The character's own shape with livelier body physics. Load from the F6 window (Presets).",
+ "bones": {
+  "L_Breast_Spo": {
+   "length": 1.0,
+   "width": 1.0,
+   "depth": 1.0,
+   "children": "scale_too",
+   "pivot": "tip",
+   "jiggle": 1.8
+  },
+  "R_Breast_Spo": {
+   "length": 1.0,
+   "width": 1.0,
+   "depth": 1.0,
+   "children": "scale_too",
+   "pivot": "tip",
+   "jiggle": 1.8
+  },
+  "L_Butt_Spo": {
+   "length": 1.0,
+   "width": 1.0,
+   "depth": 1.0,
+   "children": "scale_too",
+   "pivot": "tip",
+   "jiggle": 1.6
+  },
+  "R_Butt_Spo": {
+   "length": 1.0,
+   "width": 1.0,
+   "depth": 1.0,
+   "children": "scale_too",
+   "pivot": "tip",
+   "jiggle": 1.6
+  },
+  "L_Hip_Spo": {
+   "length": 1.0,
+   "width": 1.0,
+   "depth": 1.0,
+   "children": "scale_too",
+   "pivot": "tip"
+  },
+  "R_Hip_Spo": {
+   "length": 1.0,
+   "width": 1.0,
+   "depth": 1.0,
+   "children": "scale_too",
+   "pivot": "tip"
+  }
+ },
+ "looks": {
+  "tone": 0,
+  "sweat": -0.5,
+  "hair": "off",
+  "brows": "follow"
+ }
+}

@@ -407,7 +407,7 @@ def _options(root, items):
 
 
 ALL_VERSIONS = "All versions"
-SHARED_PAK = re.compile(r"(?i)(?:^|[^a-z])(common|base|core|shared|main|required)(?:[^a-z]|$)")
+SHARED_PAK = re.compile(r"(?i)(?:^|[^a-z])(common|commun|base|core|shared|main|required)(?:[^a-z]|$)")
 
 
 def _pak_files(path):

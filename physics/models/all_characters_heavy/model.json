@@ -4,40 +4,41 @@
   "name": "All Characters - Heavy",
   "author": "Wardrobe VII",
   "tuning": {
-    "bodies": "Breast",
+    "bodies": "Breast_b_Phy_0_1$",
     "fields": {
       "mActorFictitiousForce": {
-        "scale": 0.6
+        "scale": 0.75
       },
-      "mChainRootFictitiousForce": {
-        "scale": 0.8
+      "mActorCentrifugal": {
+        "scale": 0.5
       },
-      "mLimitZ": {
-        "scale": 0.65
+      "mChainRootCentrifugal": {
+        "scale": 0.5
       },
-      "mInnerConeStr": {
-        "scale": 1.5,
-        "max": 1.0
-      },
-      "mOuterConeStr": {
-        "scale": 1.5,
-        "max": 1.0
-      },
-      "mLimitY": {
-        "scale": 1.1,
-        "max": 30.0
+      "mActorTransDrag": {
+        "scale": 1.3,
+        "max": 0.4
       },
       "m_Bounciness": {
         "scale": 1.3,
         "max": 0.85
       },
+      "m_ParkRate": {
+        "scale": 0.85,
+        "min": 0.05
+      },
       "mGravityScale": {
         "scale": 1.1,
         "max": 2.0
+      }
+    },
+    "cones": {
+      "mLimitZ": {
+        "scale": 0.7
       },
-      "m_Damping": {
-        "scale": 0.9,
-        "min": 0.1
+      "mLimitY": {
+        "scale": 1.15,
+        "max": 30.0
       }
     }
   }

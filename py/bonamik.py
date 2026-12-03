@@ -228,59 +228,136 @@ def dump(raw):
 
 
 def body_names(raw, z, fields):
-    """The name values of one body (its bone and body names), for selecting bodies by name."""
+    """The name values of one tagged body (its bone and body names), for selecting bodies by name."""
     out = []
     for t in fields.values():
-        if t["type"] == "NameProperty":
-            try: out.append(_value(raw, z, t) or "")
-            except (struct.error, IndexError, KeyError): pass
+        try:
+            if t["type"] == "NameProperty": out.append(_value(raw, z, t) or "")
+            elif t["type"] == "StrProperty": out.append(_fstring(raw, t["start"])[0])
+        except (struct.error, IndexError, KeyError, UnicodeDecodeError): pass
     return [n for n in out if n and n != "None"]
 
 
-def tune(raw, rules, select=None):
-    """Return raw with body float fields rescaled.
+def _unv_walk(raw, z, o, sname):
+    """Like _unv_struct, but every field is (offset or None, kind, value): floats and vectors keep
+    their byte offset so they can be edited in place. Nested structs and arrays hold walked records."""
+    fields = _schema().get(sname)
+    if fields is None: raise RuntimeError(f"no schema for {sname}")
+    present, o = _unv_header(raw, o)
+    rec = {}
+    for idx, zero in present:
+        if idx not in fields: raise RuntimeError(f"{sname}: property index {idx} not in bnm_schema.json")
+        name, kind, meta = fields[idx]
+        if zero:
+            rec[name] = (None, kind, 0); continue
+        if kind == "FloatProperty":
+            rec[name] = (o, kind, struct.unpack_from("<f", raw, o)[0]); o += 4
+        elif kind == "StructProperty" and meta in _VECTOR_STRUCTS:
+            n = _VECTOR_STRUCTS[meta]
+            rec[name] = (o, "vector", list(struct.unpack_from(f"<{n}f", raw, o))); o += 4 * n
+        elif kind == "StructProperty":
+            sub, o = _unv_walk(raw, z, o, meta); rec[name] = (None, kind, sub)
+        elif kind == "ArrayProperty" and meta[0] == "StructProperty" and meta[1] not in _VECTOR_STRUCTS:
+            count = struct.unpack_from("<i", raw, o)[0]; o += 4
+            if count < 0 or count > 100000: raise RuntimeError("invalid array length")
+            items = []
+            for _ in range(count):
+                sub, o = _unv_walk(raw, z, o, meta[1]); items.append(sub)
+            rec[name] = (None, kind, items)
+        else:
+            v, o = _unv_value(raw, z, o, kind, meta); rec[name] = (None, kind, v)
+    return rec, o
 
-    rules: {field name: dict(scale=, add=, min=, max=, only_dynamic=True)}; a field named in rules
+
+def _apply_rule(out, offset, vals, rule, name):
+    axes = len(vals)
+    sc, ad = rule.get("scale", 1.0), rule.get("add", 0.0)
+    sc = sc if isinstance(sc, list) else [sc] * axes
+    ad = ad if isinstance(ad, list) else [ad] * axes
+    new = []
+    for i, v in enumerate(vals):
+        x = v * sc[i] + ad[i]
+        if "min" in rule: x = max(rule["min"], x)
+        if "max" in rule: x = min(rule["max"], x)
+        if not math.isfinite(x): raise RuntimeError(f"{name}: non-finite result")
+        new.append(x)
+    struct.pack_into(f"<{axes}f", out, offset, *new)
+
+
+def _unversioned(z):
+    return bool(getattr(z, "pkg_flags", 0) & _UNVERSIONED)
+
+
+def _unv_assets(raw, z):
+    start = z.export_data_start()
+    out = []
+    for export in z.exports:
+        rec, _ = _unv_walk(raw, z, start, "SQEX_BonamikAsset")
+        out.append(rec)
+        start += export["size"]
+    return out
+
+
+def _shape(raw):
+    """Body and cone-link counts, to check an edit kept the layout."""
+    z = _zen().ZenPackage(raw)
+    if _unversioned(z):
+        return [(len(a.get("mBodies", (0, 0, []))[2]), len(a.get("mCones", (0, 0, []))[2])) for a in _unv_assets(raw, z)]
+    return len(bodies(raw, z))
+
+
+def tune(raw, rules, select=None, cones=None):
+    """Return raw with Bonamik float fields rescaled, in place.
+
+    rules: {body field: dict(scale=, add=, min=, max=, only_dynamic=True)}; a field named in rules
     but absent from a body is left alone. Vector fields take per-axis lists for scale/add.
     Bodies whose m_Bounciness is 0 (static anchors) are skipped unless only_dynamic is False.
-    select: a regular expression; only bodies with a name field matching it are edited.
-    The edit keeps the package byte-for-byte except for the edited values.
+    cones: the same kind of rules for cone links (mLimitY, mLimitZ, mInnerConeStr ...), which
+    hold the swing limits; only read from unversioned packages (the ones Rebirth cooks).
+    select: a regular expression; only bodies (and cone links whose ends) match it are edited.
+    The package keeps its size and layout; only the edited values change.
     """
     import re
     pattern = re.compile(select, re.I) if select else None
     out = bytearray(raw)
     z = _zen().ZenPackage(raw)
     changed = 0
-    for _, _, fields in bodies(raw, z):
-        if pattern and not any(pattern.search(n) for n in body_names(raw, z, fields)): continue
-        bounce = fields.get("m_Bounciness")
-        dynamic = bounce is None or struct.unpack_from("<f", raw, bounce["start"])[0] > 0.0
-        for name, rule in rules.items():
-            t = fields.get(name)
-            if t is None or (rule.get("only_dynamic", True) and not dynamic): continue
-            n = (t["end"] - t["start"]) // 4
-            if t["type"] == "FloatProperty" and n == 1:
-                axes = 1
-            elif t["type"] == "StructProperty" and _VECTOR_STRUCTS.get(t["meta"]) == n:
-                axes = n
-            else:
-                continue
-            vals = list(struct.unpack_from(f"<{axes}f", raw, t["start"]))
-            sc, ad = rule.get("scale", 1.0), rule.get("add", 0.0)
-            sc = sc if isinstance(sc, list) else [sc] * axes
-            ad = ad if isinstance(ad, list) else [ad] * axes
-            new = []
-            for i, v in enumerate(vals):
-                x = v * sc[i] + ad[i]
-                if "min" in rule: x = max(rule["min"], x)
-                if "max" in rule: x = min(rule["max"], x)
-                if not math.isfinite(x): raise RuntimeError(f"{name}: non-finite result")
-                new.append(x)
-            struct.pack_into(f"<{axes}f", out, t["start"], *new)
-            changed += 1
-    if not changed: raise RuntimeError("no body field matched the tuning rules")
+    if _unversioned(z):
+        for asset in _unv_assets(raw, z):
+            for body in asset.get("mBodies", (None, None, []))[2]:
+                name = body.get("mName", (None, None, ""))[2] or ""
+                if pattern and not pattern.search(name): continue
+                dynamic = (body.get("m_Bounciness", (None, None, 1.0))[2] or 0.0) > 0.0
+                for field, rule in rules.items():
+                    t = body.get(field)
+                    if t is None or t[0] is None or (rule.get("only_dynamic", True) and not dynamic): continue
+                    _apply_rule(out, t[0], t[2] if isinstance(t[2], list) else [t[2]], rule, field)
+                    changed += 1
+            for cone in asset.get("mCones", (None, None, []))[2] if cones else ():
+                ends = [cone.get(k, (None, None, ""))[2] or "" for k in ("mA", "mB")]
+                if pattern and not any(pattern.search(e) for e in ends): continue
+                for field, rule in cones.items():
+                    t = cone.get(field)
+                    if t is None or t[0] is None: continue
+                    _apply_rule(out, t[0], t[2] if isinstance(t[2], list) else [t[2]], rule, field)
+                    changed += 1
+    else:
+        for _, _, fields in bodies(raw, z):
+            if pattern and not any(pattern.search(n) for n in body_names(raw, z, fields)): continue
+            bounce = fields.get("m_Bounciness")
+            dynamic = bounce is None or struct.unpack_from("<f", raw, bounce["start"])[0] > 0.0
+            for name, rule in rules.items():
+                t = fields.get(name)
+                if t is None or (rule.get("only_dynamic", True) and not dynamic): continue
+                n = (t["end"] - t["start"]) // 4
+                if t["type"] == "FloatProperty" and n == 1: axes = 1
+                elif t["type"] == "StructProperty" and _VECTOR_STRUCTS.get(t["meta"]) == n: axes = n
+                else: continue
+                _apply_rule(out, t["start"], list(struct.unpack_from(f"<{axes}f", raw, t["start"])), rule, name)
+                changed += 1
+    if not changed: raise RuntimeError("no physics field matched the tuning rules")
     result = bytes(out)
-    if len(result) != len(raw) or len(bodies(result)) != len(bodies(raw)):
+    if len(result) != len(raw) or _shape(result) != _shape(raw):
         raise RuntimeError("tuning changed the package layout")
     return result
 

@@ -66,6 +66,7 @@ def _value(raw, z, p):
     if k == "IntProperty" and e - s == 4: return struct.unpack_from("<i", raw, s)[0]
     if k == "UInt32Property" and e - s == 4: return struct.unpack_from("<I", raw, s)[0]
     if k == "BoolProperty": return p["bool"]
+    if k == "StrProperty" and e - s >= 4: return _fstring(raw, s)[0]
     if k in ("NameProperty", "EnumProperty") and e - s == 8: return _name(raw, s, z)[0]
     if k == "ByteProperty":
         if e - s == 1: return raw[s]
@@ -115,10 +116,99 @@ def bodies(raw, z=None):
     return out
 
 
+# ---------------------------------------------------------------- unversioned packages
+# Rebirth cooks its BNMs with unversioned properties (no names, just a fragment header of
+# property indices). Their order comes from bnm_schema.json, learned from tagged BNMs.
+_UNVERSIONED = 0x2000
+_SCALARS = {"FloatProperty": "f", "IntProperty": "i", "UInt32Property": "I", "DoubleProperty": "d",
+            "ObjectProperty": "i", "Int64Property": "q", "UInt64Property": "Q"}
+_SCHEMA = None
+
+
+def _schema():
+    global _SCHEMA
+    if _SCHEMA is None:
+        raw = json.load(open(os.path.join(HERE, "bnm_schema.json"), encoding="utf-8"))
+        _SCHEMA = {s: {i: (n, t, tuple(m) if isinstance(m, list) else m) for i, n, t, m in v} for s, v in raw.items()}
+    return _SCHEMA
+
+
+def _unv_header(raw, o):
+    frags, zeros = [], 0
+    while True:
+        v = struct.unpack_from("<H", raw, o)[0]; o += 2
+        skip, hz, last, num = v & 0x7F, (v >> 7) & 1, (v >> 8) & 1, v >> 9
+        frags.append((skip, hz, num)); zeros += num if hz else 0
+        if last: break
+    mask = []
+    if zeros:
+        size = 1 if zeros <= 8 else 2 if zeros <= 16 else 4 * ((zeros + 31) // 32)
+        bits = int.from_bytes(raw[o:o + size], "little"); o += size
+        mask = [(bits >> k) & 1 for k in range(zeros)]
+    present, idx, zi = [], 0, 0
+    for skip, hz, num in frags:
+        idx += skip
+        for _ in range(num):
+            zero = bool(mask[zi]) if hz else False; zi += hz
+            present.append((idx, zero)); idx += 1
+    return present, o
+
+
+def _fstring(raw, o):
+    n = struct.unpack_from("<i", raw, o)[0]; o += 4
+    if n == 0: return "", o
+    if n < 0: return raw[o:o - 2 * n - 2].decode("utf-16-le"), o - 2 * n
+    return raw[o:o + n - 1].decode("utf-8", "replace"), o + n
+
+
+def _unv_value(raw, z, o, kind, meta):
+    if kind == "BoolProperty": return bool(raw[o]), o + 1
+    if kind in _SCALARS:
+        f = _SCALARS[kind]; return struct.unpack_from("<" + f, raw, o)[0], o + struct.calcsize(f)
+    if kind == "NameProperty": return _name(raw, o, z)
+    if kind in ("EnumProperty", "ByteProperty"): return raw[o], o + 1
+    if kind == "StrProperty": return _fstring(raw, o)
+    if kind == "StructProperty":
+        n = _VECTOR_STRUCTS.get(meta)
+        if n: return list(struct.unpack_from(f"<{n}f", raw, o)), o + 4 * n
+        return _unv_struct(raw, z, o, meta)
+    if kind == "ArrayProperty":
+        count = struct.unpack_from("<i", raw, o)[0]; o += 4
+        inner, sname = meta
+        items = []
+        for _ in range(count):
+            v, o = _unv_value(raw, z, o, inner, sname)
+            items.append(v)
+        return items, o
+    raise RuntimeError(f"unversioned {kind} not supported")
+
+
+def _unv_struct(raw, z, o, sname):
+    fields = _schema().get(sname)
+    if fields is None: raise RuntimeError(f"no schema for {sname}")
+    present, o = _unv_header(raw, o)
+    out = {}
+    for idx, zero in present:
+        if idx not in fields: raise RuntimeError(f"{sname}: property index {idx} not in bnm_schema.json")
+        name, kind, meta = fields[idx]
+        if zero:
+            out[name] = 0 if kind in _SCALARS or kind in ("EnumProperty", "ByteProperty") else False if kind == "BoolProperty" else None
+            continue
+        out[name], o = _unv_value(raw, z, o, kind, meta)
+    return out, o
+
+
 def dump(raw):
     """Every top-level property and every body field, decoded where possible."""
     z = _zen().ZenPackage(raw)
     start = z.export_data_start()
+    if getattr(z, "pkg_flags", 0) & _UNVERSIONED:
+        exports = []
+        for export in z.exports:
+            props, _ = _unv_struct(raw, z, start, "SQEX_BonamikAsset")
+            exports.append(props)
+            start += export["size"]
+        return exports
     exports = []
     for export in z.exports:
         end = start + export["size"]
@@ -199,6 +289,7 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if len(argv) < 2 or argv[0] != "dump":
         print(__doc__); return 2
+    _zen()                                            # puts the Mesh Patcher lib on sys.path
     import iostore, rename
     toc = iostore.Toc(argv[1])
     try:

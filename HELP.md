@@ -125,7 +125,15 @@ Wardrobe VII makes a private copy of the model for each assignment and removes c
 
 ### Body presets
 
-Wardrobe VII ships six BodySliders presets, three for women and three for men. **Body preset** in the right-click menu sets one for the selected costumes' outfit. The outfit's existing setting is backed up first.
+Wardrobe VII ships six BodySliders presets, three for women and three for men:
+
+- **Female - Natural**: the character's own shape, with livelier body physics.
+- **Female - Curvy**: a little fuller chest and hips and a slightly narrower waist.
+- **Female - Full**: fuller chest and hips, a narrower waist and stronger legs.
+- **Male - Toned**: lightly more muscular.
+- **Male - Athletic**: broader shoulders and stronger arms and legs.
+- **Male - Muscular**: much broader and more muscular.
+ **Body preset** in the right-click menu sets one for the selected costumes' outfit. The outfit's existing setting is backed up first.
 
 **Use only these six in BodySliders…** on the Setup page installs the six presets into BodySliders' preset folder and moves every other preset file to the backups folder, so BodySliders' own menu lists only these six.
 

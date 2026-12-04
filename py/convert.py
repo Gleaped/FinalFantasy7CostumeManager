@@ -24,6 +24,7 @@ sys.path.append(os.path.join(LIB, "formats"))
 import numpy as np
 import iostore, zen, rename, pakfile, conheader, loosepak, cityhash, dirindex, writer
 import modmesh, build, readerio, tex, dds, props
+import texroles
 
 # Remake texture suffix -> what Rebirth's shaders read, and from which channel.
 # (Verified by channel correlation against Integrade's own conversion.)
@@ -334,6 +335,11 @@ def group_set(names):
         if DETAIL.match(n): s.setdefault("DN", n); continue
         m = SRC_TEX.match(n)
         if m: s.setdefault(m.group(2), n)
+    # painting-tool names ("Jacket_BaseColor", "Jacket_Normal_DX") fill maps still missing
+    for n in names:
+        if not SRC_TEX.match(n) and not n.startswith("Common_"):
+            k = texroles.remake_map(n)
+            if k: s.setdefault(k, n)
     return s
 
 def source_sets(src, raw_dir, remake, src_prefix):

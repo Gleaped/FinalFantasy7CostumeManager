@@ -287,6 +287,22 @@ def _tune_package(raw, tuning):
     return bonamik.tune(raw, tuning["fields"], select=tuning.get("bodies"), cones=tuning.get("cones"))
 
 
+def stale_bundled_model(metadata, builtin_dir):
+    """True for a bundled model folder an earlier version installed under an ID that has since
+    been renamed, when the renamed model is bundled too. Copying a new release over an old one
+    leaves such folders behind, and they would list every model twice."""
+    from physics_names import LEGACY_IDS
+    new_id = LEGACY_IDS.get(metadata.get("id") or "")
+    if not new_id: return False
+    for f in glob.glob(os.path.join(builtin_dir, "*", "model.json")):
+        try:
+            with open(f, encoding="utf-8") as stream:
+                if _json.load(stream).get("id") == new_id: return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
 def model_candidates(game, log=lambda s: None, include_profiles=True):
     """Bundled, imported, and installed IoStore models that contain player physics assets.
 
@@ -318,6 +334,8 @@ def model_candidates(game, log=lambda s: None, include_profiles=True):
                 except (OSError, ValueError, RuntimeError) as exc:
                     log(f"Could not inspect physics model metadata for {u}: {exc}")
                     continue
+            if source_kind == "bundled" and stale_bundled_model(metadata, BUILTIN_MODEL_DIR):
+                continue    # a folder left by an earlier version under the model's old name
             model_name = metadata.get("name") or mod_name
             toc, profile_baselines = None, None
             try:
@@ -347,7 +365,13 @@ def model_candidates(game, log=lambda s: None, include_profiles=True):
                 container=os.path.basename(u), label=model_name, targets=targets,
                 characters=characters, id=model_id, source_model_id=model_id,
                 tuning=metadata.get("tuning"), _profile_baselines=profile_baselines,
+                _order=metadata.get("order", 99),
             ))
+    # bundled models in their own order (subtle to strong), everything else as found
+    bundled = sorted((m for m in found if m["source_kind"] == "bundled"), key=lambda m: m["_order"])
+    it = iter(bundled)
+    found = [next(it) if m["source_kind"] == "bundled" else m for m in found]
+    for m in found: m.pop("_order", None)
     counts = {}
     for model in found: counts[model["name"]] = counts.get(model["name"], 0) + 1
     for model in found:

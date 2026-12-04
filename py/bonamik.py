@@ -125,10 +125,21 @@ _SCALARS = {"FloatProperty": "f", "IntProperty": "i", "UInt32Property": "I", "Do
 _SCHEMA = None
 
 
+def _schema_path():
+    """bnm_schema.json: next to this file, or in the app bundle (PyInstaller unpacks data files
+    to sys._MEIPASS) or the app folder's py\\ when the exe was built without it."""
+    here = [HERE, getattr(sys, "_MEIPASS", ""), os.path.join(os.path.dirname(sys.executable), "py")]
+    for d in here:
+        f = os.path.join(d, "bnm_schema.json") if d else ""
+        if f and os.path.isfile(f): return f
+    raise RuntimeError("bnm_schema.json is missing from this build of Wardrobe VII; "
+                       "reinstall the release or rebuild with WardrobeVII.spec")
+
+
 def _schema():
     global _SCHEMA
     if _SCHEMA is None:
-        raw = json.load(open(os.path.join(HERE, "bnm_schema.json"), encoding="utf-8"))
+        raw = json.load(open(_schema_path(), encoding="utf-8"))
         _SCHEMA = {s: {i: (n, t, tuple(m) if isinstance(m, list) else m) for i, n, t, m in v} for s, v in raw.items()}
     return _SCHEMA
 

@@ -1,7 +1,8 @@
 {
   "schema": 1,
   "id": "Builtin_AllCharactersHeavy",
-  "name": "All Characters - Heavy",
+  "name": "Strong Bounce",
+  "order": 3,
   "author": "Wardrobe VII",
   "tuning": {
     "bodies": "Breast_b_Phy_0_1$",

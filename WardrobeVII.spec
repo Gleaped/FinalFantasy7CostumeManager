@@ -9,7 +9,12 @@ STDLIB = ["argparse", "base64", "concurrent.futures", "contextlib", "copy", "cty
           "glob", "hashlib", "io", "json", "math", "queue", "shutil", "struct", "subprocess", "tempfile",
           "threading", "time", "traceback", "urllib.request", "winreg", "zipfile", "zlib"]
 
+# Data files the code reads from its own folder (bonamik.py reads bnm_schema.json). Every
+# non-Python file in py\ is bundled; tests/test_build_spec.py checks this stays true.
+DATAS = [(os.path.join(SRC, f), ".") for f in sorted(os.listdir(SRC))
+         if os.path.isfile(os.path.join(SRC, f)) and not f.endswith((".py", ".pyc"))]
+
 a = Analysis([os.path.join(SRC, "launcher.py")], pathex=[SRC], hiddenimports=STDLIB + ["crashguard", "loadguard"],
-             excludes=["matplotlib", "PIL", "pytest"])
+             datas=DATAS, excludes=["matplotlib", "PIL", "pytest"])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="WardrobeVII", console=False, upx=False)

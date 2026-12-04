@@ -13,9 +13,9 @@ Three models are bundled. All three work for every character:
 
 | Model | Motion |
 | --- | --- |
-| All Characters - Natural | Subtle |
-| All Characters - Full | Moderate |
-| All Characters - Heavy | Strong |
+| Subtle Bounce | Subtle |
+| Medium Bounce | Moderate |
+| Strong Bounce | Strong |
 
 All three are tuned to keep side-to-side sway low and to put most of the motion into the vertical bounce. They target the shared `PC0002` body-physics asset, which Rebirth uses for every character's costumes, so they can be assigned to any costume.
 

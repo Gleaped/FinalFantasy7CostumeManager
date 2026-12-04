@@ -107,9 +107,9 @@ Rebuilds always start from the original backup. A region is added only when the 
 
 A physics model sets how the body moves: how far, how fast, and how much it bounces. Three models are bundled, and all three work for every character:
 
-- **All Characters - Natural**: subtle motion.
-- **All Characters - Full**: more motion.
-- **All Characters - Heavy**: the most motion.
+- **Subtle Bounce**: a little motion.
+- **Medium Bounce**: more motion.
+- **Strong Bounce**: the most motion.
 
 All three keep side-to-side motion low and put most of the motion up and down.
 
@@ -204,7 +204,7 @@ WardrobeVII.exe update --all
 WardrobeVII.exe convert "My Costume.zip" --install
 WardrobeVII.exe to-remake SomeCostume --install
 WardrobeVII.exe retrofit SomeCostume --regions chest
-WardrobeVII.exe physics-model "All Characters - Natural" SomeCostume
+WardrobeVII.exe physics-model "Subtle Bounce" SomeCostume
 WardrobeVII.exe preset "Female - Natural" SomeCostume
 WardrobeVII.exe npc-physics full
 ```

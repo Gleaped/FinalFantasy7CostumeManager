@@ -400,7 +400,7 @@ class PhysicsProfileTests(unittest.TestCase):
 
         bundled = [model for model in models if model["source_kind"] == "bundled"]
         self.assertEqual({model["name"] for model in bundled}, {
-            "All Characters - Natural", "All Characters - Full", "All Characters - Heavy",
+            "Subtle Bounce", "Medium Bounce", "Strong Bounce",
         })
         self.assertEqual({model["id"] for model in bundled}, {
             "Builtin_AllCharactersNatural", "Builtin_AllCharactersFull", "Builtin_AllCharactersHeavy",
@@ -1010,14 +1010,35 @@ class PhysicsProfileTests(unittest.TestCase):
         self.assertLessEqual(inject.W_TOTAL, 0.80)
 
 
+class StaleBundledModelTests(unittest.TestCase):
+    def test_folders_left_under_a_renamed_id_are_hidden(self):
+        with tempfile.TemporaryDirectory() as d:
+            for folder, mid in (("all_characters_full", "Builtin_AllCharactersFull"), ("heavy_bust_big", "Builtin_HeavyBustBig")):
+                os.makedirs(os.path.join(d, folder))
+                with open(os.path.join(d, folder, "model.json"), "w") as f: json.dump({"schema": 1, "id": mid}, f)
+            self.assertTrue(physics.stale_bundled_model({"id": "Builtin_HeavyBustBig"}, d))
+            self.assertFalse(physics.stale_bundled_model({"id": "Builtin_AllCharactersFull"}, d))
+            self.assertFalse(physics.stale_bundled_model({"id": "Builtin_HeavyBustHuge"}, d))
+
+    def test_bundled_models_are_listed_subtle_to_strong(self):
+        order = {}
+        for name in ("natural", "full", "heavy"):
+            with open(ROOT / "physics" / "models" / f"all_characters_{name}" / "model.json", encoding="utf-8") as f:
+                m = json.load(f)
+            order[m["order"]] = m["name"]
+        self.assertEqual([order[k] for k in sorted(order)], ["Subtle Bounce", "Medium Bounce", "Strong Bounce"])
+
+
 class LegacyModelNameTests(unittest.TestCase):
     def test_saved_ids_and_names_map_to_renamed_models(self):
         from physics_names import canonical_id, physics_label
         self.assertEqual(canonical_id("Builtin_HeavyBustTifa"), "Builtin_AllCharactersNatural")
         self.assertEqual(canonical_id("Builtin_HeavyBustHuge"), "Builtin_AllCharactersHeavy")
-        self.assertEqual(canonical_id("Heavy Bust - Big"), "All Characters - Full")
+        self.assertEqual(canonical_id("Heavy Bust - Big"), "Medium Bounce")
+        self.assertEqual(canonical_id("All Characters - Heavy"), "Strong Bounce")
         self.assertEqual(canonical_id("Imported_Something"), "Imported_Something")
-        self.assertEqual(physics_label("Builtin_HeavyBustBig"), "All Characters - Full")
+        self.assertEqual(physics_label("Builtin_HeavyBustBig"), "Medium Bounce")
+        self.assertEqual(physics_label("All Characters - Natural - Advanced"), "Subtle Bounce - Advanced")
 
 
 class BundledTuningTests(unittest.TestCase):

@@ -6,12 +6,15 @@ Kept free of heavy imports so the window can label costumes before the physics l
 # Earlier bundled model names -> the name the model has now. Costumes assigned before a rename keep
 # working (their generated copy is still installed); they are only shown under the new name.
 RENAMED = {
-    "Heavy Bust - Tifa": "All Characters - Natural",
-    "Heavy Bust - Big": "All Characters - Full",
-    "Heavy Bust - Huge": "All Characters - Heavy",
-    "Builtin_HeavyBustTifa": "All Characters - Natural",
-    "Builtin_HeavyBustBig": "All Characters - Full",
-    "Builtin_HeavyBustHuge": "All Characters - Heavy",
+    "Heavy Bust - Tifa": "Subtle Bounce",
+    "Heavy Bust - Big": "Medium Bounce",
+    "Heavy Bust - Huge": "Strong Bounce",
+    "Builtin_HeavyBustTifa": "Subtle Bounce",
+    "Builtin_HeavyBustBig": "Medium Bounce",
+    "Builtin_HeavyBustHuge": "Strong Bounce",
+    "All Characters - Natural": "Subtle Bounce",
+    "All Characters - Full": "Medium Bounce",
+    "All Characters - Heavy": "Strong Bounce",
 }
 
 

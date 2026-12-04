@@ -1,7 +1,8 @@
 {
   "schema": 1,
   "id": "Builtin_AllCharactersNatural",
-  "name": "All Characters - Natural",
+  "name": "Subtle Bounce",
+  "order": 1,
   "author": "Wardrobe VII",
   "tuning": {
     "bodies": "Breast_b_Phy_0_1$",

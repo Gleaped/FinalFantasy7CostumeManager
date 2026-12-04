@@ -11,6 +11,7 @@
 - The bundled physics models are renamed **All Characters - Natural**, **Full** and **Heavy**, and retuned for less side-to-side sway and more vertical bounce. Existing assignments and defaults follow the new names.
 - Rebirth-to-Remake ports can add bust physics in Outfit Manager's layout (Nexus FF7 Remake mod 2289), so its bounce levels apply to them.
 - CrashGuard also fixes a crash when changing weapons or loading an area (a null export while a package finishes loading). Run Setup again to update it.
+- **NPC body physics** under Setup, Optional extras: tuned breast physics (Natural, Full, Heavy) for Kyrie's and Madam M's bodies, which the Aerith FOMOD, Enhanced NPCs and some DressCode outfits use and physics models can't reach. The dialog says what it affects, changes and overrides, names other mods it takes priority over (such as Kyrie_BMN_P), and can list the costumes that use these bodies. Changes are backed up. `WardrobeVII.exe npc-physics` does the same.
 - Nexus Mods API key support is removed; the Setup page links each mod for manual download.
 
 ## 1.6.12 – Managed physics model library

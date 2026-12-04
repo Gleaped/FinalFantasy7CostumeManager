@@ -291,6 +291,14 @@ def components():
     bs = os.path.isdir(os.path.join(GAME, "End", "Binaries", "Win64", "BodySliders Presets"))
     add("bodysliders", "extras", "BodySliders (body presets)", bs, "installed" if bs else "not installed",
         "Only needed for body presets", NEXUS["BodySliders"], optional=True)
+    import npcphysics
+    nst = npcphysics.status(GAME)
+    nlv = {l["id"]: l["label"] for l in npcphysics.LEVELS}.get(nst["level"])
+    add("npcphysics", "extras", "NPC body physics (Kyrie, Madam M)", nst["state"] == "on",
+        {"on": f"{nlv}: replaces the breast physics of Kyrie and Madam M and every outfit on their bodies",
+         "modified": "installed, but changed by hand or by an older version"}.get(nst["state"], "off: the game's own physics"),
+        "Off. Tuned bounce for outfits built on Kyrie's or Madam M's body (Aerith FOMOD, Enhanced NPCs); "
+        "click Choose... to pick a strength (command line: npc-physics)", optional=True)
     add("sevenzip", "extras", "7-Zip (.rar and .7z downloads)", os.path.isfile(SEVENZIP),
         SEVENZIP if os.path.isfile(SEVENZIP) else "downloaded the first time a .rar or .7z is opened",
         "Downloaded automatically when needed", auto=False, optional=True)
@@ -1954,6 +1962,9 @@ def main(argv=None):
     ap = sub.add_parser("preset", help="set a BodySliders preset for installed costumes")
     ap.add_argument("preset", help="preset name, or a body type listed by 'presets' (each character uses their own version of it)")
     ap.add_argument("names", nargs="+")
+    npp = sub.add_parser("npc-physics", help="tuned breast physics for Kyrie and Madam M bodies (used by Aerith FOMOD and Enhanced NPCs outfits)")
+    npp.add_argument("action", nargs="?", default="status", choices=["status", "natural", "full", "heavy", "off"])
+    npp.add_argument("--affected", action="store_true", help="also list installed costumes that use these bodies (slow)")
     st = sub.add_parser("setup", help="set up everything this PC's features need")
     st.add_argument("--no-remake-cache", action="store_true", help="don't copy the Remake character files")
     i = sub.add_parser("inspect", help="show what is inside a mod")
@@ -2129,6 +2140,18 @@ def main(argv=None):
         elif x.cmd == "preset":
             cands = retrofit_candidates()
             for n in x.names: apply_preset(n, x.preset, cands=cands)
+        elif x.cmd == "npc-physics":
+            import npcphysics
+            if x.action == "off": npcphysics.remove(GAME, BACKUPS)
+            elif x.action != "status": npcphysics.install(GAME, x.action, BACKUPS)
+            st = npcphysics.status(GAME)
+            lv = {l["id"]: l["label"] for l in npcphysics.LEVELS}.get(st["level"], "")
+            print(f"NPC body physics: {st['state']}{' (' + lv + ')' if lv else ''}  {st['folder']}")
+            for k, v in npcphysics.describe().items(): print(f"  {k.replace('_', ' ').capitalize()}: {v}")
+            for o in npcphysics.overridden(GAME):
+                print(f"  {'Overrides' if st['state'] != 'off' else 'Would override'} {o['name']} ({o['mod']}): {', '.join(o['bodies'])}")
+            if x.affected:
+                for r in npcphysics.affected(GAME, print): print(f"  Uses {', '.join(r['bodies'])}: {r['name']} ({r['mod']})")
         elif x.cmd == "setup":
             sys.exit(0 if setup(remake_cache=not x.no_remake_cache) else 1)
         elif x.cmd == "inspect":

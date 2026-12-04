@@ -123,6 +123,26 @@ In the **Physics model** menu:
 
 Wardrobe VII makes a private copy of the model for each assignment and removes copies nothing uses any more.
 
+### NPC body physics
+
+Some outfits are built on an NPC's body instead of a playable character's: the Aerith FOMOD outfits and Enhanced NPCs (Elena, NSFW AIO) use Kyrie's body, and some DressCode costumes and the Madam M nude mod use Madam M's. Those bodies use the NPC's own physics, so physics models can't reach them.
+
+**Setup, Optional extras, NPC body physics, Choose…** sets one strength for the whole game:
+
+| Strength | Feel |
+|---|---|
+| Off | The game's own physics, or another mod's copy |
+| Natural | A soft, realistic sway |
+| Full | More bounce and weight; the same tuning as the old Heavy Bust Kyrie mod |
+| Heavy | Loose and very bouncy |
+
+- **Affects**: Kyrie and Madam M in the game, and every outfit built on their bodies. **Find…** in the dialog lists the installed costumes that use them.
+- **Changes**: only the breast physics of those bodies. Hair, skirts and every other body keep the game's values. No costume file is changed.
+- **Overrides**: the game's own Kyrie and Madam M physics, and any other mod that replaces them, such as Kyrie_BMN_P in the Aerith FOMOD. The dialog names each one it finds on your PC.
+- **Not covered**: Nayo, Scarlet and the Honey Bee Inn girls use a newer physics format that can't be tuned yet.
+
+It installs to `End\Content\Paks\~mods\ZZ-WardrobeVII NPC Physics`. Switching strength or turning it off backs up the folder first. Restart the game to see a change.
+
 ### Body presets
 
 Wardrobe VII ships six BodySliders presets, three for women and three for men:
@@ -157,7 +177,7 @@ Hair and cloth physics keep working in the port: each Rebirth physics bone is mo
 - **Update, physics and stability fixes**: FFVII Rebirth Mesh Patcher, and the crash fix for costume changes and weapon swaps (needs UE4SS).
 - **Convert Remake costumes to Rebirth**: the Reunion Mod Loader, DressCode, the Intergrade template for each character you convert, and texconv.
 - **Convert Rebirth costumes to Remake**: Remake itself, and the Remake character files copied from your own install.
-- **Optional extras**: BodySliders for body presets, and 7-Zip for .rar and .7z downloads (.zip needs nothing).
+- **Optional extras**: BodySliders for body presets, NPC body physics for outfits on Kyrie's or Madam M's body, and 7-Zip for .rar and .7z downloads (.zip needs nothing).
 
 Tools that can be downloaded are fetched by **Set up**. Game mods from Nexus Mods need your own login, so the list links to each one for you to install with your mod manager.
 
@@ -185,6 +205,7 @@ WardrobeVII.exe to-remake SomeCostume --install
 WardrobeVII.exe retrofit SomeCostume --regions chest
 WardrobeVII.exe physics-model "All Characters - Natural" SomeCostume
 WardrobeVII.exe preset "Female - Natural" SomeCostume
+WardrobeVII.exe npc-physics full
 ```
 
 ## Troubleshooting

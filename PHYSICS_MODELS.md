@@ -88,6 +88,12 @@ The chains added by **Body physics** are weighted with smooth, region-aware fall
 
 Skin weights decide how much of the mesh follows a chain. How the chain itself moves (springs, damping, limits, collision) comes from the physics asset, which is what the physics models change.
 
+## NPC body physics
+
+Physics models only target playable characters' physics assets (`PC####_##_BNM`). Outfits built on an NPC body use that NPC's physics asset instead, so Wardrobe VII also bundles one container per strength in `physics/npc/<natural|full|heavy>/`. Each holds `NP0019_00_BNM` and `NP0019_01_BNM` (Kyrie) and `NP0013_00_BNM` (Madam M) at the game's own paths, rebuilt from the game's files with only the breast chain changed (bodies parented to `L/R_Breast_b_Phy` and their cones). The strengths use the same tiers as the All Characters models.
+
+Installed into `Paks/~mods/ZZ-WardrobeVII NPC Physics`, the container replaces those assets for the whole game and loads after other mods that ship the same assets (for example `Kyrie_BMN_P` in the Aerith FOMOD). Nayo (`NP0101`), Scarlet (`NP0032`) and the Honey Bee Inn girls (`NP0169`, `NP0170`) use `SQEX_BonamikAsset_v2` and are not covered. See `physics/npc/README.md` for provenance.
+
 ## Command line
 
 ```
@@ -100,6 +106,7 @@ WardrobeVII.exe physics-model default <costume names>
 WardrobeVII.exe physics-default Tifa <model>
 WardrobeVII.exe physics-apply-defaults
 WardrobeVII.exe physics-defaults
+WardrobeVII.exe npc-physics [status|natural|full|heavy|off] [--affected]
 ```
 
 ## Testing a model

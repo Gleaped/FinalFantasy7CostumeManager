@@ -1064,6 +1064,79 @@ class App(tk.Tk):
         if x["url"] and not ok:
             l = tk.Label(line, text="Nexus Mods page", bg=CARD, fg=INFO, font=self.f_small, cursor="hand2")
             l.pack(anchor="w", pady=(2, 0)); l.bind("<Button-1>", lambda e, u=x["url"]: __import__("webbrowser").open(u))
+        if x["key"] == "npcphysics":
+            ttk.Button(row, text="Choose…", style="Small.Ghost.TButton", command=self.do_npc_physics).pack(side="right", anchor="n")
+
+    def do_npc_physics(self):
+        """Pick NPC body physics strength: what it affects and overrides, then install or remove."""
+        import npcphysics
+        st = npcphysics.status(wardrobe.GAME)
+        info = npcphysics.describe()
+        w = tk.Toplevel(self, bg=CARD); w.title(APP); w.transient(self); w.grab_set(); w.resizable(False, False)
+        pad = dict(padx=20)
+        tk.Label(w, text="NPC body physics", bg=CARD, fg=TEXT, font=self.f_card, anchor="w").pack(fill="x", pady=(16, 2), **pad)
+        tk.Label(w, text="Tuned breast physics for the NPC bodies some outfits are built on. One setting for the "
+                         "whole game; it doesn't change any costume file.", bg=CARD, fg=MUTED, font=self.f_small,
+                 anchor="w", justify="left", wraplength=600).pack(fill="x", **pad)
+        facts = tk.Frame(w, bg=CARD); facts.pack(fill="x", pady=(12, 0), **pad)
+        for r, (k, label) in enumerate((("affects", "Affects"), ("changes", "Changes"),
+                                        ("overrides", "Overrides"), ("not_covered", "Not covered"))):
+            tk.Label(facts, text=label, bg=CARD, fg=TEXT, font=self.f_label, anchor="nw").grid(row=r, column=0, sticky="nw", pady=3, padx=(0, 14))
+            tk.Label(facts, text=info[k], bg=CARD, fg=MUTED, font=self.f_small, anchor="w", justify="left",
+                     wraplength=500).grid(row=r, column=1, sticky="w", pady=3)
+        tk.Label(w, text="ON THIS PC", bg=CARD, fg=FAINT, font=(self.f_small[0], 8, "bold"), anchor="w").pack(fill="x", pady=(14, 2), **pad)
+        live = tk.Label(w, text="Looking for other mods that replace these bodies…", bg=CARD, fg=MUTED, font=self.f_small,
+                        anchor="w", justify="left", wraplength=600)
+        live.pack(fill="x", **pad)
+        users = tk.Frame(w, bg=CARD); users.pack(fill="x", pady=(6, 0), **pad)
+        unote = tk.Label(users, text="Which installed costumes use these bodies?", bg=CARD, fg=MUTED, font=self.f_small,
+                         anchor="w", justify="left", wraplength=470)
+        unote.pack(side="left", fill="x", expand=True)
+        def show_over(r):
+            if not w.winfo_exists(): return
+            if isinstance(r, Exception): live.config(text=f"Could not check other mods: {r}", fg=ERR); return
+            if not r: live.config(text="No other mod replaces Kyrie's or Madam M's physics."); return
+            verb = "Takes priority over" if st["state"] != "off" else "Will take priority over"
+            live.config(text="\n".join(f"{verb} {o['name']} in {o['mod']} ({', '.join(o['bodies'])})" for o in r), fg=WARN)
+        self.bg(lambda: npcphysics.overridden(wardrobe.GAME), show_over)
+        def find_users():
+            fb["state"] = "disabled"; unote.config(text="Checking every installed costume; this takes about a minute…")
+            def shown(r):
+                if not w.winfo_exists(): return
+                if isinstance(r, Exception): unote.config(text=f"Could not check: {r}", fg=ERR); fb["state"] = "normal"; return
+                unote.config(text=("Uses these bodies: " + "; ".join(f"{x['name']} ({', '.join(x['bodies'])})" for x in r))
+                             if r else "No installed costume uses these bodies.", fg=TEXT if r else MUTED)
+                fb.pack_forget()
+            self.bg(lambda: npcphysics.affected(wardrobe.GAME), shown)
+        fb = ttk.Button(users, text="Find…", style="Small.Ghost.TButton", command=find_users); fb.pack(side="right", anchor="n")
+        tk.Label(w, text="STRENGTH", bg=CARD, fg=FAINT, font=(self.f_small[0], 8, "bold"), anchor="w").pack(fill="x", pady=(14, 2), **pad)
+        pick = tk.StringVar(value=st["level"] if st["state"] != "off" and st["level"] else "off")
+        opts = [("off", "Off", "the game's own physics, or another mod's copy")] +                [(lv["id"], lv["label"], lv["detail"]) for lv in npcphysics.LEVELS]
+        for val, label, detail in opts:
+            rb = tk.Radiobutton(w, text=f"{label}  ·  {detail}", value=val, variable=pick, bg=CARD, fg=TEXT,
+                                selectcolor=CARD2, activebackground=CARD, activeforeground=TEXT, font=self.f_body,
+                                anchor="w", highlightthickness=0, bd=0)
+            rb.pack(fill="x", pady=1, **pad)
+        if st["state"] == "modified":
+            tk.Label(w, text="The installed copy was changed by hand or by an older version; applying replaces it (a backup is kept).",
+                     bg=CARD, fg=WARN, font=self.f_small, anchor="w", justify="left", wraplength=600).pack(fill="x", pady=(6, 0), **pad)
+        got = {}
+        def ok(e=None):
+            got["v"] = pick.get(); w.destroy()
+        b = tk.Frame(w, bg=CARD); b.pack(fill="x", pady=16, **pad)
+        ttk.Button(b, text="Apply", style="Accent.TButton", command=ok).pack(side="left")
+        ttk.Button(b, text="Cancel", style="Ghost.TButton", command=w.destroy).pack(side="left", padx=8)
+        w.bind("<Escape>", lambda e: w.destroy())
+        self.wait_window(w)
+        v = got.get("v")
+        if v is None: return
+        if v == "off" and st["state"] == "off": return
+        if v != "off" and st["state"] == "on" and st["level"] == v: return
+        label = dict((o[0], o[1]) for o in opts)[v]
+        self.say(self.slog, "Turning NPC body physics off" if v == "off" else f"Installing NPC body physics ({label})", "head")
+        fn = (lambda lg: npcphysics.remove(wardrobe.GAME, wardrobe.BACKUPS, lg)) if v == "off" else \
+             (lambda lg: npcphysics.install(wardrobe.GAME, v, wardrobe.BACKUPS, lg))
+        self.job(fn, self.slog, [self.dgo], self.dprog, lambda r: self.fill_setup())
 
     def fill_storage(self):
         def read():

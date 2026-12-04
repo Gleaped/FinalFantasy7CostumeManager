@@ -65,7 +65,16 @@ jobs:
             'physics/models/all_characters_heavy/model.json',
             'physics/models/all_characters_heavy/z_AllCharactersHeavy_P.pak',
             'physics/models/all_characters_heavy/z_AllCharactersHeavy_P.ucas',
-            'physics/models/all_characters_heavy/z_AllCharactersHeavy_P.utoc'
+            'physics/models/all_characters_heavy/z_AllCharactersHeavy_P.utoc',
+            'physics/npc/natural/z_WardrobeVII_NPCPhysics_Natural_P.pak',
+            'physics/npc/natural/z_WardrobeVII_NPCPhysics_Natural_P.ucas',
+            'physics/npc/natural/z_WardrobeVII_NPCPhysics_Natural_P.utoc',
+            'physics/npc/full/z_WardrobeVII_NPCPhysics_Full_P.pak',
+            'physics/npc/full/z_WardrobeVII_NPCPhysics_Full_P.ucas',
+            'physics/npc/full/z_WardrobeVII_NPCPhysics_Full_P.utoc',
+            'physics/npc/heavy/z_WardrobeVII_NPCPhysics_Heavy_P.pak',
+            'physics/npc/heavy/z_WardrobeVII_NPCPhysics_Heavy_P.ucas',
+            'physics/npc/heavy/z_WardrobeVII_NPCPhysics_Heavy_P.utoc'
           )
           foreach ($file in $required) {
             if (-not (Test-Path $file -PathType Leaf)) { throw "Required release file missing: $file" }

@@ -15,14 +15,20 @@ RENAMED = {
     "All Characters - Natural": "Subtle Bounce",
     "All Characters - Full": "Medium Bounce",
     "All Characters - Heavy": "Strong Bounce",
+    "Builtin_AllCharactersNatural": "Subtle Bounce",
+    "Builtin_AllCharactersFull": "Medium Bounce",
+    "Builtin_AllCharactersHeavy": "Strong Bounce",
 }
 
 
 # Earlier bundled model IDs -> the ID the model has now, so saved defaults and assignments still resolve.
 LEGACY_IDS = {
-    "Builtin_HeavyBustTifa": "Builtin_AllCharactersNatural",
-    "Builtin_HeavyBustBig": "Builtin_AllCharactersFull",
-    "Builtin_HeavyBustHuge": "Builtin_AllCharactersHeavy",
+    "Builtin_HeavyBustTifa": "Builtin_BustSubtle",
+    "Builtin_HeavyBustBig": "Builtin_BustMedium",
+    "Builtin_HeavyBustHuge": "Builtin_BustStrong",
+    "Builtin_AllCharactersNatural": "Builtin_BustSubtle",
+    "Builtin_AllCharactersFull": "Builtin_BustMedium",
+    "Builtin_AllCharactersHeavy": "Builtin_BustStrong",
 }
 
 

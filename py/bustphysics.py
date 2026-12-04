@@ -10,6 +10,7 @@ changes. Outfit Manager's bounce levels scale these bodies and links at run time
     add_bones(m, names, rnames, rparents)    -> new bone indices, edits the parsed mesh m in place
     add_weights(B, W, pos, centers, a_bones, chest) -> edits the per-vertex bones/weights in place
     add_solver(bnm)                          -> edits a remakebnm.load() tree in place
+    remake_layer(B, W, pos, bust, rnames, rworld, chest) -> re-weights a ported chest in place
 """
 import struct
 import numpy as np
@@ -148,6 +149,32 @@ def add_weights(B, W, pos, centers, a_bones, chest):
             j = int(W[v].argmin()); take += W[v, j]       # drop the smallest influence into the new one
         B[v, j] = a; W[v, j] = take
     return len(todo)
+
+
+def remake_layer(B, W, pos, bust, rnames, rworld, chest):
+    """Weight a ported chest to Remake's bust chain the way Remake's own outfits are weighted.
+
+    Rebirth and Remake simulate the bust differently: Rebirth costumes hang much of the chest
+    on the simulated tip (b_Phy), while Remake moves only a soft layer on the pivot (a_Phy) and
+    lets the tip swing much further. Rebirth's weights on Remake's chain make the chest sag far
+    below its shape. So any weight on the six bust bones goes back to the chest bone (C_Spine_d)
+    and the Remake layer is added on top. Weights do not move the mesh at rest, so the chest
+    keeps its size and shape.
+
+    B, W: (nv, K) bone indices and float weights (rows sum to 1), edited in place.
+    bust: {bone name: index} for the six bones; rworld: (n, 3) bone world positions;
+    chest: bone indices the layer may draw from. Returns (vertices moved off the chain,
+    vertices on the new layer)."""
+    six = np.array(sorted(bust.values()), np.int64)
+    on = np.isin(B, six) & (W > 0)
+    moved = int(on.any(1).sum())
+    if moved:
+        B[on] = rnames.index(PARENT)
+        chest = set(chest) | {rnames.index(PARENT)}
+    a_bones = {sd: bust[f"{sd}_Breast_a_Phy"] for sd in SIDES}
+    centers = {sd: surface_center(pos, rworld[bust[f"{sd}_Breast_a_Phy"]], rworld[bust[f"{sd}_Breast_b_Phy"]])
+               for sd in SIDES}
+    return moved, add_weights(B, W, pos, centers, a_bones, chest)
 
 
 def add_solver(bnm):

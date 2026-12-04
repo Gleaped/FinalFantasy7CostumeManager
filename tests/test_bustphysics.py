@@ -88,5 +88,42 @@ class BustPhysicsTests(unittest.TestCase):
             bp.add_solver(bnm)
 
 
+class RemakeLayerTests(unittest.TestCase):
+    def setUp(self):
+        self.rnames = ["Root", "C_Spine_d"] + bp.bone_names()
+        self.bust = {n: self.rnames.index(n) for n in bp.bone_names()}
+        rw = np.zeros((len(self.rnames), 3))
+        rw[1] = (0, 0, 130)
+        for sd, y in (("L", -9.0), ("R", 9.0)):
+            rw[self.bust[f"{sd}_Breast_Spo"]] = (0, y, 128)
+            rw[self.bust[f"{sd}_Breast_a_Phy"]] = (0, y, 128)
+            rw[self.bust[f"{sd}_Breast_b_Phy"]] = (22, y, 125)
+        self.rworld = rw
+        # a front-of-chest patch around each breast, plus a far-away vertex (a hand)
+        pts = [(x, y + dy, z) for sd, y in (("L", -9.0), ("R", 9.0))
+               for x in (8.0, 10.0, 12.0) for dy in (-3, 0, 3) for z in (124.0, 127.0)]
+        self.pos = np.array(pts + [(0.0, 40.0, 100.0)])
+
+    def test_rebirth_tip_weights_go_back_to_the_chest_and_the_remake_layer_is_added(self):
+        nv = len(self.pos)
+        B = np.zeros((nv, 4), np.int64); W = np.zeros((nv, 4))
+        spine = self.rnames.index("C_Spine_d")
+        for v in range(nv - 1):              # Rebirth style: most of the breast on the simulated tip
+            side = "L" if self.pos[v, 1] < 0 else "R"
+            B[v, :2] = (self.bust[f"{side}_Breast_b_Phy"], spine); W[v, :2] = (0.8, 0.2)
+        B[-1, 0] = 0; W[-1, 0] = 1.0
+        moved, layered = bp.remake_layer(B, W, self.pos, self.bust, self.rnames, self.rworld,
+                                         {spine})
+        self.assertEqual(moved, nv - 1)
+        self.assertGreater(layered, 0)
+        tips = [self.bust["L_Breast_b_Phy"], self.bust["R_Breast_b_Phy"], self.bust["L_Breast_Spo"], self.bust["R_Breast_Spo"]]
+        self.assertFalse(np.isin(B, tips).any(), "no weight stays on the tip or pivot-parent bones")
+        on_a = (W * np.isin(B, [self.bust["L_Breast_a_Phy"], self.bust["R_Breast_a_Phy"]])).sum(1)
+        self.assertLessEqual(on_a.max(), bp.FALLOFF_W.max() + 1e-9)
+        np.testing.assert_allclose(W.sum(1), 1.0)
+        self.assertEqual(on_a[-1], 0.0)
+        self.assertEqual(B[-1, 0], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

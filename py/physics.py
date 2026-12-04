@@ -828,7 +828,7 @@ def prepare_for_tuned_model(utoc, out_dir, log=print):
     finally: toc.close()
     w = inject_container(utoc, meshes, out_dir, os.path.basename(utoc)[:-5], log, regions=("chest",))
     if w is None: return utoc
-    log("Chest physics: chains added where the body had none; physics references point at the tuned assets")
+    log("Chest physics: chains checked (added where the body had none); physics references point at the tuned assets")
     return w
 
 

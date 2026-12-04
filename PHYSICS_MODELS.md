@@ -90,7 +90,7 @@ Skin weights decide how much of the mesh follows a chain. How the chain itself m
 
 ## NPC body physics
 
-Physics models only target playable characters' physics assets (`PC####_##_BNM`). Outfits built on an NPC body use that NPC's physics asset instead, so Wardrobe VII also bundles one container per strength in `physics/npc/<natural|full|heavy>/`. Each holds `NP0019_00_BNM` and `NP0019_01_BNM` (Kyrie) and `NP0013_00_BNM` (Madam M) at the game's own paths, rebuilt from the game's files with only the breast chain changed (bodies parented to `L/R_Breast_b_Phy` and their cones). The strengths use the same tiers as the All Characters models.
+Physics models only target playable characters' physics assets (`PC####_##_BNM`). Outfits built on an NPC body use that NPC's physics asset instead, so Wardrobe VII also bundles one container per strength in `physics/npc/<natural|full|heavy>/`. Each holds `NP0019_00_BNM` and `NP0019_01_BNM` (Kyrie) and `NP0013_00_BNM` (Madam M) at the game's own paths, rebuilt from the game's files. Only motion changes: on the free breast bodies (parented to `L/R_Breast_b_Phy`) bounce, damping, inertia and drag are tuned, while mass, gravity, park rate, radius, cone limits, cone strengths and offsets keep the game's values, so the chest never sags or changes shape.
 
 Installed into `Paks/~mods/ZZ-WardrobeVII NPC Physics`, the container replaces those assets for the whole game and loads after other mods that ship the same assets (for example `Kyrie_BMN_P` in the Aerith FOMOD). Nayo (`NP0101`), Scarlet (`NP0032`) and the Honey Bee Inn girls (`NP0169`, `NP0170`) use `SQEX_BonamikAsset_v2` and are not covered. See `physics/npc/README.md` for provenance.
 

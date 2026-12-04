@@ -132,12 +132,12 @@ Some outfits are built on an NPC's body instead of a playable character's: the A
 | Strength | Feel |
 |---|---|
 | Off | The game's own physics, or another mod's copy |
-| Natural | A soft, realistic sway |
-| Full | More bounce and weight; the same tuning as the old Heavy Bust Kyrie mod |
-| Heavy | Loose and very bouncy |
+| Natural | A light, natural bounce |
+| Full | A livelier bounce that settles quickly |
+| Heavy | The most bounce and the longest settle |
 
 - **Affects**: Kyrie and Madam M in the game, and every outfit built on their bodies. **Find…** in the dialog lists the installed costumes that use them.
-- **Changes**: only the breast physics of those bodies. Hair, skirts and every other body keep the game's values. No costume file is changed.
+- **Changes**: only how the breasts of those bodies move. Size, shape and resting position stay exactly as the game makes them, on regular and enlarged bodies alike. Hair, skirts and every other body keep the game's values. No costume file is changed.
 - **Overrides**: the game's own Kyrie and Madam M physics, and any other mod that replaces them, such as Kyrie_BMN_P in the Aerith FOMOD. The dialog names each one it finds on your PC.
 - **Not covered**: Nayo, Scarlet and the Honey Bee Inn girls use a newer physics format that can't be tuned yet.
 

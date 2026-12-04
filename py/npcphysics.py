@@ -8,9 +8,10 @@ physics models (which only target playable characters) can't reach them.
 The bundle holds, per strength, one container whose packages keep the game's own /Game paths:
 installed into Paks/~mods/ZZ-WardrobeVII NPC Physics, it replaces those NPC physics assets
 everywhere in the game. The containers are built from the game's own BNM files with the same
-three strengths as the All Characters models (Natural, Full, Heavy); only the breast chain
-(bodies following L/R_Breast_b_Phy and their cone links) changes, every other body and value
-stays as the game cooked it.
+three strengths (Natural, Full, Heavy). Motion only: on the free breast bodies (following
+L/R_Breast_b_Phy) only bounce, damping, inertia and drag change. Mass, gravity, park rate, cone
+limits and offsets stay as the game cooked them, so the chest keeps its size, shape and resting
+position; every other body and value is untouched.
 
     status(game)                 -> dict(level, state, folder)
     install(game, level, backups, log)
@@ -27,9 +28,9 @@ FOLDER = "ZZ-WardrobeVII NPC Physics"
 EXTS = (".pak", ".ucas", ".utoc")
 
 LEVELS = (
-    dict(id="natural", label="Natural", detail="a soft, realistic sway"),
-    dict(id="full", label="Full", detail="more bounce and weight; matches the old Heavy Bust Kyrie tuning"),
-    dict(id="heavy", label="Heavy", detail="loose and very bouncy"),
+    dict(id="natural", label="Natural", detail="a light, natural bounce"),
+    dict(id="full", label="Full", detail="a livelier bounce that settles quickly"),
+    dict(id="heavy", label="Heavy", detail="the most bounce and the longest settle"),
 )
 # The NPC bodies the containers cover: /Game path -> who that body is.
 TARGETS = {
@@ -226,7 +227,9 @@ def describe():
         affects="Kyrie and Madam M in the game, and every outfit built on their bodies: the Aerith FOMOD "
                 "outfits and Enhanced NPCs (Elena, NSFW AIO) use Kyrie's body; some DressCode costumes and "
                 "the Madam M nude mod use Madam M's.",
-        changes="Only the breast physics of those bodies. Hair, skirts and every other body keep the game's values.",
+        changes="Only how the breasts of those bodies move (bounce, damping and inertia). Their size, shape and resting "
+                "position stay as the game makes them, on regular and enlarged bodies alike. Hair, skirts and every "
+                "other body keep the game's values.",
         overrides="The game's own Kyrie and Madam M physics, and any other mod that replaces them "
                   "(for example Kyrie_BMN_P in the Aerith FOMOD). Your costumes and Wardrobe VII's "
                   "per-costume physics models are not changed.",

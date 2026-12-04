@@ -24,6 +24,7 @@ sys.path.append(os.path.join(LIB, "formats"))
 import numpy as np
 import iostore, zen, rename, pakfile, conheader, loosepak, cityhash, dirindex, writer
 import modmesh, build, readerio, tex, dds, props
+import texroles
 
 # Remake texture suffix -> what Rebirth's shaders read, and from which channel.
 # (Verified by channel correlation against Integrade's own conversion.)
@@ -90,6 +91,13 @@ def find_remake_textures(texture_dir):
                     continue          # no header anywhere and not named like a texture
                 out[f[:-5]] = os.path.join(root, f)
     return out
+
+def remake_format(uexp):
+    """Pixel format ("PF_DXT1" ...) of a Remake texture .uexp, or None."""
+    try: d = open(uexp, "rb").read(4096)
+    except OSError: return None
+    m = re.search(rb"PF_[A-Za-z0-9_]+(?=\x00)", d)
+    return m.group(0).decode() if m else None
 
 def headerless(texture_dir):
     """Textures the mod ships as .uexp/.ubulk only (no .uasset): names, sorted."""
@@ -334,6 +342,11 @@ def group_set(names):
         if DETAIL.match(n): s.setdefault("DN", n); continue
         m = SRC_TEX.match(n)
         if m: s.setdefault(m.group(2), n)
+    # painting-tool names ("Jacket_BaseColor", "Jacket_Normal_DX") fill maps still missing
+    for n in names:
+        if not SRC_TEX.match(n) and not n.startswith("Common_"):
+            k = texroles.remake_map(n)
+            if k: s.setdefault(k, n)
     return s
 
 def source_sets(src, raw_dir, remake, src_prefix):
@@ -356,6 +369,11 @@ def source_sets(src, raw_dir, remake, src_prefix):
             if os.path.exists(p[:-7] + ".uexp"): b += open(p[:-7] + ".uexp", "rb").read()
             refs = {x.decode("latin-1") for x in re.findall(rb"([A-Za-z0-9_]{3,})\x00", b)} & set(remake)
             s, how = group_set(refs), f"material {leaf} " + ("shipped by the mod" if p.startswith(dirs[0]) else "from your Remake install")
+            # textures named after what they show ("body", "cow_fix"): placed by pixel format
+            loose = sorted(n for n in refs if n not in s.values() and not n.startswith("Common_") and not SRC_TEX.match(n))
+            if loose and ("C" not in s or "N" not in s):
+                s, notes = texroles.fill_unnamed(s, loose, lambda n: remake_format(remake[n]))
+                if notes: how += " (" + "; ".join(notes) + ")"
         if not s:
             for stem in (leaf, f"{src_prefix}_{slot_part(mt['slot'])}", mt["slot"]):
                 s = group_set(n for n in remake if SRC_TEX.match(n) and SRC_TEX.match(n).group(1) == stem)

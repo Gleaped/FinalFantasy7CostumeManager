@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased – Interface polish
+
+- One spacing scale and one control height across the window: buttons, search box and drop-downs line up in each row, and buttons share a minimum width.
+- Setup's **Set up** and **Check again** sit in the title row of "What each feature needs", and the list scrolls, so the buttons are always visible.
+- The Storage table lines up its sizes and buttons in columns.
+- Dialogs are centred on the window, with the main button on the right next to Cancel.
+- The Help page shows tables, sub-headings and bold text from the guide properly.
+
 ## 1.7.0 – One costume page
 
 - Everything you do to a costume is on the Costumes page's right-click menu: turn on or off, check stability, update to 1.005, body physics, physics model, body preset, convert to the other game, restore original files and uninstall. The Installed, conversion, physics-model and cache pages are gone.

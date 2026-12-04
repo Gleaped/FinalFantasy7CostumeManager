@@ -262,8 +262,49 @@ def _load_model_metadata(directory):
     return metadata
 
 
+# A physics model may only change how the bodies move, never where they rest: the chest keeps
+# the size and shape the costume was made with. Gravity, mass, positions, rotations, offsets and
+# constraint sizes are off limits; settings that pull a body back to its pose may only get
+# stronger, and swing limits may only get narrower.
+MOTION_FIELDS = {
+    "m_Bounciness", "m_Damping", "mVelocityDamping", "mConstraintDamping", "m_Friction",
+    "mActorFictitiousForce", "mActorCentrifugal", "mActorImpulse", "mActorRotDrag", "mActorTransDrag",
+    "mChainRootFictitiousForce", "mChainRootCentrifugal", "mChainRootImpulse", "mChainRootRotDrag",
+    "mChainRootTransDrag", "mBodyDrag", "mBodyLift", "m_WindDrag", "m_WindLift",
+}
+RESTORING_FIELDS = {"m_ParkRate"}                               # may only grow
+NARROWING_CONE_FIELDS = {"mLimitY", "mLimitZ"}                  # may only shrink
+STIFFENING_CONE_FIELDS = {"mInnerConeStr", "mOuterConeStr", "mConeParentStr"}   # may only grow
+
+
+def _rule_direction(rule):
+    """+1 when a rule can only raise a value, -1 when it can only lower it, 0 otherwise
+    (values are taken as positive, as these settings are)."""
+    sc, ad = rule.get("scale", 1.0), rule.get("add", 0.0)
+    scs = sc if isinstance(sc, list) else [sc]
+    ads = ad if isinstance(ad, list) else [ad]
+    if all(x >= 1.0 for x in scs) and all(x >= 0.0 for x in ads) and "max" not in rule: return 1
+    if all(0.0 <= x <= 1.0 for x in scs) and all(x <= 0.0 for x in ads) and "min" not in rule: return -1
+    return 0
+
+
+def motion_only_problems(tuning):
+    """Rules in a tuning that could change the resting shape (empty when it only changes motion)."""
+    bad = []
+    for name, rule in (tuning.get("fields") or {}).items():
+        if name in MOTION_FIELDS: continue
+        if name in RESTORING_FIELDS and _rule_direction(rule) == 1: continue
+        bad.append(name)
+    for name, rule in (tuning.get("cones") or {}).items():
+        if name in NARROWING_CONE_FIELDS and _rule_direction(rule) == -1: continue
+        if name in STIFFENING_CONE_FIELDS and _rule_direction(rule) == 1: continue
+        bad.append("cone " + name)
+    return bad
+
+
 def _check_tuning(tuning, path):
-    """model.json "tuning": {"bodies": regex, "fields": {field: {scale, add, min, max}}}."""
+    """model.json "tuning": {"bodies": regex, "fields": {field: {scale, add, min, max}}}.
+    Only motion settings may be tuned (see MOTION_FIELDS)."""
     ok = (isinstance(tuning, dict) and isinstance(tuning.get("fields"), dict) and tuning["fields"]
           and isinstance(tuning.get("cones", {}), dict))
     if ok and tuning.get("bodies") is not None:
@@ -280,6 +321,9 @@ def _check_tuning(tuning, path):
                 ok = False
     if not ok:
         raise RuntimeError(f"invalid physics model tuning in {path}")
+    bad = motion_only_problems(tuning)
+    if bad:
+        raise RuntimeError(f"physics model tuning in {path} would change the resting shape: " + ", ".join(bad))
 
 
 def _tune_package(raw, tuning):
@@ -303,6 +347,26 @@ def stale_bundled_model(metadata, builtin_dir):
     return False
 
 
+def _model_containers(root, source_kind):
+    """(utoc, model folder) pairs under a model root. A bundled model whose model.json says
+    "source": "body_physics" has no container of its own: it tunes the outfit physics assets
+    of the body-physics container, so every character and outfit keeps its own bodies."""
+    out = []
+    for u in sorted(glob.glob(os.path.join(root, "**", "*.utoc"), recursive=True)):
+        out.append((u, os.path.dirname(u)))
+    if source_kind == "bundled":
+        shared = os.path.join(BUNDLE, BASE + ".utoc")
+        for meta in sorted(glob.glob(os.path.join(root, "*", "model.json"))):
+            folder = os.path.dirname(meta)
+            if any(d == folder for _, d in out): continue
+            try:
+                with open(meta, encoding="utf-8") as stream: source = _json.load(stream).get("source")
+            except (OSError, ValueError):
+                continue
+            if source == "body_physics": out.append((shared, folder))
+    return out
+
+
 def model_candidates(game, log=lambda s: None, include_profiles=True):
     """Bundled, imported, and installed IoStore models that contain player physics assets.
 
@@ -319,14 +383,13 @@ def model_candidates(game, log=lambda s: None, include_profiles=True):
     )
     found = []
     for root, enabled, source_kind in roots:
-        for u in sorted(glob.glob(os.path.join(root, "**", "*.utoc"), recursive=True)):
-            relative = os.path.relpath(u, root)
+        for u, source_dir in _model_containers(root, source_kind):
+            relative = os.path.relpath(source_dir, root)
             mod_name = relative.split(os.sep, 1)[0]
             if source_kind == "installed" and mod_name.casefold() in {
                 CONTAINER_DIR.casefold(), MODEL_CONTAINER_DIR.casefold()
             }:
                 continue
-            source_dir = os.path.dirname(u)
             metadata = {}
             if source_kind != "installed":
                 try:
@@ -746,6 +809,27 @@ def ensure_model_container(model, game, out_root, log=print):
         if os.path.isdir(stage): shutil.rmtree(stage, ignore_errors=True)
     log(f"Installed isolated physics model {model['name']} at {dst}")
     return dst
+
+
+def tunes_body_physics(model):
+    """True for a model that tunes the body-physics container's own outfit assets (the bundled
+    models): each costume keeps its character's and outfit's bodies, and only their motion changes."""
+    return bool(model.get("tuning")) and os.path.normcase(os.path.abspath(model.get("utoc", ""))) == \
+        os.path.normcase(os.path.abspath(os.path.join(BUNDLE, BASE + ".utoc")))
+
+
+def prepare_for_tuned_model(utoc, out_dir, log=print):
+    """Before a tuned model is assigned: give the costume chest chains where its rig has none
+    (bodies without them have nothing to move) and point its physics references at the
+    body-physics assets the model tunes. Returns the container to retarget (utoc itself when
+    nothing had to change)."""
+    toc = iostore.Toc(utoc)
+    try: meshes = costume_meshes(toc, rename.read_packages(toc))
+    finally: toc.close()
+    w = inject_container(utoc, meshes, out_dir, os.path.basename(utoc)[:-5], log, regions=("chest",))
+    if w is None: return utoc
+    log("Chest physics: chains added where the body had none; physics references point at the tuned assets")
+    return w
 
 
 def retarget_container(utoc, model, out_dir):

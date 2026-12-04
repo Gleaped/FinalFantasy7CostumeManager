@@ -682,6 +682,19 @@ OUTPUT_MODES = {
 CHEST = re.compile(r"^(C_Spine_[a-d]|[LR]_(Bust|Breast|Pectoral)\w*)$", re.I)
 
 
+def remake_bust_layer(B, W, pos, bust, rnames, rworld, log=print):
+    """Weight the chest to Remake's bust chain the way Remake's own outfits are (see
+    bustphysics.remake_layer). Returns vertices on the layer."""
+    import bustphysics
+    chest = {i for i, n in enumerate(rnames) if CHEST.match(n) and i not in bust.values()}
+    moved, n_ = bustphysics.remake_layer(B, W, pos, bust, rnames, rworld, chest)
+    if moved:
+        log(f"Bust physics: {moved} vertices had Rebirth bust weights; moved to the chest so "
+            "Remake's bust physics does not drag the chest down")
+    log(f"Bust physics: {n_} vertices follow Remake's bust bones")
+    return n_
+
+
 def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install=False, log=print, mode="standard"):
     if mode not in OUTPUT_MODES: raise WardrobeError(f"unknown Remake output mode {mode!r}")
     wardrobe.ensure_texconv(log)
@@ -720,6 +733,14 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
         else:
             bust = bustphysics.add_bones(vm, dict(zip(names6, P.add_names(names6))), rnames, rparents)
             log("Bust physics: added " + ", ".join(names6) + " (Outfit Manager layout)")
+    if bust is None:
+        # Remake's own rig may already carry the bust chain (Tifa's does): the port then uses
+        # Remake's bust weighting too, see remake_bust_layer()
+        import bustphysics
+        try:
+            if bustphysics.has_bones(rnames): bust = {n: rnames.index(n) for n in bustphysics.bone_names()}
+        except ValueError:
+            pass
     rworld = remake_world(vm, rparents)
 
     # --- Rebirth parts
@@ -896,18 +917,8 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     tot = Wf.sum(1); empty = tot <= 0
     Wf[empty, 0] = 1; tot[empty] = 1
     if bust:
-        import bustphysics
         Wf = Wf / tot[:, None]; tot = np.ones(nv)
-        a_bones = {sd: bust[f"{sd}_Breast_a_Phy"] for sd in bustphysics.SIDES}
-        if np.isin(B, list(a_bones.values())).any():
-            log("Bust physics: the costume already weights the bust bones; kept its weights")
-        else:
-            vpos = np.asarray(rb["pos"], np.float64)
-            centers = {sd: bustphysics.surface_center(vpos, rworld[bust[f"{sd}_Breast_a_Phy"]], rworld[bust[f"{sd}_Breast_b_Phy"]])
-                       for sd in bustphysics.SIDES}
-            chest = {i for i, n in enumerate(rnames) if CHEST.match(n) and i not in bust.values()}
-            n_ = bustphysics.add_weights(B, Wf, vpos, centers, a_bones, chest)
-            log(f"Bust physics: {n_} vertices follow the bust bones")
+        remake_bust_layer(B, Wf, np.asarray(rb["pos"], np.float64), bust, rnames, rworld, log)
     Wq = np.floor(Wf / tot[:, None] * 255).astype(np.int64)
     Wq[:, 0] += 255 - Wq.sum(1)
 
@@ -965,7 +976,7 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     P.set_export_size(P.main_export(), P.exports[P.main_export()]["serial_size"] + len(uexp) - len(vexp))
     mrel = rel + f"Model/{pc}_00"
     files[mrel + ".uasset"] = bytes(P.data); files[mrel + ".uexp"] = uexp
-    if bust:
+    if bust and mode == "outfit_manager":
         import bustphysics, remakebnm
         bua = os.path.join(folder, "Model", f"{pc}_00_BNM.uasset")
         if not os.path.isfile(bua): raise WardrobeError(f"the Remake cache has no {pc}_00_BNM; cache Remake again with models")

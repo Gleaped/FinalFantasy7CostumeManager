@@ -367,24 +367,9 @@ class PhysicsProfileTests(unittest.TestCase):
         self.assertTrue(all(physics.model_available_for_costume(
             model, {"character": "Aerith", "characters": ["Aerith"]}) for model in models))
 
-    def test_bundled_models_are_available_for_on_demand_assignment(self):
-        packages = {
-            "z_AllCharactersNatural_P.utoc": [
-                "/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM",
-                "/Game/Character/Player/PC0002_08_Tifa_CostaClothing/Model/PC0002_08_BNM",
-                "/Game/Character/Player/PC0002_09_Tifa_CostaClothing2/Model/PC0002_09_BNM",
-            ],
-            "z_AllCharactersFull_P.utoc": [
-                "/Game/Character/Player/PC0002_00_BNM",
-                "/Game/Character/Player/PC0002_08_BNM",
-                "/Game/Character/Player/PC0002_09_BNM",
-            ],
-            "z_AllCharactersHeavy_P.utoc": [
-                "/Game/Character/Player/PC0002_00_BNM",
-                "/Game/Character/Player/PC0002_08_BNM",
-                "/Game/Character/Player/PC0002_09_BNM",
-            ],
-        }
+    def test_bundled_models_tune_the_body_physics_container(self):
+        shared = os.path.join(physics.BUNDLE, physics.BASE + ".utoc")
+        names = sorted(physics.TARGETS.values())
 
         class Toc:
             def __init__(self, path): self.path = path
@@ -392,23 +377,27 @@ class PhysicsProfileTests(unittest.TestCase):
 
         with mock.patch.object(physics.iostore, "Toc", side_effect=Toc), \
              mock.patch.object(physics.rename, "read_packages", side_effect=lambda toc: {
-                 index: {"name": name} for index, name in enumerate(packages[os.path.basename(toc.path)])
-             }), \
+                 index: {"name": name} for index, name in enumerate(names)
+             } if os.path.normcase(toc.path) == os.path.normcase(shared) else {}), \
              mock.patch.object(physics, "_read_profile_baselines", return_value=None), \
              mock.patch.object(physics, "MODEL_LIBRARY_DIR", os.path.join(ROOT, "missing-model-library")):
             models = physics.model_candidates("unused-game", include_profiles=False)
 
         bundled = [model for model in models if model["source_kind"] == "bundled"]
-        self.assertEqual({model["name"] for model in bundled}, {
-            "Subtle Bounce", "Medium Bounce", "Strong Bounce",
-        })
-        self.assertEqual({model["id"] for model in bundled}, {
-            "Builtin_AllCharactersNatural", "Builtin_AllCharactersFull", "Builtin_AllCharactersHeavy",
-        })
-        self.assertTrue(all(not model["enabled"] and model["managed"] for model in bundled))
-        self.assertTrue(all(physics.model_available_for_costume(
-            model, {"character": "Cloud"}) for model in bundled))
-        self.assertEqual(len(models), 3)
+        self.assertEqual([model["name"] for model in bundled], ["Subtle Bounce", "Medium Bounce", "Strong Bounce"])
+        self.assertEqual([model["id"] for model in bundled],
+                         ["Builtin_BustSubtle", "Builtin_BustMedium", "Builtin_BustStrong"])
+        for model in bundled:
+            self.assertTrue(physics.tunes_body_physics(model))
+            self.assertFalse(model["enabled"]); self.assertTrue(model["managed"])
+            # every character and outfit keeps its own physics asset
+            self.assertEqual(set(model["targets"]), set(names))
+            paths = physics._model_asset_paths(model)
+            for ref, leaf in (("/Game/Character/Player/PC0003_00_Aerith_Standard/Model/PC0003_00_BNM", "PC0003_00_BNM"),
+                              ("/Game/WardrobeVII/Physics/PC0002_09_BNM", "PC0002_09_BNM")):
+                self.assertTrue(physics._model_asset_path_for_reference(model, ref, paths).endswith("/" + leaf))
+            for character in ("Tifa", "Aerith", "Cloud"):
+                self.assertTrue(physics.model_available_for_costume(model, {"character": character}))
 
     def test_model_metadata_rejects_non_string_ids_and_names(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -1013,17 +1002,19 @@ class PhysicsProfileTests(unittest.TestCase):
 class StaleBundledModelTests(unittest.TestCase):
     def test_folders_left_under_a_renamed_id_are_hidden(self):
         with tempfile.TemporaryDirectory() as d:
-            for folder, mid in (("all_characters_full", "Builtin_AllCharactersFull"), ("heavy_bust_big", "Builtin_HeavyBustBig")):
+            for folder, mid in (("bust_medium", "Builtin_BustMedium"), ("all_characters_full", "Builtin_AllCharactersFull"),
+                                ("heavy_bust_big", "Builtin_HeavyBustBig")):
                 os.makedirs(os.path.join(d, folder))
                 with open(os.path.join(d, folder, "model.json"), "w") as f: json.dump({"schema": 1, "id": mid}, f)
             self.assertTrue(physics.stale_bundled_model({"id": "Builtin_HeavyBustBig"}, d))
-            self.assertFalse(physics.stale_bundled_model({"id": "Builtin_AllCharactersFull"}, d))
+            self.assertTrue(physics.stale_bundled_model({"id": "Builtin_AllCharactersFull"}, d))
+            self.assertFalse(physics.stale_bundled_model({"id": "Builtin_BustMedium"}, d))
             self.assertFalse(physics.stale_bundled_model({"id": "Builtin_HeavyBustHuge"}, d))
 
     def test_bundled_models_are_listed_subtle_to_strong(self):
         order = {}
-        for name in ("natural", "full", "heavy"):
-            with open(ROOT / "physics" / "models" / f"all_characters_{name}" / "model.json", encoding="utf-8") as f:
+        for name in ("subtle", "medium", "strong"):
+            with open(ROOT / "physics" / "models" / f"bust_{name}" / "model.json", encoding="utf-8") as f:
                 m = json.load(f)
             order[m["order"]] = m["name"]
         self.assertEqual([order[k] for k in sorted(order)], ["Subtle Bounce", "Medium Bounce", "Strong Bounce"])
@@ -1032,8 +1023,10 @@ class StaleBundledModelTests(unittest.TestCase):
 class LegacyModelNameTests(unittest.TestCase):
     def test_saved_ids_and_names_map_to_renamed_models(self):
         from physics_names import canonical_id, physics_label
-        self.assertEqual(canonical_id("Builtin_HeavyBustTifa"), "Builtin_AllCharactersNatural")
-        self.assertEqual(canonical_id("Builtin_HeavyBustHuge"), "Builtin_AllCharactersHeavy")
+        self.assertEqual(canonical_id("Builtin_HeavyBustTifa"), "Builtin_BustSubtle")
+        self.assertEqual(canonical_id("Builtin_HeavyBustHuge"), "Builtin_BustStrong")
+        self.assertEqual(canonical_id("Builtin_AllCharactersFull"), "Builtin_BustMedium")
+        self.assertEqual(physics_label("Builtin_AllCharactersHeavy"), "Strong Bounce")
         self.assertEqual(canonical_id("Heavy Bust - Big"), "Medium Bounce")
         self.assertEqual(canonical_id("All Characters - Heavy"), "Strong Bounce")
         self.assertEqual(canonical_id("Imported_Something"), "Imported_Something")
@@ -1042,18 +1035,48 @@ class LegacyModelNameTests(unittest.TestCase):
 
 
 class BundledTuningTests(unittest.TestCase):
-    def test_bundled_models_carry_valid_tuning(self):
-        for name in ("natural", "full", "heavy"):
-            meta = physics._load_model_metadata(os.path.join(ROOT, "physics", "models", "all_characters_" + name))
-            self.assertIn("Breast", meta["tuning"]["bodies"])
-            self.assertLess(meta["tuning"]["cones"]["mLimitZ"]["scale"], 1.0)
-            self.assertLess(meta["tuning"]["fields"]["mActorFictitiousForce"]["scale"], 1.0)
-            self.assertGreater(meta["tuning"]["fields"]["m_Bounciness"]["scale"], 1.0)
+    def meta(self, name):
+        return physics._load_model_metadata(os.path.join(ROOT, "physics", "models", "bust_" + name))
+
+    def test_bundled_models_only_change_motion(self):
+        for name in ("subtle", "medium", "strong"):
+            meta = self.meta(name)
+            self.assertEqual(meta["source"], "body_physics")
+            self.assertEqual(physics.motion_only_problems(meta["tuning"]), [])
+            for field in ("mGravityScale", "m_Mass", "m_LocalTransform", "m_LocalRotation", "m_ParkRate"):
+                self.assertNotIn(field, meta["tuning"]["fields"])
+
+    def test_bundled_models_match_every_bust_body(self):
+        import re
+        for name in ("subtle", "medium", "strong"):
+            rx = re.compile(self.meta(name)["tuning"]["bodies"])
+            for body in ("Bdy_Tifa_L_Breast_b_Phy_0_1", "Bdy_Tifa_Bdy_Tifa_R_Breast_b_Phy_0_1_0_1",
+                         "Bdy_Inj_L_Breast_b_Phy_0_1", "L_Breast_b_Phy"):
+                self.assertTrue(rx.search(body), body)
+            self.assertFalse(rx.search("Bdy_Hair_a_0_1"))
+
+    def test_bundled_models_get_stronger_in_order(self):
+        b = [self.meta(n)["tuning"]["fields"]["m_Bounciness"]["scale"] for n in ("subtle", "medium", "strong")]
+        self.assertEqual(b, sorted(b)); self.assertGreater(b[0], 1.0)
+
+    def test_shape_changing_rules_are_refused(self):
+        for fields, cones in (({"mGravityScale": {"scale": 1.1}}, {}), ({"m_Mass": {"scale": 2}}, {}),
+                              ({"m_ParkRate": {"scale": 0.85}}, {}), ({"m_LocalTransform": {"scale": 1.0}}, {}),
+                              ({"m_Bounciness": {"scale": 1.2}}, {"mLimitY": {"scale": 1.15}}),
+                              ({"m_Bounciness": {"scale": 1.2}}, {"mOuterOffset": {"scale": 1.0}}),
+                              ({"m_Bounciness": {"scale": 1.2}}, {"mInnerConeStr": {"scale": 0.5}})):
+            tuning = {"bodies": "Breast", "fields": fields, "cones": cones}
+            self.assertTrue(physics.motion_only_problems(tuning), (fields, cones))
+            with self.assertRaisesRegex(RuntimeError, "resting shape"):
+                physics._check_tuning(tuning, "model.json")
+        ok = {"fields": {"m_Bounciness": {"scale": 1.2}, "m_ParkRate": {"scale": 1.1}},
+              "cones": {"mLimitZ": {"scale": 0.7}, "mInnerConeStr": {"add": 0.1}}}
+        self.assertEqual(physics.motion_only_problems(ok), [])
 
     def test_invalid_tuning_is_refused(self):
-        for bad in ({}, {"fields": {}}, {"fields": {"m_Mass": {"scale": "x"}}},
-                    {"fields": {"m_Mass": {"bogus": 1}}}, {"bodies": "(", "fields": {"m_Mass": {"scale": 1}}},
-                    {"fields": {"m_Mass": {"scale": 1}}, "cones": {"mLimitZ": {"scale": "x"}}}):
+        for bad in ({}, {"fields": {}}, {"fields": {"m_Bounciness": {"scale": "x"}}},
+                    {"fields": {"m_Bounciness": {"bogus": 1}}}, {"bodies": "(", "fields": {"m_Bounciness": {"scale": 1}}},
+                    {"fields": {"m_Bounciness": {"scale": 1}}, "cones": {"mLimitZ": {"scale": "x"}}}):
             with self.assertRaises(RuntimeError):
                 physics._check_tuning(bad, "model.json")
 

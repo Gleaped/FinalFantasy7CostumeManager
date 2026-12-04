@@ -1241,7 +1241,15 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None,
     os.makedirs(OUT, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="_physics_model_costume_", dir=OUT)
     try:
-        _, targets = phys.retarget_container(c["utoc"], model, tmp)
+        source = c["utoc"]
+        if previous:
+            # switching models: start again from the costume as it was before the first one
+            source = os.path.join(previous["backup"], os.path.relpath(c["utoc"], c["path"]))
+            if not os.path.isfile(source) or not os.path.isfile(source[:-5] + ".ucas"):
+                raise WardrobeError(f"the original physics-model backup for {c['label']} is incomplete; nothing was changed")
+        if phys.tunes_body_physics(model):
+            source = phys.prepare_for_tuned_model(source, os.path.join(tmp, "chest"), log)
+        _, targets = phys.retarget_container(source, model, tmp)
         phys.ensure_model_container(model, GAME, OUT, log)
         files = rf._container_files(c["utoc"])
         if len(files) != 2:

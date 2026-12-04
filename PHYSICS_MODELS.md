@@ -17,22 +17,26 @@ Three models are bundled. All three work for every character:
 | Medium Bounce | Moderate |
 | Strong Bounce | Strong |
 
-All three are tuned to keep side-to-side sway low and to put most of the motion into the vertical bounce. They target the shared `PC0002` body-physics asset, which Rebirth uses for every character's costumes, so they can be assigned to any costume.
+A bundled model changes **only how the chest moves**, never its size or resting shape. It starts from the physics asset of the costume's own character and outfit (in the body-physics container, which is the game's asset plus the added chains) and changes a few motion settings on the chest bodies. Positions, rotations, gravity, mass, constraints and the up-and-down swing limit stay as they are, so the chest hangs exactly as it does with the costume's own physics.
 
-The tuning is applied when a model is assigned: Wardrobe VII edits the copy it installs, using the `tuning` rules in the model's `model.json`, and never changes the bundled files. The rules only touch the chest bodies and their cone links:
+When a model is assigned, Wardrobe VII:
 
-| Setting | Change | Effect |
-| --- | --- | --- |
-| `mActorFictitiousForce` | × 0.75 | less swing from running and stopping |
-| `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.5 | less swing when the character turns |
-| `mActorTransDrag` | × 1.3 (up to 0.4) | less lag behind sideways movement |
-| Cone `mLimitZ` | × 0.7 | a narrower sideways swing |
-| Cone `mLimitY` | × 1.15 (up to 30) | a wider up-and-down swing |
-| `m_Bounciness` | × 1.3 (up to 0.85) | more bounce |
-| `m_ParkRate` | × 0.85 | slower to settle |
-| `mGravityScale` | × 1.1 | more weight |
+1. adds the chest chain to bodies that have none (otherwise there is nothing to move) and points the costume at the body-physics asset for its outfit;
+2. makes a tuned copy of the body-physics assets in its own namespace and points the costume at the copy for its character and outfit.
 
-Bonamik is Y-up. Which cone axis is sideways was read from the shipped values, where the wider limit is the up-and-down one; check it in game.
+The tuning comes from the `tuning` rules in the model's `model.json`:
+
+| Setting | Subtle | Medium | Strong | Effect |
+| --- | --- | --- | --- | --- |
+| `m_Bounciness` | × 1.1 | × 1.3 | × 1.5 | more bounce (at most 0.95) |
+| `mActorFictitiousForce` | | × 1.15 | × 1.35 | more motion from running, stopping and jumping |
+| `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.6 | × 0.5 | × 0.5 | less swing when the character turns |
+| `mActorTransDrag` | | | × 0.85 | follows sideways movement more loosely |
+| Cone `mLimitZ` | | × 0.8 | × 0.7 | a narrower sideways swing |
+
+Model tuning is checked when it is loaded: only motion settings may change. Gravity, mass, positions, rotations, offsets and constraint sizes can't be tuned; settings that pull a body back to its pose (`m_ParkRate`, cone strengths) may only get stronger, and swing limits may only get narrower. A `model.json` that breaks these rules is refused.
+
+Costumes assigned a bundled model before this version used one shared asset built for Tifa's standard outfit, which replaced the costume's own physics (and could change the chest's shape on other bodies). Assign the model again to move such a costume to the new tuning; the first backup is kept, and the new assignment starts from it.
 
 Models assigned under their earlier names keep working: saved assignments and character defaults are mapped to the current names.
 
@@ -90,7 +94,7 @@ Skin weights decide how much of the mesh follows a chain. How the chain itself m
 
 ## NPC body physics
 
-Physics models only target playable characters' physics assets (`PC####_##_BNM`). Outfits built on an NPC body use that NPC's physics asset instead, so Wardrobe VII also bundles one container per strength in `physics/npc/<natural|full|heavy>/`. Each holds `NP0019_00_BNM` and `NP0019_01_BNM` (Kyrie) and `NP0013_00_BNM` (Madam M) at the game's own paths, rebuilt from the game's files with only the breast chain changed (bodies parented to `L/R_Breast_b_Phy` and their cones). The strengths use the same tiers as the All Characters models.
+Physics models only target playable characters' physics assets (`PC####_##_BNM`). Outfits built on an NPC body use that NPC's physics asset instead, so Wardrobe VII also bundles one container per strength in `physics/npc/<natural|full|heavy>/`. Each holds `NP0019_00_BNM` and `NP0019_01_BNM` (Kyrie) and `NP0013_00_BNM` (Madam M) at the game's own paths, rebuilt from the game's files with only the breast chain changed (bodies parented to `L/R_Breast_b_Phy` and their cones). The strengths use their own tiers (see the table).
 
 Installed into `Paks/~mods/ZZ-WardrobeVII NPC Physics`, the container replaces those assets for the whole game and loads after other mods that ship the same assets (for example `Kyrie_BMN_P` in the Aerith FOMOD). Nayo (`NP0101`), Scarlet (`NP0032`) and the Honey Bee Inn girls (`NP0169`, `NP0170`) use `SQEX_BonamikAsset_v2` and are not covered. See `physics/npc/README.md` for provenance.
 

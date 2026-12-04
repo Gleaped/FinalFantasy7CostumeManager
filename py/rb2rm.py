@@ -1051,7 +1051,8 @@ if __name__ == "__main__":
     a = ap.parse_args()
     if a.check:
         r = check_all(a.source)
-        bad = sum(1 for v in r.values() if v)
-        print(f"{len(r)} costumes checked, {bad} with issues"); sys.exit(1 if bad else 0)
+        skipped = sum(1 for v in r.values() if v and all(x.startswith("skipped:") for x in v))
+        bad = sum(1 for v in r.values() if v) - skipped
+        print(f"{len(r)} mods checked: {bad} with issues, {skipped} skipped (no costume mesh)"); sys.exit(1 if bad else 0)
     try: port(a.source[0], a.character, a.mesh, a.name, a.out, a.install, mode=a.mode)
     except WardrobeError as e: print("Error:", e); sys.exit(1)

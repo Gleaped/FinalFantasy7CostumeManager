@@ -28,6 +28,8 @@ BG, SIDE, CARD, CARD2, LINE = "#0b111b", "#0a1421", "#111d2b", "#172638", "#2a3d
 TEXT, MUTED, FAINT = "#edf4fa", "#b3c3d2", "#8298ad"
 ACCENT, ACCENT_HI, ACCENT_LO = "#55c8ed", "#8be0f7", "#1c536b"
 WARN, ERR, OK, INFO = "#f1bd62", "#f27c78", "#61d5b8", "#91c5f5"
+# one spacing scale for the whole window: GAP between controls, SECTION between cards, PAGE around pages
+GAP, SECTION, PAGE = 8, 16, 32
 
 
 def _url_parts(text):
@@ -75,11 +77,14 @@ class App(tk.Tk):
 
     # ------------------------------------------------------------ look and feel
     def _fonts(self):
-        fam = "Segoe UI" if "Segoe UI" in tkfont.families() else "TkDefaultFont"
-        semi = "Segoe UI Semibold" if "Segoe UI Semibold" in tkfont.families() else fam
-        self.f_body = (fam, 10); self.f_small = (fam, 9); self.f_label = (semi, 10)
-        self.f_title = (semi, 22); self.f_sub = (fam, 10); self.f_card = (semi, 11)
-        self.f_brand = (semi, 15); self.f_nav = (fam, 11); self.f_mono = ("Cascadia Mono" if "Cascadia Mono" in tkfont.families() else "Consolas", 9)
+        have = set(tkfont.families())
+        fam = next((f for f in ("Segoe UI", "Noto Sans", "DejaVu Sans") if f in have), tkfont.nametofont("TkDefaultFont").actual("family"))
+        semi = "Segoe UI Semibold" if "Segoe UI Semibold" in have else fam
+        bold = "normal" if semi != fam else "bold"
+        self.f_body = (fam, 10); self.f_small = (fam, 9); self.f_label = (semi, 10, bold)
+        self.f_title = (semi, 20, bold); self.f_sub = (fam, 10); self.f_card = (semi, 11, bold)
+        self.f_brand = (semi, 15, bold); self.f_nav = (fam, 11); self.f_caps = (fam, 8, "bold")
+        self.f_mono = (next((f for f in ("Cascadia Mono", "Consolas", "DejaVu Sans Mono") if f in have), "TkFixedFont"), 9)
         self.option_add("*Font", self.f_body)
 
     def _style(self):
@@ -90,9 +95,9 @@ class App(tk.Tk):
         s.configure("TLabel", background=CARD, foreground=TEXT)
         s.configure("Muted.TLabel", background=CARD, foreground=MUTED, font=self.f_small)
         s.configure("Field.TLabel", background=CARD, foreground=MUTED, font=self.f_label)
-        s.configure("TEntry", fieldbackground=CARD2, foreground=TEXT, insertcolor=TEXT, padding=(8, 6), bordercolor=LINE)
+        s.configure("TEntry", fieldbackground=CARD2, foreground=TEXT, insertcolor=TEXT, padding=(10, 6), bordercolor=LINE)
         s.map("TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", ACCENT)])
-        s.configure("TCombobox", fieldbackground=CARD2, background=CARD2, foreground=TEXT, arrowcolor=MUTED, padding=(8, 5))
+        s.configure("TCombobox", fieldbackground=CARD2, background=CARD2, foreground=TEXT, arrowcolor=MUTED, padding=(10, 6))
         s.map("TCombobox", fieldbackground=[("readonly", CARD2)], foreground=[("readonly", TEXT)],
               selectbackground=[("readonly", CARD2)], selectforeground=[("readonly", TEXT)],
               bordercolor=[("focus", ACCENT)], arrowcolor=[("hover", TEXT)])
@@ -100,10 +105,10 @@ class App(tk.Tk):
         self.option_add("*TCombobox*Listbox.selectBackground", ACCENT_LO); self.option_add("*TCombobox*Listbox.font", self.f_body)
         for name, bg, fg, hi in (("Accent", ACCENT, "#071b26", ACCENT_HI), ("Ghost", CARD2, TEXT, LINE), ("Danger", "#3b2228", "#ffd0ca", "#593039")):
             s.configure(f"{name}.TButton", background=bg, foreground=fg, bordercolor=bg, lightcolor=bg, darkcolor=bg,
-                        padding=(16, 8), font=self.f_label, focusthickness=0)
+                        padding=(16, 6), font=self.f_label, focusthickness=0, width=-10, anchor="center")
             s.map(f"{name}.TButton", background=[("disabled", CARD2), ("pressed", hi), ("active", hi)],
                   foreground=[("disabled", FAINT)], bordercolor=[("active", hi)], lightcolor=[("active", hi)], darkcolor=[("active", hi)])
-        s.configure("Small.Ghost.TButton", padding=(10, 5), font=self.f_small)
+        s.configure("Small.Ghost.TButton", padding=(12, 4), font=self.f_small, width=-8)
         s.configure("TCheckbutton", background=CARD, foreground=TEXT, indicatorbackground=CARD2, indicatorforeground="#071b26",
                     indicatormargin=(0, 0, 8, 0), padding=(0, 4), font=self.f_label)
         s.map("TCheckbutton", indicatorbackground=[("disabled", CARD), ("selected", ACCENT), ("active", LINE)],
@@ -157,7 +162,7 @@ class App(tk.Tk):
         r = tk.Frame(b, bg=SIDE); r.pack(anchor="w")
         tk.Label(r, text="Wardrobe", font=self.f_brand, fg=TEXT, bg=SIDE).pack(side="left")
         tk.Label(r, text=" VII", font=self.f_brand, fg=ACCENT, bg=SIDE).pack(side="left")
-        tk.Label(b, text=TAGLINE.upper(), font=(self.f_small[0], 8, "bold"), fg=FAINT, bg=SIDE).pack(anchor="w", pady=(3, 0))
+        tk.Label(b, text=TAGLINE.upper(), font=self.f_caps, fg=FAINT, bg=SIDE).pack(anchor="w", pady=(3, 0))
         tk.Frame(b, bg=ACCENT, height=2, width=46).pack(anchor="w", pady=(10, 0))
         tk.Frame(side, bg=SIDE, height=10).pack(fill="x")
         self._navitem(side, "costumes", "Costumes")
@@ -169,7 +174,7 @@ class App(tk.Tk):
         tk.Label(foot, text=f"{APP} {VERSION}", font=self.f_small, fg=FAINT, bg=SIDE, anchor="w").pack(fill="x", pady=(4, 0))
 
     def _navhead(self, side, text):
-        tk.Label(side, text=text, font=(self.f_small[0], 8, "bold"), fg=FAINT, bg=SIDE, anchor="w").pack(fill="x", padx=24, pady=(14, 4))
+        tk.Label(side, text=text, font=self.f_caps, fg=FAINT, bg=SIDE, anchor="w").pack(fill="x", padx=24, pady=(14, 4))
 
     def _navitem(self, side, key, text):
         row = tk.Frame(side, bg=SIDE, cursor="hand2"); row.pack(fill="x", padx=12, pady=1)
@@ -197,11 +202,11 @@ class App(tk.Tk):
     # ------------------------------------------------------------ building blocks
     def page(self, key, title, subtitle):
         p = tk.Frame(self.body, bg=BG); self.pages[key] = p
-        h = tk.Frame(p, bg=BG); h.pack(fill="x", padx=32, pady=(22, 12))
+        h = tk.Frame(p, bg=BG); h.pack(fill="x", padx=PAGE, pady=(24, SECTION))
         tk.Label(h, text=title, font=self.f_title, fg=TEXT, bg=BG, anchor="w").pack(fill="x")
         desc = tk.Label(h, text=subtitle, font=self.f_sub, fg=MUTED, bg=BG, anchor="w", justify="left", wraplength=900)
-        desc.pack(fill="x", pady=(2, 0)); desc.bind("<Configure>", self._fit_wrap)
-        c = tk.Frame(p, bg=BG); c.pack(fill="both", expand=True, padx=32, pady=(0, 26))
+        desc.pack(fill="x", pady=(4, 0)); desc.bind("<Configure>", self._fit_wrap)
+        c = tk.Frame(p, bg=BG); c.pack(fill="both", expand=True, padx=PAGE, pady=(0, 24))
         return c
 
     def _fit_wrap(self, event):
@@ -210,20 +215,51 @@ class App(tk.Tk):
             event.widget.configure(wraplength=width)
 
     def card(self, parent, title=None, hint=None, wrap=480, **pack):
-        outer = tk.Frame(parent, bg=LINE); outer.pack(**({"fill": "x", "pady": (0, 12)} | pack))
-        f = ttk.Frame(outer, style="Card.TFrame", padding=(18, 12)); f.pack(fill="both", expand=True, padx=1, pady=1)
+        """A bordered card. Returns its body; body.head is the title row, for buttons on the right."""
+        outer = tk.Frame(parent, bg=LINE); outer.pack(**({"fill": "x", "pady": (0, SECTION)} | pack))
+        f = ttk.Frame(outer, style="Card.TFrame", padding=(20, 16)); f.pack(fill="both", expand=True, padx=1, pady=1)
+        head = None
         if title:
-            ttk.Label(f, text=title, font=self.f_card).pack(anchor="w")
-            if hint: ttk.Label(f, text=hint, style="Muted.TLabel", wraplength=wrap, justify="left").pack(anchor="w", pady=(2, 0))
-        body = ttk.Frame(f, style="Card.TFrame"); body.pack(fill="both", expand=True, pady=(10 if title else 0, 0))
+            head = ttk.Frame(f, style="Card.TFrame"); head.pack(fill="x")
+            ttk.Label(head, text=title, font=self.f_card).pack(side="left", anchor="w")
+            if hint: ttk.Label(f, text=hint, style="Muted.TLabel", wraplength=wrap, justify="left").pack(anchor="w", pady=(4, 0))
+        body = ttk.Frame(f, style="Card.TFrame"); body.pack(fill="both", expand=True, pady=(12 if title else 0, 0))
+        body.head = head
         return body
 
+    def menu(self, parent):
+        """A drop-down or right-click menu in the window's colours."""
+        return tk.Menu(parent, tearoff=False, bg=CARD2, fg=TEXT, activebackground=ACCENT_LO, activeforeground=TEXT,
+                       disabledforeground=FAINT, font=self.f_body, borderwidth=1, activeborderwidth=0, relief="flat")
+
+    def scrolled(self, parent):
+        """A vertically scrolling frame; returns the inner frame to fill."""
+        cv = tk.Canvas(parent, bg=CARD, highlightthickness=0, borderwidth=0)
+        sb = ttk.Scrollbar(parent, command=cv.yview, style="Vertical.TScrollbar"); cv["yscrollcommand"] = sb.set
+        sb.pack(side="right", fill="y", padx=(GAP, 0)); cv.pack(side="left", fill="both", expand=True)
+        inner = tk.Frame(cv, bg=CARD); win = cv.create_window(0, 0, window=inner, anchor="nw")
+        inner.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
+        cv.bind("<Configure>", lambda e: cv.itemconfigure(win, width=e.width))
+        def wheel(e):
+            if cv.yview() != (0.0, 1.0): cv.yview_scroll(-1 if (e.delta > 0 or e.num == 4) else 1, "units")
+        for w in (cv, inner):
+            w.bind("<Enter>", lambda e: (cv.bind_all("<MouseWheel>", wheel), cv.bind_all("<Button-4>", wheel), cv.bind_all("<Button-5>", wheel)))
+            w.bind("<Leave>", lambda e: (cv.unbind_all("<MouseWheel>"), cv.unbind_all("<Button-4>"), cv.unbind_all("<Button-5>")))
+        return inner
+
+    def buttons(self, parent, *specs):
+        """A right-aligned dialog button row: specs are (text, style, command), primary first."""
+        row = tk.Frame(parent, bg=CARD); row.pack(fill="x", side="bottom", padx=20, pady=(SECTION, 20))
+        made = [ttk.Button(row, text=t, style=st, command=cmd) for t, st, cmd in specs]
+        for i, b in enumerate(reversed(made)): b.pack(side="right", padx=(GAP if i else 0, 0))
+        return made
+
     def field(self, parent, r, label, widget, *buttons, hint=None):
-        ttk.Label(parent, text=label, style="Field.TLabel").grid(row=r, column=0, sticky="w", pady=(6, 2), columnspan=2)
-        widget.grid(row=r + 1, column=0, sticky="ew", pady=(0, 2))
+        ttk.Label(parent, text=label, style="Field.TLabel").grid(row=r, column=0, sticky="w", pady=(GAP if r else 0, 4), columnspan=2)
+        widget.grid(row=r + 1, column=0, sticky="ew")
         if buttons:
-            bf = ttk.Frame(parent, style="Card.TFrame"); bf.grid(row=r + 1, column=1, sticky="e", padx=(8, 0))
-            for b in buttons: b.pack(in_=bf, side="left", padx=(0, 4)); b.lift(bf)
+            bf = ttk.Frame(parent, style="Card.TFrame"); bf.grid(row=r + 1, column=1, sticky="nse", padx=(GAP, 0))
+            for i, b in enumerate(buttons): b.pack(in_=bf, side="left", fill="y", padx=(GAP if i else 0, 0)); b.lift(bf)
         if hint:
             ttk.Label(parent, text=hint, style="Muted.TLabel").grid(row=r + 2, column=0, columnspan=2, sticky="w")
         parent.columnconfigure(0, weight=1)
@@ -252,7 +288,7 @@ class App(tk.Tk):
     def actionbar(self, parent):
         bar = ttk.Frame(parent, style="Card.TFrame"); bar.pack(fill="x")
         prog = ttk.Progressbar(parent, mode="determinate", value=0, style="Horizontal.TProgressbar")
-        prog.pack(fill="x", pady=(12, 0))
+        prog.pack(fill="x", pady=(GAP, 0))
         return bar, prog
 
     def job(self, fn, box, buttons, prog, done=None):
@@ -325,36 +361,36 @@ class App(tk.Tk):
         c = self.page("costumes", "Costumes",
                       "Every costume in your game. Right-click one or more to turn them on or off, check them, update, "
                       "add physics, convert them to the other game or uninstall them. Changed files are backed up first.")
-        top = tk.Frame(c, bg=BG); top.pack(fill="x", pady=(0, 10))
+        top = tk.Frame(c, bg=BG); top.pack(fill="x", pady=(0, SECTION))
         self.jgame = tk.StringVar(value="Rebirth"); self.jfilter = tk.StringVar(value=self.JFILTERS[0])
         self.jsearch = tk.StringVar()
-        ttk.Combobox(top, textvariable=self.jgame, values=("Rebirth", "Remake"), state="readonly", width=9).pack(side="left")
+        ttk.Combobox(top, textvariable=self.jgame, values=("Rebirth", "Remake"), state="readonly", width=9).pack(side="left", fill="y")
         self.jgame.trace_add("write", lambda *a: self.game_changed())
         self.jfbox = ttk.Combobox(top, textvariable=self.jfilter, values=self.JFILTERS, state="readonly", width=16)
-        self.jfbox.pack(side="left", padx=(8, 0))
+        self.jfbox.pack(side="left", fill="y", padx=(GAP, 0))
         self.jfilter.trace_add("write", lambda *a: self.fill_costumes())
         self.jchar_selected = set(); self.jchar_vars = {}; self.jchar_values = ()
         self.jcbox = ttk.Menubutton(top, text="Characters: All", style="Ghost.TButton")
-        self.jcmenu = tk.Menu(self.jcbox, tearoff=False, bg=CARD2, fg=TEXT, activebackground=ACCENT_LO, activeforeground=TEXT)
-        self.jcbox["menu"] = self.jcmenu; self.jcbox.pack(side="left", padx=(8, 0))
-        se = ttk.Entry(top, textvariable=self.jsearch, width=22); se.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.jcmenu = self.menu(self.jcbox)
+        self.jcbox["menu"] = self.jcmenu; self.jcbox.pack(side="left", fill="y", padx=(GAP, 0))
+        se = ttk.Entry(top, textvariable=self.jsearch, width=22); se.pack(side="left", fill="both", expand=True, padx=(GAP, 0))
         self._placeholder(se, self.jsearch, self.JPH)
         self._costume_filter_after = None
         self.jsearch.trace_add("write", lambda *a: self.schedule_costume_filter())
-        self.jclear_filters = ttk.Button(top, text="Clear", style="Small.Ghost.TButton", command=self.clear_costume_filters, state="disabled")
-        self.jclear_filters.pack(side="left", padx=(6, 0))
+        self.jclear_filters = ttk.Button(top, text="Clear", style="Ghost.TButton", command=self.clear_costume_filters, state="disabled")
+        self.jclear_filters.pack(side="left", fill="y", padx=(GAP, 0))
         self.addgo = ttk.Menubutton(top, text="Add mod", style="Accent.TButton")
-        am = tk.Menu(self.addgo, tearoff=False, bg=CARD2, fg=TEXT, activebackground=ACCENT_LO, activeforeground=TEXT)
+        am = self.menu(self.addgo)
         am.add_command(label="From a download (.zip, .rar, .7z, .pak, .utoc)…", command=self.do_add)
         am.add_command(label="From a folder…", command=lambda: self.do_add(pick_folder=True))
         am.add_separator()
         am.add_command(label="Convert every Remake mod in a folder…", command=self.do_convert_folder)
-        self.addgo["menu"] = am; self.addgo.pack(side="right", padx=(12, 0))
-        self.jrescan = ttk.Button(top, text="Scan", style="Ghost.TButton", command=self.do_jscan); self.jrescan.pack(side="right")
+        self.addgo["menu"] = am; self.addgo.pack(side="right", fill="y", padx=(GAP, 0))
+        self.jrescan = ttk.Button(top, text="Scan", style="Ghost.TButton", command=self.do_jscan); self.jrescan.pack(side="right", fill="y", padx=(SECTION, 0))
 
         body = self.card(c, fill="both", expand=True); self.jbody = body.master.master
-        pv = tk.Frame(body, bg=CARD, width=280); pv.pack(side="right", fill="y", padx=(14, 0)); pv.pack_propagate(False)
-        box = tk.Frame(pv, bg=CARD2, width=256, height=256); box.pack(anchor="n", pady=(2, 10)); box.pack_propagate(False)
+        pv = tk.Frame(body, bg=CARD, width=280); pv.pack(side="right", fill="y", padx=(SECTION, 0)); pv.pack_propagate(False)
+        box = tk.Frame(pv, bg=CARD2, width=256, height=256); box.pack(anchor="nw", pady=(0, 12)); box.pack_propagate(False)
         self.pvimg = tk.Label(box, bg=CARD2, text="", fg=FAINT, font=self.f_small, compound="center"); self.pvimg.pack(fill="both", expand=True)
         self.pvname = tk.Label(pv, bg=CARD, fg=TEXT, font=self.f_label, wraplength=262, justify="left", anchor="w"); self.pvname.pack(fill="x")
         self.pvinfo = tk.Label(pv, bg=CARD, fg=MUTED, font=self.f_small, wraplength=262, justify="left", anchor="w"); self.pvinfo.pack(fill="x", pady=(4, 0))
@@ -381,10 +417,10 @@ class App(tk.Tk):
         except tk.TclError: pass
         self.jtree.bind("<Control-a>", lambda e: (self.jselect_shown(), "break")[1])
         self.jtree.bind("<Delete>", lambda e: self.run_action("remove"))
-        status = tk.Frame(c, bg=BG); status.pack(fill="x", pady=(8, 0))
+        status = tk.Frame(c, bg=BG); status.pack(fill="x", pady=(0, 0))
         self.jsel = tk.Label(status, text="", bg=BG, fg=MUTED, font=self.f_small, anchor="w"); self.jsel.pack(side="left")
         self.jcount = tk.Label(status, text="", bg=BG, fg=MUTED, font=self.f_small); self.jcount.pack(side="right")
-        self.jprog = ttk.Progressbar(c, mode="determinate", value=0, style="Horizontal.TProgressbar"); self.jprog.pack(fill="x", pady=(8, 10))
+        self.jprog = ttk.Progressbar(c, mode="determinate", value=0, style="Horizontal.TProgressbar"); self.jprog.pack(fill="x", pady=(GAP, GAP))
         self.jlog = self.logbox(c, height=6)
         self.jcands = []; self.jrows = {}; self.jbusy = False; self.jstab_ctx = {}
         self.thumb_small = {}; self.thumb_big = {}; self.thumb_path = {}; self.jiid = {}; self.thumbing = False
@@ -653,8 +689,7 @@ class App(tk.Tk):
             ctx["models"] = self._models_for(sel)
             chars = {c.get("character") for c in sel}
             ctx["presets"] = wardrobe.presets(next(iter(chars)) if len(chars) == 1 else None)
-        m = tk.Menu(self, tearoff=False, bg=CARD2, fg=TEXT, activebackground=ACCENT_LO, activeforeground=TEXT,
-                    disabledforeground=FAINT)
+        m = self.menu(self)
         self._build_menu(m, costume_menu.menu(sel, self.jgame.get(), ctx))
         x, y = (e.x_root, e.y_root) if getattr(e, "num", None) in (1, 3) else (self.jtree.winfo_rootx() + 40, self.jtree.winfo_rooty() + 40)
         m.tk_popup(x, y)
@@ -668,7 +703,7 @@ class App(tk.Tk):
                 m.add_command(label=label, command=lambda k=key: self.run_action(k), state="normal" if ok else "disabled")
             else:
                 _, label, sub, ok = e
-                sm = tk.Menu(m, tearoff=False, bg=CARD2, fg=TEXT, activebackground=ACCENT_LO, activeforeground=TEXT, disabledforeground=FAINT)
+                sm = self.menu(m)
                 self._build_menu(sm, sub)
                 m.add_cascade(label=label, menu=sm, state="normal" if ok else "disabled")
 
@@ -875,23 +910,21 @@ class App(tk.Tk):
 
     def dialog(self, title, fields, ok_text):
         """A small form. fields: [(key, label, initial, choices or None)]; returns {key: value} or None."""
-        w = tk.Toplevel(self, bg=CARD); w.title(APP); w.transient(self); w.grab_set(); w.resizable(False, False)
-        tk.Label(w, text=title, bg=CARD, fg=TEXT, font=self.f_card, anchor="w").pack(fill="x", padx=18, pady=(16, 6))
-        f = ttk.Frame(w, style="Card.TFrame"); f.pack(fill="x", padx=18)
+        w = tk.Toplevel(self, bg=CARD); w.title(APP); w.transient(self); w.resizable(False, False)
+        tk.Label(w, text=title, bg=CARD, fg=TEXT, font=self.f_card, anchor="w").pack(fill="x", padx=20, pady=(20, 4))
+        f = ttk.Frame(w, style="Card.TFrame"); f.pack(fill="x", padx=20)
         vars_ = {}
         for r, (k, label, init, choices) in enumerate(fields):
-            ttk.Label(f, text=label, style="Field.TLabel").grid(row=2 * r, column=0, sticky="w", pady=(8, 2))
+            ttk.Label(f, text=label, style="Field.TLabel").grid(row=2 * r, column=0, sticky="w", pady=(12, 4))
             v = tk.StringVar(value=init); vars_[k] = v
             wdg = ttk.Combobox(f, textvariable=v, values=choices, state="readonly", width=44) if choices else ttk.Entry(f, textvariable=v, width=46)
             wdg.grid(row=2 * r + 1, column=0, sticky="ew")
         got = {}
         def ok(e=None):
             got.update({k: v.get().strip() for k, v in vars_.items()}); w.destroy()
-        b = tk.Frame(w, bg=CARD); b.pack(fill="x", padx=18, pady=16)
-        ttk.Button(b, text=ok_text, style="Accent.TButton", command=ok).pack(side="left")
-        ttk.Button(b, text="Cancel", style="Ghost.TButton", command=w.destroy).pack(side="left", padx=8)
+        self.buttons(w, (ok_text, "Accent.TButton", ok), ("Cancel", "Ghost.TButton", w.destroy))
         w.bind("<Return>", ok); w.bind("<Escape>", lambda e: w.destroy())
-        self.wait_window(w)
+        self._modal(w)
         return got or None
 
     def do_to_remake(self, c):
@@ -927,29 +960,36 @@ class App(tk.Tk):
 
     def choose(self, question, options, ok_text="OK"):
         """A small modal list; returns the picked option or None."""
-        w = tk.Toplevel(self, bg=CARD); w.title(APP); w.transient(self); w.grab_set(); w.geometry("620x380")
-        tk.Label(w, text=question, bg=CARD, fg=TEXT, font=self.f_label, wraplength=580, justify="left").pack(anchor="w", padx=16, pady=(14, 8))
-        lb = tk.Listbox(w, bg=CARD2, fg=TEXT, selectbackground=ACCENT_LO, relief="flat", highlightthickness=0, font=self.f_body)
-        for o in options: lb.insert("end", o)
-        lb.pack(fill="both", expand=True, padx=16); lb.selection_set(0)
+        w = tk.Toplevel(self, bg=CARD); w.title(APP); w.transient(self); w.geometry("600x320"); w.minsize(480, 260)
         got = {}
         def ok(e=None):
             s = lb.curselection()
             if s: got["v"] = options[s[0]]
             w.destroy()
-        lb.bind("<Double-1>", ok)
-        b = tk.Frame(w, bg=CARD); b.pack(fill="x", padx=16, pady=12)
-        ttk.Button(b, text=ok_text, style="Accent.TButton", command=ok).pack(side="left")
-        ttk.Button(b, text="Cancel", style="Ghost.TButton", command=w.destroy).pack(side="left", padx=8)
-        self.wait_window(w)
+        self.buttons(w, (ok_text, "Accent.TButton", ok), ("Cancel", "Ghost.TButton", w.destroy))
+        tk.Label(w, text=question, bg=CARD, fg=TEXT, font=self.f_card, wraplength=580, justify="left").pack(anchor="w", padx=20, pady=(20, 12))
+        lb = tk.Listbox(w, bg=CARD2, fg=TEXT, selectbackground=ACCENT_LO, selectforeground=TEXT, relief="flat", highlightthickness=1,
+                        highlightbackground=LINE, highlightcolor=ACCENT, borderwidth=0, font=self.f_body, activestyle="none")
+        for o in options: lb.insert("end", "  " + o)
+        lb.pack(fill="both", expand=True, padx=20); lb.selection_set(0); lb.focus_set()
+        lb.bind("<Double-1>", ok); w.bind("<Return>", ok); w.bind("<Escape>", lambda e: w.destroy())
+        self._modal(w)
         return got.get("v")
+
+    def _modal(self, w):
+        """Centre a dialog on the window, make it modal and wait for it to close."""
+        w.update_idletasks()
+        x = self.winfo_rootx() + (self.winfo_width() - w.winfo_reqwidth()) // 2
+        y = self.winfo_rooty() + (self.winfo_height() - w.winfo_reqheight()) // 3
+        w.geometry(f"+{max(0, x)}+{max(0, y)}")
+        w.grab_set(); self.wait_window(w)
 
     # ------------------------------------------------------------ setup
     def page_setup(self):
         c = self.page("setup", "Setup", "Set up installs everything Wardrobe VII can by itself. Each game mod listed below is only "
                                         "needed for the feature it sits under.")
         left = tk.Frame(c, bg=BG); left.pack(side="left", fill="both", expand=True)
-        right = tk.Frame(c, bg=BG, width=440); right.pack(side="left", fill="y", padx=(16, 0)); right.pack_propagate(False)
+        right = tk.Frame(c, bg=BG, width=470); right.pack(side="left", fill="y", padx=(SECTION, 0)); right.pack_propagate(False)
         st = wardrobe.settings()
         g = self.card(left, "Games")
         self.rebirth_dir = tk.StringVar(value=st.get("rebirth") or wardrobe.GAME)
@@ -958,18 +998,19 @@ class App(tk.Tk):
                        ttk.Button(g, text="Browse…", style="Small.Ghost.TButton", command=lambda: self.browse_game(self.rebirth_dir, "rebirth")))
         self.field(g, r, "FINAL FANTASY VII REMAKE INTERGRADE (optional)", ttk.Entry(g, textvariable=self.remake_dir),
                    ttk.Button(g, text="Browse…", style="Small.Ghost.TButton", command=lambda: self.browse_game(self.remake_dir, "remake")))
-        self.reqcard = self.card(left, "What each feature needs", fill="both", expand=True)
-        bar = tk.Frame(left, bg=BG); bar.pack(fill="x", pady=(12, 0))
-        self.dgo = ttk.Button(bar, text="Set up", style="Accent.TButton", command=self.do_setup); self.dgo.pack(side="left")
-        ttk.Button(bar, text="Check again", style="Ghost.TButton", command=self.fill_setup).pack(side="left", padx=8)
-        self.dprog = ttk.Progressbar(left, mode="determinate", value=0, style="Horizontal.TProgressbar"); self.dprog.pack(fill="x", pady=(12, 0))
+        self.dprog = ttk.Progressbar(left, mode="determinate", value=0, style="Horizontal.TProgressbar"); self.dprog.pack(side="bottom", fill="x")
+        req = self.card(left, "What each feature needs", fill="both", expand=True, pady=(0, GAP))
+        self.dgo = ttk.Button(req.head, text="Set up", style="Accent.TButton", command=self.do_setup); self.dgo.pack(side="right")
+        ttk.Button(req.head, text="Check again", style="Ghost.TButton", command=self.fill_setup).pack(side="right", padx=(0, GAP))
+        self.reqcard = self.scrolled(req); self._req_wrap = []
+        self.reqcard.bind("<Configure>", lambda e: [l.configure(wraplength=max(200, e.width - 56)) for l in self._req_wrap if l.winfo_exists()], add="+")
 
         sc = self.card(right, "Storage", "Space Wardrobe VII uses on this PC.", wrap=400)
         self.storage_rows = tk.Frame(sc, bg=CARD); self.storage_rows.pack(fill="x")
         pc = self.card(right, "Body presets", "Three presets for women and three for men. Right-click a costume, Body preset, to use one.", wrap=400)
         self.preset_note = ttk.Label(pc, style="Muted.TLabel", wraplength=400, justify="left"); self.preset_note.pack(anchor="w")
         self.preset_go = ttk.Button(pc, text="Use only these six in BodySliders…", style="Small.Ghost.TButton", command=self.do_replace_presets)
-        self.preset_go.pack(anchor="w", pady=(8, 0))
+        self.preset_go.pack(anchor="w", pady=(12, 0))
         self.slog = self.logbox(right, height=6)
         self._setup_filled = False
 
@@ -988,10 +1029,12 @@ class App(tk.Tk):
             for w in self.reqcard.winfo_children(): w.destroy()
             if isinstance(comps, Exception):
                 tk.Label(self.reqcard, text=f"Could not check: {comps}", bg=CARD, fg=ERR).pack(anchor="w"); return
+            first = True
             for feature, title in wardrobe.FEATURES:
                 rows = [x for x in comps if x["feature"] == feature]
                 if not rows: continue
-                tk.Label(self.reqcard, text=title.upper(), bg=CARD, fg=FAINT, font=(self.f_small[0], 8, "bold"), anchor="w").pack(fill="x", pady=(10, 2))
+                tk.Label(self.reqcard, text=title.upper(), bg=CARD, fg=FAINT, font=self.f_caps, anchor="w").pack(fill="x", pady=(0 if first else SECTION, 4))
+                first = False
                 for x in rows: self._req_row(x)
             self.health()
         self.bg(wardrobe.components, show)
@@ -1008,18 +1051,19 @@ class App(tk.Tk):
             self.preset_note["text"] = f"Could not read the presets: {e}"
 
     def _req_row(self, x):
-        row = tk.Frame(self.reqcard, bg=CARD); row.pack(fill="x", pady=3)
+        row = tk.Frame(self.reqcard, bg=CARD); row.pack(fill="x", pady=4)
         ok, opt = x["ok"], x["optional"]
         tk.Label(row, text="✓" if ok else "–" if opt else "!", width=2, bg=ACCENT_LO if ok else CARD2 if opt else "#48371d",
-                 fg=ACCENT_HI if ok else MUTED if opt else WARN, font=self.f_label).pack(side="left", anchor="n", padx=(0, 12), ipady=1)
+                 fg=ACCENT_HI if ok else MUTED if opt else WARN, font=self.f_label).pack(side="left", anchor="n", padx=(0, 12), pady=(2, 0), ipady=1)
         tx = tk.Frame(row, bg=CARD); tx.pack(side="left", fill="x", expand=True)
         tk.Label(tx, text=x["name"], bg=CARD, fg=TEXT, font=self.f_label, anchor="w").pack(fill="x")
         line = tk.Frame(tx, bg=CARD); line.pack(fill="x")
-        tk.Label(line, text=x["detail"] if ok else x["fix"], bg=CARD, fg=MUTED if ok or opt else WARN, font=self.f_small,
-                 anchor="w", justify="left", wraplength=560).pack(side="left")
+        d = tk.Label(line, text=x["detail"] if ok else x["fix"], bg=CARD, fg=MUTED if ok or opt else WARN, font=self.f_small,
+                     anchor="w", justify="left", wraplength=max(200, self.reqcard.winfo_width() - 56))
+        d.pack(anchor="w"); self._req_wrap.append(d)
         if x["url"] and not ok:
             l = tk.Label(line, text="Nexus Mods page", bg=CARD, fg=INFO, font=self.f_small, cursor="hand2")
-            l.pack(side="left", padx=(8, 0)); l.bind("<Button-1>", lambda e, u=x["url"]: __import__("webbrowser").open(u))
+            l.pack(anchor="w", pady=(2, 0)); l.bind("<Button-1>", lambda e, u=x["url"]: __import__("webbrowser").open(u))
 
     def fill_storage(self):
         def read():
@@ -1038,15 +1082,18 @@ class App(tk.Tk):
             for w in self.storage_rows.winfo_children(): w.destroy()
             if isinstance(rows, Exception):
                 tk.Label(self.storage_rows, text=f"Could not read: {rows}", bg=CARD, fg=ERR, font=self.f_small).pack(anchor="w"); return
-            for key, label, size, note in rows:
-                r = tk.Frame(self.storage_rows, bg=CARD); r.pack(fill="x", pady=(6, 0))
-                tk.Label(r, text=label, bg=CARD, fg=TEXT, font=self.f_label, anchor="w").pack(side="left")
-                ttk.Button(r, text="Clear…", style="Small.Ghost.TButton", state="normal" if size else "disabled",
-                           command=lambda k=key: self.do_clear(k)).pack(side="right")
-                tk.Label(r, text=self.format_size(size), bg=CARD, fg=ACCENT_HI if size else FAINT, font=self.f_small).pack(side="right", padx=8)
+            g = self.storage_rows; g.columnconfigure(0, weight=1)
+            for i, (key, label, size, note) in enumerate(rows):
+                r = 2 * i; top = 0 if i == 0 else GAP
+                tk.Label(g, text=label, bg=CARD, fg=TEXT, font=self.f_label, anchor="w").grid(row=r, column=0, sticky="w", pady=(top, 0))
+                tk.Label(g, text=self.format_size(size), bg=CARD, fg=ACCENT_HI if size else FAINT, font=self.f_small, width=8,
+                         anchor="e").grid(row=r, column=1, sticky="e", padx=(GAP, GAP), pady=(top, 0))
                 if key == "backups":
-                    ttk.Button(r, text="Open", style="Small.Ghost.TButton", command=lambda: self.open_dir(wardrobe.BACKUPS)).pack(side="right")
-                if note: tk.Label(self.storage_rows, text=note, bg=CARD, fg=MUTED, font=self.f_small, anchor="w").pack(fill="x")
+                    ttk.Button(g, text="Open", style="Small.Ghost.TButton", command=lambda: self.open_dir(wardrobe.BACKUPS)).grid(
+                        row=r, column=2, sticky="ew", padx=(0, GAP), pady=(top, 0))
+                ttk.Button(g, text="Clear…", style="Small.Ghost.TButton", state="normal" if size else "disabled",
+                           command=lambda k=key: self.do_clear(k)).grid(row=r, column=3, sticky="ew", pady=(top, 0))
+                if note: tk.Label(g, text=note, bg=CARD, fg=MUTED, font=self.f_small, anchor="w").grid(row=r + 1, column=0, columnspan=4, sticky="w")
         self.bg(read, show)
 
     def format_size(self, size):
@@ -1095,25 +1142,56 @@ class App(tk.Tk):
         c = self.page("help", "Help", "Every option, the requirements, and what to do when something looks wrong.")
         body = self.card(c, fill="both", expand=True)
         t = tk.Text(body, wrap="word", font=self.f_body, bg=CARD, fg=TEXT, relief="flat", highlightthickness=0, borderwidth=0,
-                    padx=10, pady=4, spacing1=2, spacing3=2)
+                    padx=12, pady=4, spacing1=0, spacing3=0, cursor="arrow")
         sb = ttk.Scrollbar(body, command=t.yview, style="Vertical.TScrollbar"); t["yscrollcommand"] = sb.set
         sb.pack(side="right", fill="y"); t.pack(side="left", fill="both", expand=True)
-        t.tag_configure("h1", font=(self.f_title[0], 16), spacing3=8, foreground=TEXT)
-        t.tag_configure("h2", font=(self.f_card[0], 13), spacing1=16, spacing3=6, foreground=ACCENT)
-        t.tag_configure("code", font=self.f_mono, background=CARD2, foreground=TEXT, lmargin1=14, lmargin2=14)
-        t.tag_configure("li", lmargin1=10, lmargin2=26)
-        try: lines = open(wardrobe.HELP, encoding="utf-8").read().splitlines()
-        except OSError: lines = [f"HELP.md not found at {wardrobe.HELP}"]
-        code = False
-        for ln in lines:
-            if ln.startswith("```"): code = not code; continue
-            if code: t.insert("end", ln + "\n", "code")
-            elif ln.startswith("# "): t.insert("end", ln[2:] + "\n", "h1")
-            elif ln.startswith("## "): t.insert("end", ln[3:] + "\n", "h2")
-            elif ln.startswith(("- ", "1. ", "2. ", "3. ", "4. ", "5. ", "6. ")):
-                t.insert("end", ("•  " + ln[2:] if ln.startswith("- ") else ln).replace("`", "").replace("**", "") + "\n", "li")
-            else: t.insert("end", ln.replace("`", "").replace("**", "") + "\n")
+        self.render_markdown(t, wardrobe.HELP)
         t["state"] = "disabled"
+
+    def render_markdown(self, t, path):
+        """Show the help file's Markdown: headings, paragraphs, lists, tables, code, **bold** and `code`."""
+        fam = self.f_body[0]
+        t.tag_configure("h1", font=(self.f_title[0], 18, self.f_title[2]), spacing3=10)
+        t.tag_configure("h2", font=(self.f_card[0], 14, self.f_card[2]), foreground=ACCENT, spacing1=20, spacing3=8)
+        t.tag_configure("h3", font=self.f_card, spacing1=14, spacing3=6)
+        t.tag_configure("p", spacing3=10, lmargin1=0, lmargin2=0)
+        t.tag_configure("li", lmargin1=12, lmargin2=30, tabs=(30,), spacing3=4)
+        t.tag_configure("tr", lmargin1=12, lmargin2=232, tabs=(232,), spacing1=4, spacing3=4)
+        t.tag_configure("th", foreground=MUTED, font=self.f_label)
+        t.tag_configure("rule", font=(fam, 2), background=LINE, lmargin1=12)
+        t.tag_configure("b", font=self.f_label)
+        t.tag_configure("code", font=self.f_mono, background=CARD2)
+        t.tag_configure("gap", font=(fam, 4))
+        t.tag_configure("pre", font=self.f_mono, background=CARD2, lmargin1=12, lmargin2=12)
+        def inline(text, *tags):
+            for i, part in enumerate(re.split(r"(\*\*[^*]+\*\*|`[^`]+`)", text)):
+                if part.startswith("**") and part.endswith("**") and len(part) > 4: t.insert("end", part[2:-2], tags + ("b",))
+                elif part.startswith("`") and part.endswith("`") and len(part) > 2: t.insert("end", part[1:-1], tags + ("code",))
+                elif part: t.insert("end", part, tags)
+        try: lines = open(path, encoding="utf-8").read().splitlines()
+        except OSError: lines = [f"The help file was not found at {path}."]
+        pre, last_tr, last_li = False, False, False
+        for ln in lines:
+            if ln.startswith("```"): pre = not pre; continue
+            if pre: t.insert("end", "  " + ln + "\n", "pre"); continue
+            if ln.startswith("|"):
+                cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+                if all(re.fullmatch(r":?-{3,}:?", c) for c in cells): continue
+                head = not last_tr
+                inline(cells[0], "tr", "th" if head else "b")
+                for c in cells[1:]: t.insert("end", "\t", "tr"); inline(c, "tr", *(("th",) if head else ()))
+                t.insert("end", "\n", "tr")
+                if head: t.insert("end", "\n", "rule")
+                last_tr = True; continue
+            if not ln.strip(): continue
+            m = re.match(r"\s*(?:([-*])|(\d+)\.) (.*)", ln)
+            if (last_tr or last_li) and not m: t.insert("end", "\n", "gap")
+            last_tr, last_li = False, bool(m)
+            h = re.match(r"(#{1,3}) (.*)", ln)
+            if h and h.group(1) == "#": continue                   # the page already shows the title
+            if h: inline(h.group(2), f"h{len(h.group(1))}"); t.insert("end", "\n", f"h{len(h.group(1))}"); continue
+            if m: inline(("•" if m.group(1) else m.group(2) + ".") + "\t" + m.group(3), "li"); t.insert("end", "\n", "li"); continue
+            inline(ln.strip(), "p"); t.insert("end", "\n", "p")
 
 
 def main():

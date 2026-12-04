@@ -9,7 +9,7 @@ STDLIB = ["argparse", "base64", "concurrent.futures", "contextlib", "copy", "cty
           "glob", "hashlib", "io", "json", "math", "queue", "shutil", "struct", "subprocess", "tempfile",
           "threading", "time", "traceback", "urllib.request", "winreg", "zipfile", "zlib"]
 
-a = Analysis([os.path.join(SRC, "launcher.py")], pathex=[SRC], hiddenimports=STDLIB,
+a = Analysis([os.path.join(SRC, "launcher.py")], pathex=[SRC], hiddenimports=STDLIB + ["crashguard", "loadguard"],
              excludes=["matplotlib", "PIL", "pytest"])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="WardrobeVII", console=False, upx=False)

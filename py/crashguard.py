@@ -13,10 +13,12 @@ guard leaves everything alone and logs why.
 It also applies the weapon-swap / asset-load crash fix in loadguard.py (a null export read at
 +794ec4 while a package finishes loading), from the same process.
 
-How it runs: a tiny UE4SS Lua mod (Mods/CrashGuard) starts `WardrobeVII.exe crashguard`
-when the game starts. The guard waits for ff7rebirth_.exe, applies the fix and exits.
+How it runs: a tiny UE4SS Lua mod (Mods/CrashGuard) starts `WardrobeVII.exe crashguard` once
+when the game starts. That one short-lived process applies both fixes and exits; nothing else is
+started. Setup rewrites a main.lua that differs from this (for example a hand-added second launch).
 """
 import ctypes, os, sys, time, shutil, re
+import loadguard
 
 EXE = "ff7rebirth_.exe"
 FUNC = 0x8af618
@@ -148,7 +150,6 @@ def run(logfile=None, wait=180):
         if pid:
             log(f"game pid {pid}: costume-change crash fix {patch_process(pid, log)}")
             try:
-                import loadguard
                 r = loadguard.patch_process(pid)
             except Exception as e:
                 r = f"error: {e!r}"

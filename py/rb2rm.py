@@ -37,36 +37,15 @@ REBIRTH_CACHE = os.environ.get("WARDROBE_REBIRTH_CACHE", os.path.join(wardrobe.R
 MOUNT = "../../../End/Content/GameContents/"
 CAP = 4096
 GAP, PAD = 8, 4
-SUF_RB = re.compile(r"_(NB|Br|Mr|Mg|Mb|C|N|O|A)$", re.I)
+MAX_REPEAT = 4.0     # a part's texture may tile this many times before its UVs are clamped
 SUF_RM = re.compile(r"_(NB|B|M|C|N|O|A)$")
-CANON = {s.lower(): s for s in ("NB", "Br", "Mr", "Mg", "Mb", "C", "N", "O", "A")}
-# Textures exported from Substance Painter, Blender and similar tools are named by what they
-# hold ("Jacket_Base_Color_-_4096px", "Coat_Roughness", "BeltNormal_DX") instead of by
-# the game's map suffixes. Metallic goes to Mr and roughness to Mg, as in the game's maps.
-SIZE_TAIL = re.compile(r"([_\-\s.]*(\d{3,5}(px)?|[1248]k))+$", re.I)
-KEYWORDS = (
-    (re.compile(r"[_\-\s]*(base[_\-\s]*colou?r|albedo|diffuse|basecol|colou?r|diff|alb|bc|d)$", re.I), "C"),
-    (re.compile(r"[_\-\s]*(normal([_\-\s]*(map|gl|dx|opengl|directx))?|nrm|nor|nml)$", re.I), "N"),
-    (re.compile(r"[_\-\s]*(roughness|rough|rgh)$", re.I), "Mg"),
-    (re.compile(r"[_\-\s]*(metallic|metalness|metal|mtl)$", re.I), "Mr"),
-    (re.compile(r"[_\-\s]*(alpha|opacity|mask|transparency)$", re.I), "A"),
-    (re.compile(r"[_\-\s]*(ambient[_\-\s]*occlusion|occlusion|ao)$", re.I), "O"),
-)
-
-
-def classify_texture(leaf):
-    """(stem, map) for a texture name, or None when the name says nothing about its map."""
-    m = SUF_RB.search(leaf)
-    if m: return leaf[:m.start()].lower(), CANON[m.group(1).lower()]
-    base = SIZE_TAIL.sub("", leaf)
-    for rx, k in KEYWORDS:
-        m = rx.search(base)
-        # a bare one-letter keyword ("D") needs a separator in front of it
-        if m and (len(m.group(1)) > 2 or m.group(0)[:1] in "_- "):
-            return base[:m.start()].lower(), k
-    return None
+# Texture names and their maps (game suffixes, painting-tool names, unnamed): see texroles.py
+from pkgnames import package_name
+from texroles import SUF_RB, CANON, SIZE_TAIL, KEYWORDS, classify_name as classify_texture, fill_unnamed
 FIXED = ("Eye", "Eyelash", "Eyebrow", "Mouth", "Hair", "Head", "Skin")
-GAME_REF = re.compile(rb"/Game/(Character/Player/[A-Za-z0-9_]+)/(?:Material|Texture)s?/[A-Za-z0-9_/]+")
+# Base-game folders a mod borrows from: player outfits, NPCs (NP####), shared parts (Common/Mouth)
+GAME_REF = re.compile(rb"/Game/(Character/[A-Za-z]+/[A-Za-z0-9_]+)/(?:Material|Texture)s?/[A-Za-z0-9_/]+")
+GAME_FOLDER = re.compile(r"/Game/(Character/[A-Za-z]+/[A-Za-z0-9_]+)/")
 
 
 # ------------------------------------------------------------------ the Rebirth cache
@@ -79,13 +58,14 @@ def _cache_dir(folder):
 
 
 def rebirth_cache_info():
-    """{"Character/Player/<folder>": (files, bytes)} for every outfit folder cached."""
+    """{"Character/<kind>/<folder>": (files, bytes)} for every outfit, NPC or shared folder cached."""
     out = {}
-    base = os.path.join(REBIRTH_CACHE, "End", "Content", "Character", "Player")
-    for d in sorted(glob.glob(os.path.join(base, "*"))):
+    base = os.path.join(REBIRTH_CACHE, "End", "Content", "Character")
+    for d in sorted(glob.glob(os.path.join(base, "*", "*"))):
         if not os.path.isdir(d): continue
         fs = [os.path.join(r, f) for r, _, n in os.walk(d) for f in n]
-        if fs: out["Character/Player/" + os.path.basename(d)] = (len(fs), sum(os.path.getsize(f) for f in fs))
+        kind = os.path.basename(os.path.dirname(d))
+        if fs: out[f"Character/{kind}/" + os.path.basename(d)] = (len(fs), sum(os.path.getsize(f) for f in fs))
     return out
 
 
@@ -149,26 +129,81 @@ def rebirth_cache_needs(source, log=lambda s: None):
     return dict(folders={f: f in have for f in need}, refs=sum(need.values()), format=mf.combine(fmts))
 
 
+# ------------------------------------------------------------------ other installed mods
+_INDEX = {}
+
+
+def installed_roots():
+    """Where Rebirth mods are installed: End\\Mods (DressCode) and Content\\Paks\\~mods."""
+    g = getattr(wardrobe, "GAME", None)
+    if not g: return []
+    roots = [os.path.join(g, "End", "Mods"), os.path.join(g, "End", "Content", "Paks", "~mods")]
+    return [r for r in roots if os.path.isdir(r)]
+
+
+def package_index(roots):
+    """{package name (lower case): [utoc]} for every container under roots. Only the
+    containers' directory indexes are read, so this is quick; it is kept for the session."""
+    key = tuple(os.path.normcase(os.path.abspath(r)) for r in roots)
+    if key in _INDEX: return _INDEX[key]
+    idx = {}
+    for r in roots:
+        for u in glob.glob(os.path.join(r, "**", "*.utoc"), recursive=True):
+            try: toc = iostore.Toc(u)
+            except Exception: continue
+            try:
+                for p in toc.paths.values():
+                    n = package_name(toc.mount, p)
+                    if n: idx.setdefault(n.lower(), []).append(u)
+            finally:
+                toc.close()
+    _INDEX[key] = idx
+    return idx
+
+
 # ------------------------------------------------------------------ the Rebirth side
 class Source:
     """Every package of the mod's containers, plus base-game /Game packages from the Rebirth cache."""
 
-    def __init__(self, utocs, log=print):
+    def __init__(self, utocs, log=print, installed=None):
+        """installed: folders of other installed mods to borrow missing packages from (a costume
+        can use a material or skin another mod ships, such as a shared nude-skin mod).
+        None means the Rebirth install's End\\Mods and ~mods; () turns it off."""
         self.log = log; self.by = {}; self.tocs = []; self.tried = set(); self.images = {}
-        for u in utocs:
-            toc = iostore.Toc(u); pk = rename.read_packages(toc)
-            T = dict(toc=toc, pk=pk, meta=conheader.store_meta(toc, pk), res=matpack.object_resolver(toc), path=u)
-            T["bulk"] = {}
-            for i in range(toc.n):
-                cid = bytes(toc.chunk_ids[i])
-                if cid[11] in (3, 4): T["bulk"][(int.from_bytes(cid[:8], "little"), cid[11])] = i
-            self.tocs.append(T)
-            for pid, p in pk.items(): self.by.setdefault(p["name"].lower(), (T, pid))
+        self.own = {os.path.normcase(os.path.abspath(u)) for u in utocs}
+        self.installed = installed_roots() if installed is None else list(installed)
+        self.borrowed = []
+        for u in utocs: self._add(u)
+
+    def _add(self, u):
+        toc = iostore.Toc(u); pk = rename.read_packages(toc)
+        T = dict(toc=toc, pk=pk, meta=conheader.store_meta(toc, pk), res=matpack.object_resolver(toc), path=u)
+        T["bulk"] = {}
+        for i in range(toc.n):
+            cid = bytes(toc.chunk_ids[i])
+            if cid[11] in (3, 4): T["bulk"][(int.from_bytes(cid[:8], "little"), cid[11])] = i
+        self.tocs.append(T)
+        for pid, p in pk.items(): self.by.setdefault(p["name"].lower(), (T, pid))
+
+    def _from_installed(self, name):
+        """Load the installed mod container that holds package `name`, if any. -> hit or None"""
+        if not self.installed: return None
+        for u in package_index(self.installed).get(name.lower(), ()):
+            if os.path.normcase(os.path.abspath(u)) in self.own or u in self.tried: continue
+            self.tried.add(u)
+            try: self._add(u)
+            except Exception as e:
+                self.log(f"  could not read {u} ({e})"); continue
+            self.borrowed.append(u)
+            self.log(f"  {name.rsplit('/', 1)[-1]} comes from another installed mod: {os.path.basename(u)}")
+            hit = self.by.get(name.lower())
+            if hit: return hit
+        return None
 
     def _game_file(self, name, ext):
         f = os.path.join(REBIRTH_CACHE, "End", "Content", *name[len("/Game/"):].split("/")) + ext
         if not os.path.isfile(f) and ext == ".uasset":
-            m = re.match(r"/Game/(Character/Player/[^/]+)/", name)
+            m = GAME_FOLDER.match(name)
             if m and m.group(1) not in self.tried:
                 self.tried.add(m.group(1))
                 self.log(f"  {m.group(1)} is not in the Rebirth cache yet; reading it from your Rebirth install (once)")
@@ -178,29 +213,40 @@ class Source:
 
     def raw(self, name):
         hit = self.by.get(name.lower())
-        if hit:
-            T, pid = hit; return T["toc"].read(T["pk"][pid]["chunk"])
-        if name.startswith("/Game/"):
+        if not hit and name.startswith("/Game/"):
             f = self._game_file(name, ".uasset")
             if f: return open(f, "rb").read()
+        hit = hit or self._from_installed(name)
+        if hit:
+            T, pid = hit; return T["toc"].read(T["pk"][pid]["chunk"])
         return None
 
     def bulk(self, name, optional=False):
         hit = self.by.get(name.lower())
+        if not hit and name.startswith("/Game/"):
+            f = self._game_file(name, ".uptnl" if optional else ".ubulk")
+            if f: return open(f, "rb").read()
+            if self._game_file(name, ".uasset"): return None    # the game's own texture, no bulk of that kind
+        hit = hit or self._from_installed(name)
         if hit:
             T, pid = hit; i = T["bulk"].get((pid, 4 if optional else 3))
             return None if i is None else T["toc"].read(i)
-        if name.startswith("/Game/"):
-            f = self._game_file(name, ".uptnl" if optional else ".ubulk")
-            if f: return open(f, "rb").read()
         return None
 
     def texture_size(self, name):
+        t = self._tex(name)
+        return (t["width"], t["height"]) if t else None
+
+    def texture_format(self, name):
+        """The pixel format ("PF_BC5" ...) of a texture, or None when name is not a readable texture."""
+        t = self._tex(name)
+        return t["format"] if t else None
+
+    def _tex(self, name):
         raw = self.raw(name)
         if raw is None: return None
-        try: t = tex.parse(raw)
-        except ValueError: return None
-        return t["width"], t["height"]
+        try: return tex.parse(raw)
+        except Exception: return None
 
     def image(self, name):
         """The largest mip (at most CAP) that is actually present, decoded to RGBA uint8."""
@@ -244,12 +290,15 @@ def mi_info(src, path):
         T, pid = hit
         names += [T["pk"][d]["name"] for d in T["meta"].get(pid, ((), (), ()))[2] if d in T["pk"]]
     info["rmi"] = next((n for n in names if "/Renderer/MaterialInstance/" in n), "")
-    stems = {}; own = {}
+    stems = {}; own = {}; unnamed = []
     for n in names:
         if n.startswith(("/Game/Renderer/", "/Engine/", "/Script/")) or n.lower() == path.lower(): continue
         lf = n.rsplit("/", 1)[-1]
-        c = None if lf.startswith("Common_") else classify_texture(lf)
-        if not c: continue
+        if lf.startswith("Common_"): continue
+        c = classify_texture(lf)
+        if not c:
+            if n not in unnamed: unnamed.append(n)
+            continue
         stems.setdefault(c[0], {}).setdefault(c[1], n)
         # a texture packed in the mod itself beats one borrowed from the game
         own[c[0]] = own.get(c[0], 0) + (n.lower() in src.by)
@@ -264,6 +313,10 @@ def mi_info(src, path):
         if not i: first_game_named = game_named
         for k, v in stems[st].items(): info["tex"].setdefault(k, v)
     info["painted"] = bool(order) and not first_game_named
+    # Textures named after what they show ("body", "cow_fix") carry no map suffix: place them
+    # by pixel format so a costume whose names say nothing still keeps its pictures.
+    if unnamed and ("C" not in info["tex"] or "N" not in info["tex"]):
+        info["tex"], info["notes"] = fill_unnamed(info["tex"], unnamed, src.texture_format, lambda n: n.lower() in src.by)
     return info
 
 
@@ -309,6 +362,9 @@ def mesh_payload(raw):
     return z, modmesh.parse(pay)
 
 
+VARIANT = re.compile(r"_(Condition|Wet|Dirty)\d*$", re.I)
+
+
 def find_mesh(src, want=None, log=print):
     """(package name, zen, parsed mesh, raw) of the costume's skeletal mesh."""
     cands = []
@@ -331,10 +387,12 @@ def find_mesh(src, want=None, log=print):
         if raw is None or b"SkeletalMesh" not in raw[:100000]: continue
         try: z, m = mesh_payload(raw)
         except Exception: continue
-        if best is None or len(m["pos"]) > len(best[2]["pos"]): best = (name, z, m, raw)
+        # the costume itself, not its dirty/wet look (those swap every material for a shared overlay)
+        rank = (not VARIANT.search(name), len(m["pos"]))
+        if best is None or rank > best[4]: best = (name, z, m, raw, rank)
     if best is None:
         raise WardrobeError("no skeletal mesh this tool can read was found in the mod" + (f" matching {want!r}" if want else ""))
-    return best
+    return best[:4]
 
 
 # ------------------------------------------------------------------ the Remake side
@@ -531,6 +589,91 @@ def cell_pixels(src, cell, suf, region, rect, pad):
     return None
 
 
+# ------------------------------------------------------------------ checks
+SMALL_PART = 0.02     # parts under 2% of the triangles (stubs, lashes) may stay untextured
+NO_ATLAS = ("Mouth",) # Remake keeps the shared mouth textures
+
+
+def untextured_parts(parts):
+    """Visible parts whose textures were not found: they would come out as a flat colour."""
+    total = sum(p["tris"] for p in parts) or 1
+    return [p for p in parts if not p["tex"] and p["role"] not in NO_ATLAS and p["tris"] >= SMALL_PART * total]
+
+
+def read_parts(src, raw, rb, z):
+    """One dict per mesh material: slot, material path, role, textures found, triangles."""
+    res = {}
+    for T in src.tocs: res.update(T["res"])
+    mslots = matpack.material_slots(raw)
+    snames = inject.slot_names(rb, z.names)
+    parts = []
+    for i in range(len(rb["materials"])):
+        path = None
+        if i < len(mslots):
+            r = res.get(mslots[i][1])
+            if r: path = r[0]
+        info = mi_info(src, path) if path else dict(path=None, leaf=snames[i] if i < len(snames) else f"mat{i}", rmi="", tex={})
+        info["slot"] = snames[i] if i < len(snames) else info["leaf"]
+        info["role"] = role_of(info["leaf"] if path else info["slot"], info["rmi"], "A" in info["tex"])
+        info["tris"] = sum(s["triangles"] for s in rb["sections"] if s["material"] == i)
+        c = info["tex"].get("C")
+        info["key"] = c or (info["path"] if info["tex"] else None)
+        sz = src.texture_size(c) if c else None
+        info["area"] = (sz[0] * sz[1]) if sz else 0
+        info["mat"] = i
+        parts.append(info)
+    return parts
+
+
+def inspect(source, mesh=None, log=lambda s: None):
+    """What a port of this Rebirth mod would use, without building anything:
+    dict(mesh, character pc, parts=[...], untextured=[slot], problems=[text])."""
+    src = Source(find_utocs(source, log), log)
+    try:
+        mname, z, rb, raw = find_mesh(src, mesh, log)
+        problems = []
+        if rb["swVariable"]: problems.append("variable skin weights (not supported yet)")
+        pcs = re.findall(r"PC(\d{4})", mname) or re.findall(r"/Game/Character/Player/PC(\d{4})_", "\n".join(z.names))
+        pc = ("PC" + max(set(pcs), key=pcs.count)) if pcs else None
+        weapon = re.search(r"(^|/)WE\d{4}", mname) or (pc not in wardrobe.CHARACTERS and re.search(r"/WE\d{4}", "\n".join(z.names)))
+        if weapon or pc not in wardrobe.CHARACTERS:
+            what = "a weapon, not a costume" if weapon else "not one of Remake's playable characters"
+            return dict(mesh=mname, pc=pc, parts=[], untextured=[], problems=[], skipped=what)
+        parts = read_parts(src, raw, rb, z)
+        un = untextured_parts(parts)
+        problems += [f"{p['slot']} ({p['tris']} tris, material {p['leaf']}) has no readable textures" for p in un]
+        return dict(mesh=mname, pc=pc, parts=parts, untextured=[p["slot"] for p in un], problems=problems)
+    finally:
+        for T in src.tocs: T["toc"].close()
+
+
+def check_all(folders, log=print):
+    """inspect() every Rebirth costume under the given folders (End\\Mods, ~mods, downloads).
+    Returns {mod folder: problems or error}; an empty list means it ports cleanly."""
+    found = []
+    for f in folders:
+        for u in sorted(glob.glob(os.path.join(f, "**", "*.utoc"), recursive=True)):
+            d = os.path.dirname(u)
+            if d not in found: found.append(d)
+    if not os.path.isfile(wardrobe.READER):
+        log(f"Note: WardrobeReader is missing ({wardrobe.READER}), so textures a costume borrows from the "
+            "base game can only be read if they are already in the Rebirth cache")
+    out = {}
+    for d in found:
+        try:
+            r = inspect(d)
+            if r.get("skipped"):
+                out[d] = []; log(f"N/A   {d}  [{r['mesh'].rsplit('/', 1)[-1]}] {r['skipped']}"); continue
+            out[d] = r["problems"]
+            log(("OK    " if not r["problems"] else "ISSUE ") + f"{d}  [{r['mesh'].rsplit('/', 1)[-1]}]")
+            for p in r["problems"]: log(f"        {p}")
+        except WardrobeError as e:
+            out[d] = [f"skipped: {e}"]; log(f"SKIP  {d}  ({e})")
+        except Exception as e:
+            out[d] = [f"error: {type(e).__name__}: {e}"]; log(f"ERROR {d}  ({type(e).__name__}: {e})")
+    return out
+
+
 # ------------------------------------------------------------------ the port
 OUTPUT_MODES = {
     "standard": "Standard: replaces the character's standard outfit",
@@ -580,26 +723,7 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     rworld = remake_world(vm, rparents)
 
     # --- Rebirth parts
-    res = {}
-    for T in src.tocs: res.update(T["res"])
-    mslots = matpack.material_slots(raw)
-    snames = inject.slot_names(rb, z.names)
-    parts = []
-    for i in range(len(rb["materials"])):
-        path = None
-        if i < len(mslots):
-            r = res.get(mslots[i][1])
-            if r: path = r[0]
-        info = mi_info(src, path) if path else dict(path=None, leaf=snames[i] if i < len(snames) else f"mat{i}", rmi="", tex={})
-        info["slot"] = snames[i] if i < len(snames) else info["leaf"]
-        info["role"] = role_of(info["leaf"] if path else info["slot"], info["rmi"], "A" in info["tex"])
-        info["tris"] = sum(s["triangles"] for s in rb["sections"] if s["material"] == i)
-        c = info["tex"].get("C")
-        info["key"] = c or (info["path"] if info["tex"] else None)
-        sz = src.texture_size(c) if c else None
-        info["area"] = (sz[0] * sz[1]) if sz else 0
-        info["mat"] = i
-        parts.append(info)
+    parts = read_parts(src, raw, rb, z)
 
     # --- map parts onto Remake slots
     by_role = {}
@@ -627,6 +751,10 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     for p in parts:
         s = assign[p["mat"]]
         log(f"  {p['slot']:<34} {p['tris']:>7} tris  {p['role']:<7} -> {s['mi']}" + ("" if p["tex"] else "  (no textures found)"))
+        for n in p.get("notes", ()): log(f"      {n}")
+    untextured = untextured_parts(parts)
+    for p in untextured:
+        log(f"Warning: {p['slot']} ({p['tris']} triangles) has no textures the port could read; it will be a flat colour in Remake")
 
     # --- atlases, one per Remake texture set
     uv = rb["uv"].astype(np.float32).copy()
@@ -668,9 +796,14 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
                     for j in range(3): tile[tri[:, j]] = cen
                 uv0[vs] -= tile[vs]
                 lo = uv0[vs].min(0); hi = uv0[vs].max(0)
-                if (hi - lo).max() > 1.1:
-                    log(f"  note: {cells[k]['tex'].get('C', k)} has UVs spanning several tiles; clamped")
-                    lo = np.maximum(lo, -0.05); hi = np.minimum(np.maximum(hi, lo + 1e-3), lo + 1.1)
+                span = (hi - lo).max()
+                if span > MAX_REPEAT:
+                    log(f"  note: {cells[k]['tex'].get('C', k)} repeats {span:.0f} times across its UVs; clamped to {MAX_REPEAT}")
+                    hi = np.minimum(np.maximum(hi, lo + 1e-3), lo + MAX_REPEAT)
+                elif span > 1.1:
+                    # a tiled pattern (cow print, fishnet): the atlas cell holds every repeat, so it
+                    # keeps tiling in Remake instead of stretching one copy over the whole part
+                    log(f"  note: {cells[k]['tex'].get('C', k)} tiles {span:.1f} times; the repeats are baked into the atlas")
                 sz = src.texture_size(c["tex"].get("C") or next(iter(c["tex"].values()))) or (1024, 1024)
                 regions[k] = (float(lo[0]), float(hi[0]), float(lo[1]), float(hi[1]))
                 sizes.append((max(4, int((hi[0] - lo[0]) * sz[0])), max(4, int((hi[1] - lo[1]) * sz[1]))))
@@ -687,8 +820,9 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
                     a, b = s["baseVertex"], s["baseVertex"] + s["vertices"]
                     if k is None:
                         uv[a:b, 0] = ((x + w / 2) / side, (y + h / 2) / side); continue
-                    uv[a:b, 0, 0] = (x + (uv0[a:b, 0] - u0_) / max(1e-6, u1_ - u0_) * w) / side
-                    uv[a:b, 0, 1] = (y + (uv0[a:b, 1] - v0_) / max(1e-6, v1_ - v0_) * h) / side
+                    # clipped to the cell: a clamped part must not read its neighbours' pixels
+                    uv[a:b, 0, 0] = (x + np.clip((uv0[a:b, 0] - u0_) / max(1e-6, u1_ - u0_), 0, 1) * w) / side
+                    uv[a:b, 0, 1] = (y + np.clip((uv0[a:b, 1] - v0_) / max(1e-6, v1_ - v0_), 0, 1) * h) / side
         # write every map of the set
         for suf, tname in sorted(S["tex"].items()):
             t, avg = vanilla_avg(folder, tname)
@@ -855,7 +989,8 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
                    replaces=f"{pc}_00 ({char}'s standard outfit)", time=time.strftime("%Y-%m-%d %H:%M")),
               open(os.path.join(od, wardrobe.MARKER), "w", encoding="utf-8"), indent=1)
     log(f"Output: {pak} ({os.path.getsize(pak) / 1e6:.1f} MB, {len(files)} files, {time.time() - t0:.0f} s)")
-    result = dict(mod=od, pak=pak, character=char, files=sorted(files), normal_dot=dot)
+    result = dict(mod=od, pak=pak, character=char, files=sorted(files), normal_dot=dot,
+                  untextured=[p["slot"] for p in untextured])
     if install: result["installed"] = install_remake(od, log)
     return result
 
@@ -908,8 +1043,16 @@ def install_remake(od, log=print):
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser(description="Port a Rebirth character mod to FF7 Remake")
-    ap.add_argument("source"); ap.add_argument("--character"); ap.add_argument("--mesh"); ap.add_argument("--name")
+    ap.add_argument("source", nargs="+", help="mod folder, .utoc or archive (with --check: any number of folders to scan)")
+    ap.add_argument("--character"); ap.add_argument("--mesh"); ap.add_argument("--name")
+    ap.add_argument("--mode", default="standard", choices=sorted(OUTPUT_MODES))
     ap.add_argument("--out", default=wardrobe.OUT); ap.add_argument("--install", action="store_true")
+    ap.add_argument("--check", action="store_true", help="only report what each costume would lose in a port; build nothing")
     a = ap.parse_args()
-    try: port(a.source, a.character, a.mesh, a.name, a.out, a.install)
+    if a.check:
+        r = check_all(a.source)
+        skipped = sum(1 for v in r.values() if v and all(x.startswith("skipped:") for x in v))
+        bad = sum(1 for v in r.values() if v) - skipped
+        print(f"{len(r)} mods checked: {bad} with issues, {skipped} skipped (no costume mesh)"); sys.exit(1 if bad else 0)
+    try: port(a.source[0], a.character, a.mesh, a.name, a.out, a.install, mode=a.mode)
     except WardrobeError as e: print("Error:", e); sys.exit(1)

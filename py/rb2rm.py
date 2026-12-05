@@ -41,7 +41,7 @@ MAX_REPEAT = 4.0     # a part's texture may tile this many times before its UVs 
 SUF_RM = re.compile(r"_(NB|B|M|C|N|O|A)$")
 # Texture names and their maps (game suffixes, painting-tool names, unnamed): see texroles.py
 from pkgnames import package_name
-from texroles import SUF_RB, CANON, SIZE_TAIL, KEYWORDS, classify_name as classify_texture, fill_unnamed
+from texroles import SUF_RB, CANON, SIZE_TAIL, KEYWORDS, COLOUR_FORMATS, GREY, classify_name as classify_texture, fill_unnamed
 FIXED = ("Eye", "Eyelash", "Eyebrow", "Mouth", "Hair", "Head", "Skin")
 # Base-game folders a mod borrows from: player outfits, NPCs (NP####), shared parts (Common/Mouth)
 GAME_REF = re.compile(rb"/Game/(Character/[A-Za-z]+/[A-Za-z0-9_]+)/(?:Material|Texture)s?/[A-Za-z0-9_/]+")
@@ -248,6 +248,14 @@ class Source:
         try: return tex.parse(raw)
         except Exception: return None
 
+    def saturation(self, name):
+        """Mean colour saturation (0..1) of a texture, or None when it can't be read."""
+        img = self.image(name)
+        if img is None: return None
+        px = img[::max(1, img.shape[0] // 64), ::max(1, img.shape[1] // 64), :3].reshape(-1, 3).astype(np.float32)
+        mx = px.max(1); mn = px.min(1)
+        return float(np.mean((mx - mn) / np.maximum(mx, 1)))
+
     def image(self, name):
         """The largest mip (at most CAP) that is actually present, decoded to RGBA uint8."""
         if name in self.images: return self.images[name]
@@ -278,7 +286,7 @@ class Source:
         return img
 
 
-def mi_info(src, path):
+def mi_info(src, path, depth=0):
     """dict(path, leaf, rmi, tex={suffix: texture package}) of a Rebirth material instance."""
     leaf = path.rsplit("/", 1)[-1]
     info = dict(path=path, leaf=leaf, rmi="", tex={})
@@ -302,21 +310,44 @@ def mi_info(src, path):
         stems.setdefault(c[0], {}).setdefault(c[1], n)
         # a texture packed in the mod itself beats one borrowed from the game
         own[c[0]] = own.get(c[0], 0) + (n.lower() in src.by)
-    # the stem with the most maps first (a Skin MI can name a second, partial set). Only
-    # sets named the game's way are merged; a tool-named set is used on its own, because a
-    # borrowed game map next to it was painted for a different UV layout.
+    # the stem with the most maps first (a Skin MI can name a second, partial set). Sets named
+    # the game's way are merged with each other. Maps the mod ships itself are merged too, even
+    # under another stem ("Dress_BaseColor" next to "Sweet_Body_N"): the material binds them, so
+    # Rebirth draws with them. A borrowed game map is not added to a mod-painted set, because it
+    # was painted for a different UV layout.
     first_game_named = True
     order = sorted(stems, key=lambda s: (-len(stems[s]), -own.get(s, 0)))
     for i, st in enumerate(order):
         game_named = all(SUF_RB.search(v.rsplit("/", 1)[-1]) for v in stems[st].values())
-        if i and not (game_named and first_game_named): break
         if not i: first_game_named = game_named
-        for k, v in stems[st].items(): info["tex"].setdefault(k, v)
+        for k, v in stems[st].items():
+            if i and not (game_named and first_game_named) and v.lower() not in src.by: continue
+            info["tex"].setdefault(k, v)
     info["painted"] = bool(order) and not first_game_named
     # Textures named after what they show ("body", "cow_fix") carry no map suffix: place them
-    # by pixel format so a costume whose names say nothing still keeps its pictures.
+    # by pixel format (and colour) so a costume whose names say nothing still keeps its pictures.
     if unnamed and ("C" not in info["tex"] or "N" not in info["tex"]):
-        info["tex"], info["notes"] = fill_unnamed(info["tex"], unnamed, src.texture_format, lambda n: n.lower() in src.by)
+        info["tex"], info["notes"] = fill_unnamed(info["tex"], unnamed, src.texture_format,
+                                                  lambda n: n.lower() in src.by, src.saturation)
+    # "_A" is the game's alpha mask (BC4), but some exports use it for albedo: a coloured "_A"
+    # texture in a colour format is the colour map when nothing else is
+    a_ = info["tex"].get("A")
+    if "C" not in info["tex"] and a_ and src.texture_format(a_) in COLOUR_FORMATS and (src.saturation(a_) or 0) >= GREY:
+        info["tex"]["C"] = a_
+        info.setdefault("notes", []).append(f"{a_.rsplit('/', 1)[-1]} has colour in it; used as the colour map too")
+    # A material instance that sets only some maps inherits the rest from its parent ("Head_nude"
+    # sets the AO map and takes colour, normal and roughness from the game's PC0002_09_Head).
+    c = info["tex"].get("C")
+    if depth < 3 and (c is None or SUF_RB.search(c.rsplit("/", 1)[-1])):
+        for n in unnamed:
+            if src.texture_format(n) is not None or n.startswith("/Game/Renderer/"): continue
+            parent = mi_info(src, n, depth + 1)
+            got = [k for k, v in parent["tex"].items() if k not in info["tex"]]
+            for k in got: info["tex"][k] = parent["tex"][k]
+            if got:
+                info.setdefault("notes", []).append(f"{', '.join(sorted(got))} from the parent material {n.rsplit('/', 1)[-1]}")
+                info["rmi"] = info["rmi"] or parent["rmi"]
+            if "C" in info["tex"]: break
     return info
 
 
@@ -326,6 +357,9 @@ def role_of(leaf, rmi="", alpha=False):
     if "eyebrow" in l: return "Eyebrow"
     if re.search(r"(^|_)eye(s|ball)?($|_)", l): return "Eye"
     if any(k in l for k in ("mouth", "teeth", "tongue")): return "Mouth"
+    # a see-through film over the eyes or glasses (Rebirth's glass shaders): Remake has no such
+    # material, so it goes on the alpha-tested slot fully transparent instead of painting over the eyes
+    if "/surface/rmi_surface_glass" in r or r.rsplit("/", 1)[-1].startswith("rmi_surface_glass"): return "glass"
     if "hair" in r or ("hair" in l and "acc" not in l): return "Hair"
     if re.search(r"(^|_)(head|face)", l) and "acc" not in l: return "Head"
     if "skin" in r or re.search(r"(^|_)skin", l): return "Skin"
@@ -571,6 +605,8 @@ def cell_pixels(src, cell, suf, region, rect, pad):
         b = get("Br")
         if b is None: return None
         out = np.empty(shape, np.uint8); out[..., :3] = b[..., :1]; out[..., 3] = 255; return out
+    if suf == "A" and cell.get("glass"):
+        out = np.zeros(shape, np.uint8); out[..., 3] = 255; return out
     if suf in ("O", "A"):
         o = get(suf); out = np.full(shape, 255, np.uint8)
         if o is not None: out[..., :3] = o[..., :1]
@@ -762,7 +798,7 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
             assign[p["mat"]] = by_role[r][0]; add_load(p, by_role[r][0])
     rest = sorted((p for p in parts if p["mat"] not in assign), key=lambda p: -(p["area"] or 0))
     for p in rest:
-        group = [s for s in by_role.get("alpha", []) if s["set"]] if p["role"] == "alpha" else []
+        group = [s for s in by_role.get("alpha", []) if s["set"]] if p["role"] in ("alpha", "glass") else []
         group = group or [s for s in by_role.get("cloth", []) if s["set"]] or [s for s in slots if s["set"]]
         if not group: raise WardrobeError("the Remake mesh has no material this part can use")
         # a part whose texture is already in a set stays with it
@@ -792,7 +828,9 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     rel = "Character/Player/" + os.path.basename(folder) + "/"
     for st, S in sets.items():
         cells = {}
-        for p in S["parts"]: cells.setdefault(p["key"], dict(tex=p["tex"], painted=p.get("painted", False), mats=[]))["mats"].append(p["mat"])
+        for p in S["parts"]:
+            cl = cells.setdefault(p["key"], dict(tex=p["tex"], painted=p.get("painted", False), glass=True, mats=[]))
+            cl["mats"].append(p["mat"]); cl["glass"] = cl["glass"] and p["role"] == "glass"
         keys = list(cells)
         secs_of = lambda c: [s for s in rb["sections"] if s["material"] in c["mats"] and s["vertices"]]
         if len(keys) == 1 and keys[0] is not None:
@@ -1047,8 +1085,36 @@ def install_remake(od, log=print):
     m[key] = dict(path=dst, game="Remake", time=time.strftime("%Y-%m-%d %H:%M"), character=wardrobe._marker(dst).get("character"),
                    backup=bk or prev.get("backup"), first_install=prev.get("first_install", not bk), shared=[])
     wardrobe._save_manifest(m)
+    turn_off_rivals(dst, log)
     log(f"Installed to {dst} (restart Remake; it replaces the standard outfit)")
     return dst
+
+
+def turn_off_rivals(dst, log=print):
+    """Turn off the other Remake mods that replace the same outfit as the port at dst.
+
+    A port rewrites the whole outfit: the mesh and every texture its atlas packs into. With two
+    such mods on, Remake takes some files from one and some from the other, so the mesh reads
+    another costume's texture layout and comes out scrambled. Turned-off mods move to the
+    disabled area (nothing is deleted) and can be switched back on the Costumes page."""
+    import remakemods
+    me = remakemods.scan_one(dst)
+    if not me or not me["meshes"]: return []
+    try: cands = remakemods.candidates()
+    except WardrobeError: return []
+    off = []
+    for o in cands:
+        if not o["enabled"] or os.path.normcase(os.path.abspath(o["path"])) == os.path.normcase(os.path.abspath(dst)): continue
+        if not set(o["meshes"]) & set(me["meshes"]): continue
+        try:
+            remakemods.set_enabled(o, False, log=lambda s: None)
+            off.append(o["label"])
+            log(f"Turned off {o['label']}: it replaces the same outfit, and two of them together scramble the textures "
+                "(switch between them on the Costumes page)")
+        except WardrobeError as e:
+            log(f"Warning: {o['label']} replaces the same outfit and could not be turned off ({e}); "
+                "turn one of them off, or the textures come out scrambled")
+    return off
 
 
 if __name__ == "__main__":

@@ -18,13 +18,18 @@ import re
 
 # Rebirth map suffixes (Remake's are C, N, NB, B, M, O, A)
 SUF_RB = re.compile(r"_(NB|Br|Mr|Mg|Mb|C|N|O|A)$", re.I)
+# One channel of a packed AO/roughness/metallic map, split into its own texture ("Body_ARM_G")
+PACKED = re.compile(r"[_\-\s]*(ARM|ORM)[_\-\s]*([RGB])$", re.I)
+PACKED_MAP = {"r": "O", "g": "Mg", "b": "Mr"}
+# what is left of a stem once the map name is cut off: "Body_DO" (diffuse + opacity) is "Body"
+STEM_TAIL = re.compile(r"[_\-\s]+(do)$", re.I)
 CANON = {s.lower(): s for s in ("NB", "Br", "Mr", "Mg", "Mb", "C", "N", "O", "A")}
 SIZE_TAIL = re.compile(r"([_\-\s.]*(\d{3,5}(px)?|[1248]k))+$", re.I)
 # Metallic goes to Mr and roughness to Mg, as in the game's own maps.
 KEYWORDS = (
     (re.compile(r"[_\-\s]*(base[_\-\s]*colou?r|albedo|diffuse|basecol|colou?r|diff|alb|bc|d)$", re.I), "C"),
     (re.compile(r"[_\-\s]*(normal([_\-\s]*(map|gl|dx|opengl|directx))?|nrm|nor|nml)$", re.I), "N"),
-    (re.compile(r"[_\-\s]*(roughness|rough|rgh)$", re.I), "Mg"),
+    (re.compile(r"[_\-\s]*(roughness|rougness|rugness|rough|rgh)$", re.I), "Mg"),
     (re.compile(r"[_\-\s]*(metallic|metalness|metal|mtl)$", re.I), "Mr"),
     (re.compile(r"[_\-\s]*(alpha|opacity|mask|transparency)$", re.I), "A"),
     (re.compile(r"[_\-\s]*(ambient[_\-\s]*occlusion|occlusion|ao)$", re.I), "O"),
@@ -38,21 +43,29 @@ def classify_name(leaf):
     m = SUF_RB.search(leaf)
     if m: return leaf[:m.start()].lower(), CANON[m.group(1).lower()]
     base = SIZE_TAIL.sub("", leaf)
+    m = PACKED.search(base)
+    if m and m.start(): return STEM_TAIL.sub("", base[:m.start()]).lower(), PACKED_MAP[m.group(2).lower()]
     for rx, k in KEYWORDS:
         m = rx.search(base)
         # a bare one-letter keyword ("D") needs a separator in front of it
         if m and (len(m.group(1)) > 2 or m.group(0)[:1] in "_- "):
-            return base[:m.start()].lower(), k
+            return STEM_TAIL.sub("", base[:m.start()]).lower(), k
     return None
 
 
-def fill_unnamed(tex, unnamed, fmt_of, own=lambda n: True):
+GREY = 0.04   # mean saturation below which a texture is a grey data map (roughness, AO, wetness)
+
+
+def fill_unnamed(tex, unnamed, fmt_of, own=lambda n: True, sat_of=None):
     """Give maps to textures whose names say nothing, by their pixel format.
 
     tex      {map: texture path} already found from the names
     unnamed  texture paths the names could not place, in the material's order
     fmt_of   path -> pixel format ("PF_BC5" ...) or None when it is not a readable texture
     own      path -> True when the mod ships the texture (it wins over a borrowed one)
+    sat_of   path -> mean colour saturation (0..1) or None; a grey texture in a colour format
+             (a roughness or wetness map saved as DXT1) only becomes the colour map when
+             nothing with colour in it is left
 
     Returns (new tex, [notes]). When the colour map comes from the mod itself, maps borrowed
     from the base game are dropped: they were painted for the game's UV layout, not the mod's."""
@@ -60,7 +73,11 @@ def fill_unnamed(tex, unnamed, fmt_of, own=lambda n: True):
     fmts = {n: fmt_of(n) for n in unnamed}
     order = sorted(unnamed, key=lambda n: (not own(n), unnamed.index(n)))
     if "C" not in tex:
-        c = next((n for n in order if fmts[n] in COLOUR_FORMATS), None)
+        cands = [n for n in order if fmts[n] in COLOUR_FORMATS]
+        if sat_of and len(cands) > 1:
+            sat = {n: sat_of(n) for n in cands}
+            cands.sort(key=lambda n: (not own(n), sat[n] is not None and sat[n] < GREY))
+        c = cands[0] if cands else None
         if c:
             tex["C"] = c
             notes.append(f"{c.rsplit('/', 1)[-1]} has no map suffix; used as the colour map ({fmts[c]})")

@@ -1145,6 +1145,21 @@ class OriginalBackupTests(unittest.TestCase):
         self.assertEqual(kwargs["assignment_scope"], "character_default")
         self.assertTrue(kwargs["rebuild"])
 
+    def test_body_physics_on_a_costume_with_a_model_puts_the_model_back(self):
+        rec = dict(model_id="Builtin_BustStrong", model="Strong Bounce", assignment_scope="character_default")
+        records = iter([rec, None])
+        rf = types.ModuleType("retrofit"); rf.READY, rf.DONE = "ready", "done"; rf.retrofit = mock.Mock()
+        c = dict(self.c, status="ready")
+        with mock.patch.dict(sys.modules, {"retrofit": rf}), \
+             mock.patch.object(wardrobe, "_physics_model_record", side_effect=lambda _c: next(records)), \
+             mock.patch.object(wardrobe, "apply_physics_model") as apply, \
+             mock.patch.object(wardrobe, "original_backup", return_value="bk"):
+            wardrobe.retrofit(c, log=lambda _: None, cands=[c], regions=("hips",))
+        self.assertEqual(rf.retrofit.call_count, 1)
+        self.assertEqual([call.args[0] for call in apply.call_args_list], ["default", "Builtin_BustStrong"])
+        self.assertEqual(apply.call_args.kwargs["assignment_scope"], "character_default")
+        self.assertTrue(apply.call_args.kwargs["rebuild"])
+
     def test_physics_model_command_without_a_character(self):
         with mock.patch.object(wardrobe, "retrofit_candidates", return_value=[]):
             with self.assertRaises(wardrobe.WardrobeError):

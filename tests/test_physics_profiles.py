@@ -387,9 +387,9 @@ class PhysicsProfileTests(unittest.TestCase):
             models = physics.model_candidates("unused-game", include_profiles=False)
 
         bundled = [model for model in models if model["source_kind"] == "bundled"]
-        self.assertEqual([model["name"] for model in bundled], ["Subtle Bounce", "Medium Bounce", "Strong Bounce"])
+        self.assertEqual([model["name"] for model in bundled], ["Subtle Bounce", "Medium Bounce", "Strong Bounce", "Full Body Bounce"])
         self.assertEqual([model["id"] for model in bundled],
-                         ["Builtin_BustSubtle", "Builtin_BustMedium", "Builtin_BustStrong"])
+                         ["Builtin_BustSubtle", "Builtin_BustMedium", "Builtin_BustStrong", "Builtin_FullBodyBounce"])
         for model in bundled:
             self.assertTrue(physics.tunes_body_physics(model))
             self.assertFalse(model["enabled"]); self.assertTrue(model["managed"])
@@ -1046,20 +1046,50 @@ class LegacyModelNameTests(unittest.TestCase):
 
 
 class BundledTuningTests(unittest.TestCase):
+    ALL = ("subtle", "medium", "strong", "full")
+
     def meta(self, name):
-        return physics._load_model_metadata(os.path.join(ROOT, "physics", "models", "bust_" + name))
+        folder = "full_body_bounce" if name == "full" else "bust_" + name
+        return physics._load_model_metadata(os.path.join(ROOT, "physics", "models", folder))
 
     def test_bundled_models_only_change_motion(self):
-        for name in ("subtle", "medium", "strong"):
+        for name in self.ALL:
             meta = self.meta(name)
             self.assertEqual(meta["source"], "body_physics")
             self.assertEqual(physics.motion_only_problems(meta["tuning"]), [])
-            for field in ("mGravityScale", "m_Mass", "m_LocalTransform", "m_LocalRotation", "m_ParkRate"):
-                self.assertNotIn(field, meta["tuning"]["fields"])
+            for group in physics.tuning_groups(meta["tuning"]):
+                for field in ("mGravityScale", "m_Mass", "m_LocalTransform", "m_LocalRotation"):
+                    self.assertNotIn(field, group["fields"])
+                park = group["fields"].get("m_ParkRate")
+                if park: self.assertGreaterEqual(park["scale"], 1.0); self.assertNotIn("max", park)
+
+    def test_body_region_groups_only_touch_added_hips_thighs_and_belly(self):
+        import re
+        for name in ("strong", "full"):
+            more = self.meta(name)["tuning"]["more"]
+            rx = re.compile(more[0]["bodies"])
+            for body in ("Bdy_Inj_L_Butt_b_0_1", "Bdy_Inj_R_Thigh_b_0_1", "Bdy_Inj_C_Belly_b_0_1"):
+                self.assertTrue(rx.search(body), body)
+            for body in ("Bdy_Inj_L_Butt_a_0_1", "Bdy_Inj_L_Breast_b_Phy_0_1", "Tifa_C_Hip_a_0_1", "Bdy_Hair_a_0_1"):
+                self.assertFalse(rx.search(body), body)
+
+    def test_later_groups_skip_assets_without_those_bodies(self):
+        bonamik = types.ModuleType("bonamik")
+        calls = []
+        def tune(raw, fields, select=None, cones=None):
+            calls.append(select)
+            if "Inj" in (select or ""): raise RuntimeError("no physics field matched the tuning rules")
+            return raw + b"!"
+        bonamik.tune = tune
+        tuning = {"bodies": "Breast", "fields": {"m_Bounciness": {"scale": 1.2}},
+                  "more": [{"bodies": "Bdy_Inj_", "fields": {"m_Damping": {"scale": 0.5}}}]}
+        with mock.patch.dict(sys.modules, {"bonamik": bonamik}):
+            self.assertEqual(physics._tune_package(b"x", tuning), b"x!")
+        self.assertEqual(calls, ["Breast", "Bdy_Inj_"])
 
     def test_bundled_models_match_every_bust_body(self):
         import re
-        for name in ("subtle", "medium", "strong"):
+        for name in self.ALL:
             rx = re.compile(self.meta(name)["tuning"]["bodies"])
             for body in ("Bdy_Tifa_L_Breast_b_Phy_0_1", "Bdy_Tifa_Bdy_Tifa_R_Breast_b_Phy_0_1_0_1",
                          "Bdy_Inj_L_Breast_b_Phy_0_1", "L_Breast_b_Phy"):
@@ -1067,7 +1097,7 @@ class BundledTuningTests(unittest.TestCase):
             self.assertFalse(rx.search("Bdy_Hair_a_0_1"))
 
     def test_bundled_models_get_stronger_in_order(self):
-        b = [self.meta(n)["tuning"]["fields"]["m_Bounciness"]["scale"] for n in ("subtle", "medium", "strong")]
+        b = [self.meta(n)["tuning"]["fields"]["m_Bounciness"]["scale"] for n in self.ALL]
         self.assertEqual(b, sorted(b)); self.assertGreater(b[0], 1.0)
 
     def test_shape_changing_rules_are_refused(self):
@@ -1087,7 +1117,9 @@ class BundledTuningTests(unittest.TestCase):
     def test_invalid_tuning_is_refused(self):
         for bad in ({}, {"fields": {}}, {"fields": {"m_Bounciness": {"scale": "x"}}},
                     {"fields": {"m_Bounciness": {"bogus": 1}}}, {"bodies": "(", "fields": {"m_Bounciness": {"scale": 1}}},
-                    {"fields": {"m_Bounciness": {"scale": 1}}, "cones": {"mLimitZ": {"scale": "x"}}}):
+                    {"fields": {"m_Bounciness": {"scale": 1}}, "cones": {"mLimitZ": {"scale": "x"}}},
+                    {"fields": {"m_Bounciness": {"scale": 1}}, "more": [{"fields": {"m_Mass": "x"}}]},
+                    {"fields": {"m_Bounciness": {"scale": 1}}, "more": [{"fields": {}, "more": []}]}):
             with self.assertRaises(RuntimeError):
                 physics._check_tuning(bad, "model.json")
 

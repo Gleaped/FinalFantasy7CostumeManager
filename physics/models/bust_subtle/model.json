@@ -1,10 +1,10 @@
 {
   "schema": 1,
+  "author": "Wardrobe VII",
+  "source": "body_physics",
   "id": "Builtin_BustSubtle",
   "name": "Subtle Bounce",
   "order": 1,
-  "author": "Wardrobe VII",
-  "source": "body_physics",
   "tuning": {
     "bodies": "_Breast_[ab]_Phy",
     "fields": {
@@ -12,11 +12,19 @@
         "scale": 1.1,
         "max": 0.95
       },
+      "m_ParkRate": {
+        "scale": 1.15
+      },
       "mActorCentrifugal": {
         "scale": 0.6
       },
       "mChainRootCentrifugal": {
         "scale": 0.6
+      }
+    },
+    "cones": {
+      "mLimitZ": {
+        "scale": 0.9
       }
     }
   }

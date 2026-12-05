@@ -105,13 +105,14 @@ Rebuilds always start from the original backup. A region is added only when the 
 
 ### Physics models
 
-A physics model sets how the chest moves: how far, how fast, and how much it bounces. It never changes the chest's size or resting shape, and it keeps the costume's own character and outfit physics. Bodies without a chest chain get one when a model is assigned. Three models are bundled, and all three work for every character:
+A physics model sets how the chest moves: how far, how fast, and how much it bounces. It never changes the chest's size or resting shape, and it keeps the costume's own character and outfit physics. Bodies without a chest chain get one when a model is assigned. Four models are bundled, and all four work for every character:
 
 - **Subtle Bounce**: a little motion.
 - **Medium Bounce**: more motion.
-- **Strong Bounce**: the most motion.
+- **Strong Bounce**: strong, springy motion; the hips, thighs and belly move a little more too.
+- **Full Body Bounce**: the loosest, for large bodies; the hips, thighs and belly move much more.
 
-All three keep side-to-side motion low and put most of the motion up and down.
+All four keep side-to-side motion low and put most of the motion up and down. The hips, thighs and belly only move when the costume has those body physics regions. Body physics can be added or changed while a model is assigned: the model is put back afterwards.
 
 In the **Physics model** menu:
 

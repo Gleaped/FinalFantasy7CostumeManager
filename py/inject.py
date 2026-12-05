@@ -39,17 +39,17 @@ CHEST_W, CHEST_R0, CHEST_R1 = 0.9, 7.0, 15.0
 TIFA_DEPTH = 11.6                                     # Tifa's chest front, cm ahead of C_Spine_d
 CHEST_SCALE_MAX = 1.6
 MAX_SHIFT = 14.0
-W_TOTAL = 0.76                                        # cap across the hips, thigh and belly chains
+W_TOTAL = 0.8                                         # cap across the hips, thigh and belly chains
 W_TOTAL_CHEST = 0.92                                  # cap with the chest chain included
 
 # key, bone prefix, parent bone ({s} = side), sides, BNM group, falloff (W_MAX, R0, R1)
 REGIONS = [
     dict(key="chest", part="Breast", parent="C_Spine_d", sides="LR", group="Bust", fall=(CHEST_W, CHEST_R0, CHEST_R1)),
-    dict(key="hips", part="Butt", parent="C_Hip_a", sides="LR", group="Butt", fall=(0.44, 4.0, 24.0),
+    dict(key="hips", part="Butt", parent="C_Hip_a", sides="LR", group="Butt", fall=(0.44, 9.0, 26.0),
          cone=dict(mLimitY=7.0, mLimitZ=5.5)),
-    dict(key="thighs", part="Thigh", parent="{s}_UpperLeg_a", sides="LR", group="Thigh", fall=(0.52, 4.0, 20.0),
+    dict(key="thighs", part="Thigh", parent="{s}_UpperLeg_a", sides="LR", group="Thigh", fall=(0.55, 7.0, 22.0),
          cone=dict(mLimitY=5.0, mLimitZ=5.0)),
-    dict(key="belly", part="Belly", parent="C_Spine_a", sides="C", group="Belly", fall=(0.32, 5.0, 11.0),
+    dict(key="belly", part="Belly", parent="C_Spine_a", sides="C", group="Belly", fall=(0.4, 6.0, 13.0),
          cone=dict(mLimitY=4.0, mLimitZ=4.0)),
 ]
 REGION_KEYS = ("chest", "hips", "thighs", "belly")
@@ -192,7 +192,8 @@ def anatomical_mask(m, slots, allowed):
             continue
         a, b = s["baseVertex"], s["baseVertex"] + s["vertices"]
         anchors[a:b] = allowed[a:b]
-    return anchors if anchors.sum() >= 20 else allowed
+    # a body drawn mostly with other materials: its few skin sections can't place the chains
+    return anchors if anchors.sum() >= max(20, 0.1 * allowed.sum()) else allowed
 
 
 def chest_tip(m, spine, keep):

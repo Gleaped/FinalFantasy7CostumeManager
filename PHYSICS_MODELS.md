@@ -9,15 +9,18 @@ Both are on the Costumes page's right-click menu, under **Body physics** and **P
 
 ## Bundled physics models
 
-Three models are bundled. All three work for every character:
+Four models are bundled. All four work for every character:
 
 | Model | Motion |
 | --- | --- |
 | Subtle Bounce | Subtle |
 | Medium Bounce | Moderate |
-| Strong Bounce | Strong |
+| Strong Bounce | Strong and springy; the hips, thighs and belly move a little more too |
+| Full Body Bounce | The loosest, for large bodies: the chest swings more freely, and the hips, thighs and belly move much more |
 
-A bundled model changes **only how the chest moves**, never its size or resting shape. It starts from the physics asset of the costume's own character and outfit (in the body-physics container, which is the game's asset plus the added chains) and changes a few motion settings on the chest bodies. Positions, rotations, gravity, mass, constraints and the up-and-down swing limit stay as they are, so the chest hangs exactly as it does with the costume's own physics.
+The hips, thighs and belly only move when the costume has those body physics regions (**Body physics** menu).
+
+A bundled model changes **only how the body moves**, never its size or resting shape. It starts from the physics asset of the costume's own character and outfit (in the body-physics container, which is the game's asset plus the added chains) and changes a few motion settings on the chest bodies (and, for Strong and Full Body Bounce, on the added hips, thighs and belly bodies). Positions, rotations, gravity, mass, constraints and the up-and-down swing limit stay as they are, so the chest hangs exactly as it does with the costume's own physics.
 
 When a model is assigned, Wardrobe VII:
 
@@ -26,13 +29,28 @@ When a model is assigned, Wardrobe VII:
 
 The tuning comes from the `tuning` rules in the model's `model.json`:
 
-| Setting | Subtle | Medium | Strong | Effect |
-| --- | --- | --- | --- | --- |
-| `m_Bounciness` | × 1.1 | × 1.3 | × 1.5 | more bounce (at most 0.95) |
-| `mActorFictitiousForce` | | × 1.15 | × 1.35 | more motion from running, stopping and jumping |
-| `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.6 | × 0.5 | × 0.5 | less swing when the character turns |
-| `mActorTransDrag` | | | × 0.85 | follows sideways movement more loosely |
-| Cone `mLimitZ` | | × 0.8 | × 0.7 | a narrower sideways swing |
+Chest:
+
+| Setting | Subtle | Medium | Strong | Full Body | Effect |
+| --- | --- | --- | --- | --- | --- |
+| `m_Bounciness` | × 1.1 | × 1.35 | × 1.7 | × 2.0 | more bounce (at most 0.95) |
+| `m_ParkRate` | × 1.15 | × 1.3 | × 1.6 | × 1.15 | springs back to its shape faster, so it bounces instead of hanging |
+| `m_Damping` | | | | × 0.7 | keeps moving longer |
+| `mActorFictitiousForce` | | × 1.15 | × 1.25 | × 1.6 | more motion from running, stopping and jumping |
+| `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.6 | × 0.5 | × 0.5 | × 0.5 | less swing when the character turns |
+| `mActorTransDrag` | | | | × 0.75 | follows movement more loosely |
+| Cone `mLimitZ` | × 0.9 | × 0.8 | × 0.7 | × 0.8 | a narrower sideways swing |
+
+Hips, thighs and belly (the added `Bdy_Inj_*_b` bodies):
+
+| Setting | Strong | Full Body | Effect |
+| --- | --- | --- | --- |
+| `m_Damping` | × 0.7 | × 0.4 | keeps moving longer |
+| `mActorFictitiousForce` | × 1.6 | × 2.5 | more motion from running, stopping and jumping |
+| `m_Bounciness` | × 1.2 | × 1.4 | more bounce (at most 0.95) |
+| `mActorTransDrag` | | × 0.6 | follows movement more loosely |
+
+A `tuning` can list further groups of rules under `"more"`, each with its own `bodies`, `fields` and `cones`.
 
 Model tuning is checked when it is loaded: only motion settings may change. Gravity, mass, positions, rotations, offsets and constraint sizes can't be tuned; settings that pull a body back to its pose (`m_ParkRate`, cone strengths) may only get stronger, and swing limits may only get narrower. A `model.json` that breaks these rules is refused.
 

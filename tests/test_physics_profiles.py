@@ -1131,6 +1131,25 @@ class OriginalBackupTests(unittest.TestCase):
         self.assertEqual(self.utoc.read_bytes(), b"original toc")
         self.assertEqual(wardrobe.costume_records(self.c["utoc"]), {})
 
+    def test_reapply_keeps_each_costumes_choice_and_maps_old_ids(self):
+        self.change("Cow (physics model)", b"model toc", kind="physics_model", costume="Cow",
+                    model_id="Builtin_AllCharactersHeavy", assignment_scope="character_default")
+        physics = types.ModuleType("physics"); physics.model_candidates = lambda *a, **k: []
+        with mock.patch.dict(sys.modules, {"physics": physics}), \
+             mock.patch.object(wardrobe, "retrofit_candidates", return_value=[self.c]), \
+             mock.patch.object(wardrobe, "apply_physics_model") as apply:
+            done, failed = wardrobe.reapply_physics_models(log=lambda _: None)
+        self.assertEqual((len(done), failed), (1, []))
+        args, kwargs = apply.call_args
+        self.assertEqual(args[0], "Builtin_BustStrong")
+        self.assertEqual(kwargs["assignment_scope"], "character_default")
+        self.assertTrue(kwargs["rebuild"])
+
+    def test_physics_model_command_without_a_character(self):
+        with mock.patch.object(wardrobe, "retrofit_candidates", return_value=[]):
+            with self.assertRaises(wardrobe.WardrobeError):
+                wardrobe.apply_physics_model_many("Builtin_BustStrong", (), None, False, log=lambda _: None)
+
     def test_backups_from_earlier_versions_fold_into_one(self):
         legacy = []
         for n, tag in enumerate(("before_physics_1", "before_physics_model_2")):

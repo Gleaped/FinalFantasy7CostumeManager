@@ -41,7 +41,7 @@ MAX_REPEAT = 4.0     # a part's texture may tile this many times before its UVs 
 SUF_RM = re.compile(r"_(NB|B|M|C|N|O|A)$")
 # Texture names and their maps (game suffixes, painting-tool names, unnamed): see texroles.py
 from pkgnames import package_name
-from texroles import SUF_RB, CANON, SIZE_TAIL, KEYWORDS, classify_name as classify_texture, fill_unnamed
+from texroles import SUF_RB, CANON, SIZE_TAIL, KEYWORDS, COLOUR_FORMATS, GREY, classify_name as classify_texture, fill_unnamed
 FIXED = ("Eye", "Eyelash", "Eyebrow", "Mouth", "Hair", "Head", "Skin")
 # Base-game folders a mod borrows from: player outfits, NPCs (NP####), shared parts (Common/Mouth)
 GAME_REF = re.compile(rb"/Game/(Character/[A-Za-z]+/[A-Za-z0-9_]+)/(?:Material|Texture)s?/[A-Za-z0-9_/]+")
@@ -329,6 +329,12 @@ def mi_info(src, path, depth=0):
     if unnamed and ("C" not in info["tex"] or "N" not in info["tex"]):
         info["tex"], info["notes"] = fill_unnamed(info["tex"], unnamed, src.texture_format,
                                                   lambda n: n.lower() in src.by, src.saturation)
+    # "_A" is the game's alpha mask (BC4), but some exports use it for albedo: a coloured "_A"
+    # texture in a colour format is the colour map when nothing else is
+    a_ = info["tex"].get("A")
+    if "C" not in info["tex"] and a_ and src.texture_format(a_) in COLOUR_FORMATS and (src.saturation(a_) or 0) >= GREY:
+        info["tex"]["C"] = a_
+        info.setdefault("notes", []).append(f"{a_.rsplit('/', 1)[-1]} has colour in it; used as the colour map too")
     # A material instance that sets only some maps inherits the rest from its parent ("Head_nude"
     # sets the AO map and takes colour, normal and roughness from the game's PC0002_09_Head).
     c = info["tex"].get("C")

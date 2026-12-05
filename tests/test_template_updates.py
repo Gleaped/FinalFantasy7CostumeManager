@@ -38,12 +38,15 @@ class TemplateUpdateTests(unittest.TestCase):
             logs = []
 
             with mock.patch.object(wardrobe, "MODS", mods), \
+                 mock.patch.object(wardrobe, "original_backup", return_value="original") as original, \
                  mock.patch.dict(sys.modules, {"retrofit": retrofit}):
                 updated, failed = wardrobe.update_templates(logs.append)
 
         self.assertEqual([item["name"] for item in updated], ["Tifa_Integrade_Beach", "Yuffie_Integrade"])
         self.assertEqual(failed, [])
         self.assertEqual(updater.call_count, 2)
+        self.assertEqual(original.call_count, 2)
+        self.assertTrue(all(c.kwargs["original"] == "original" for c in updater.call_args_list))
 
     def test_setup_help_urls_are_separate_clickable_segments(self):
         parts = wardrobe_gui._url_parts(

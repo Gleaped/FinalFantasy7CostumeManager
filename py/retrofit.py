@@ -362,7 +362,7 @@ def _backup_files(folder, files, bk, log):
     log(f"Backup: {bk}")
 
 
-def update_format(c, out_root, backups, lib, record, log=print):
+def update_format(c, out_root, backups, lib, record, log=print, original=None):
     """Convert costume (or mod) `c` from the pre-1.005 mesh layout to the current one, in
     place, with the FFVII Rebirth Mesh Patcher. Its .utoc/.ucas/.pak are copied to the
     backups folder first; the manifest record lets Uninstall put them back."""
@@ -371,10 +371,13 @@ def update_format(c, out_root, backups, lib, record, log=print):
     folder, u = c["path"], c["utoc"]
     base = u[:-5]
     files = [base + e for e in (".utoc", ".ucas", ".pak") if os.path.isfile(base + e)]
-    bk = os.path.join(backups, f"{os.path.basename(folder)}_before_1005_{time.strftime('%Y%m%d_%H%M%S')}")
-    log(f"Backing up {c['label']}")
     _check_unlocked(files)
-    _backup_files(folder, files, bk, log)
+    if original:
+        bk = original                                    # the costume's one original-files backup
+    else:
+        bk = os.path.join(backups, f"{os.path.basename(folder)}_before_1005_{time.strftime('%Y%m%d_%H%M%S')}")
+        log(f"Backing up {c['label']}")
+        _backup_files(folder, files, bk, log)
     tmp = os.path.join(out_root, "_1005_tmp_" + re.sub(r"[^A-Za-z0-9_]", "_", c["name"]))
     shutil.rmtree(tmp, ignore_errors=True)
     log(f"Updating {c['label']} to the 1.005 mesh format")
@@ -420,18 +423,21 @@ def restore(rec, log=print):
     return n
 
 
-def retrofit(c, game, out_root, backups, record, prev=None, log=print, regions=None, overwrite="missing"):
+def retrofit(c, game, out_root, backups, record, prev=None, log=print, regions=None, overwrite="missing",
+             original=None, reset=None):
     """Add body physics to candidate `c` (from candidates()) in place: back up its folder,
     then replace its .utoc/.ucas. prev is the original backup record for earlier retrofits;
     add-only redo restores it, while explicit overwrite modes edit the current patched mesh."""
     if c["status"] == DONE:
         if not prev: raise RuntimeError(f"{c['label']}: physics was added, but the record of it is missing")
-        if overwrite == "missing": restore(prev, log)
+        if overwrite == "missing": reset() if reset else restore(prev, log)
     elif c["status"] not in (READY, HAS):
         raise RuntimeError(f"{c['label']}: {c['detail']}")
     folder = c["path"]
     _check_unlocked(_container_files(c["utoc"]))
-    if prev and prev.get("backup") and os.path.isdir(prev["backup"]):
+    if original:
+        bk = original                                         # the costume's one original-files backup
+    elif prev and prev.get("backup") and os.path.isdir(prev["backup"]):
         bk = prev["backup"]                                   # keep the original, not a patched copy
     else:
         bk = os.path.join(backups, f"{os.path.basename(folder)}_before_physics_{time.strftime('%Y%m%d_%H%M%S')}")
@@ -465,6 +471,7 @@ def retrofit(c, game, out_root, backups, record, prev=None, log=print, regions=N
     shared = [shared_path]
     record(c["name"], dict(path=folder, utoc=u, inplace=True, kind=c["kind"], label=c["label"],
                            character=c["character"], backup=bk, files=files, body_physics=True,
+                           regions=list(regions) if regions is not None else None, overwrite=overwrite,
                            first_install=False, shared=shared, time=time.strftime("%Y-%m-%d %H:%M")))
     log(f"Patched {folder} in place (restart the game)")
     return folder
@@ -497,6 +504,9 @@ def pick_preset(game, choice, character):
     return ps.get(f"{g} - {choice}") if g else None
 
 
+PRESET_ORIGINALS = "BodySliders originals"
+
+
 def apply_preset(c, game, choice, backups, log=print):
     """Write BodySliders' per-outfit file for every mesh of costume `c`, holding the chosen
     preset. Existing per-outfit files are backed up first. Returns the files written."""
@@ -504,14 +514,14 @@ def apply_preset(c, game, choice, backups, log=print):
     if not src: raise RuntimeError(f"no BodySliders preset {choice!r} for {c.get('character') or 'this costume'}")
     data = json.load(open(src, encoding="utf-8-sig"))
     root = os.path.join(presets_dir(game), "_characters")
-    out, stamp = [], time.strftime("%Y%m%d_%H%M%S")
+    out = []
     for model in c.get("models") or []:
         rel = model.strip("/").replace("/", os.sep) + ".json"
         dst = os.path.join(root, rel)
-        if os.path.isfile(dst):
-            bk = os.path.join(backups, f"bodysliders_outfits_{stamp}", rel)
+        bk = os.path.join(backups, PRESET_ORIGINALS, rel)
+        if os.path.isfile(dst) and not os.path.isfile(bk):     # only the first time: the outfit's own settings
             os.makedirs(os.path.dirname(bk), exist_ok=True); shutil.copy2(dst, bk)
-            log(f"Backed up the earlier BodySliders settings to {bk}")
+            log(f"Kept the outfit's original BodySliders settings in {bk}")
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         rec = {"model": model}; rec.update({k: v for k, v in data.items() if k != "model"})
         with open(dst, "w", encoding="utf-8") as f: json.dump(rec, f, indent=2)

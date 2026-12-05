@@ -87,15 +87,6 @@ def status(game):
     return dict(out, state="modified")
 
 
-def _backup(dst, backups, why, log):
-    os.makedirs(backups, exist_ok=True)
-    bk = os.path.join(backups, f"npcphysics_{why}_{time.strftime('%Y%m%d_%H%M%S')}")
-    if os.path.exists(bk): bk += "_" + uuid.uuid4().hex[:8]
-    shutil.copytree(dst, bk)
-    log(f"Backed up {dst} to {bk}")
-    return bk
-
-
 def install(game, level, backups, log=print):
     """Install one strength, replacing any strength already installed. The bundle is staged and
     hash-checked first; the folder it replaces is backed up and put back if the swap fails."""
@@ -120,8 +111,7 @@ def install(game, level, backups, log=print):
             if _sha(os.path.join(stage, base + e)) != _sha(os.path.join(src, base + e)):
                 raise RuntimeError(f"staged file failed SHA-256 verification: {base + e}")
         if had:
-            _backup(dst, backups, "before_change", log)
-            os.replace(dst, old)
+            os.replace(dst, old)                 # Wardrobe VII's own bundled files: no backup needed
         try:
             os.replace(stage, dst)
         except Exception:
@@ -142,8 +132,8 @@ def remove(game, backups, log=print):
     dst = _dst(game)
     if not os.path.isdir(dst):
         log("NPC body physics is not installed."); return None
-    bk = _backup(dst, backups, "removed", log)
-    shutil.rmtree(dst)
+    shutil.rmtree(dst)                           # Wardrobe VII's own bundled files: no backup needed
+    bk = None
     log(f"Removed {dst}. The game uses its own NPC physics again"
         + (", or the other mods' copies listed above." if overridden(game) else ".")
         + " Restart the game for the change to show.")

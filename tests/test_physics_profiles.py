@@ -4,6 +4,7 @@ import pathlib
 import struct
 import sys
 import tempfile
+import time
 import types
 import unittest
 import zipfile
@@ -30,7 +31,9 @@ def _load_physics_module():
     converter.splice_export = _unavailable_patcher_call
     meshformat = types.ModuleType("meshformat")
     meshformat.OLD = "old"
+    meshformat.NEW = "1.005"
     meshformat.ERR = "?"
+    meshformat.utoc_format = lambda _path: "1.005"
     with mock.patch.dict(sys.modules, {
         "convert": converter,
         "meshformat": meshformat,
@@ -989,14 +992,22 @@ class PhysicsProfileTests(unittest.TestCase):
 
     def test_region_profiles_match_requested_balance(self):
         profiles = {r["key"]: r["fall"] for r in inject.REGIONS}
-        self.assertLessEqual(profiles["chest"][0], 0.40)
+        # the chest follows its chain like the game's fuller Tifa bodies (about 0.9)
+        self.assertGreaterEqual(profiles["chest"][0], 0.85)
+        self.assertLessEqual(profiles["chest"][0], inject.W_TOTAL_CHEST)
         self.assertLessEqual(profiles["hips"][0], 0.45)
         self.assertGreater(profiles["hips"][2] - profiles["hips"][1], 15.0)
         self.assertLess(profiles["belly"][0], profiles["chest"][0])
         self.assertGreater(profiles["thighs"][0], 0.50)
         self.assertGreater(profiles["thighs"][2], 18.0)
-        self.assertGreater(profiles["hips"][0], profiles["chest"][0])
         self.assertLessEqual(inject.W_TOTAL, 0.80)
+        self.assertLess(inject.W_TOTAL_CHEST, 1.0)
+
+    def test_chest_falloff_grows_with_the_chest(self):
+        self.assertEqual(inject.chest_falloff_scale(inject.TIFA_DEPTH), 1.0)
+        self.assertEqual(inject.chest_falloff_scale(5.0), 1.0)
+        self.assertAlmostEqual(inject.chest_falloff_scale(23.0), inject.CHEST_SCALE_MAX)
+        self.assertGreater(inject.chest_falloff_scale(16.0), 1.0)
 
 
 class StaleBundledModelTests(unittest.TestCase):
@@ -1079,6 +1090,81 @@ class BundledTuningTests(unittest.TestCase):
                     {"fields": {"m_Bounciness": {"scale": 1}}, "cones": {"mLimitZ": {"scale": "x"}}}):
             with self.assertRaises(RuntimeError):
                 physics._check_tuning(bad, "model.json")
+
+
+class OriginalBackupTests(unittest.TestCase):
+    """One backup per costume, of its original files; restoring puts it back."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        self.game, self.backups = root / "game", root / "backups"
+        self.costume = self.game / "End" / "Mods" / "Cow" / "Content" / "Paks" / "WindowsNoEditor"
+        self.costume.mkdir(parents=True)
+        self.utoc = self.costume / "CowEnd.utoc"
+        self.utoc.write_bytes(b"original toc"); self.utoc.with_suffix(".ucas").write_bytes(b"original data")
+        self.c = dict(name="Cow", label="Cow", path=str(self.game / "End" / "Mods" / "Cow"), utoc=str(self.utoc),
+                      enabled=True, format="1.005", character="Aerith")
+        self.patch = mock.patch.multiple(wardrobe, GAME=str(self.game), OUT=str(root / "out"),
+                                         BACKUPS=str(self.backups), MANIFEST=str(root / "installed.json"))
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop(); self.tmp.cleanup()
+
+    def change(self, key, data, **rec):
+        self.utoc.write_bytes(data)
+        wardrobe.record_install(key, dict(dict(path=self.c["path"], utoc=self.c["utoc"], inplace=True,
+                                               time=time.strftime("%Y-%m-%d %H:%M:%S")), **rec))
+
+    def test_backup_is_taken_once_and_restore_goes_back_to_it(self):
+        import originals
+        bk = wardrobe.original_backup(self.c, log=lambda _: None)
+        self.change("Cow", b"body physics toc", kind="dresscode", body_physics=True, backup=bk)
+        self.assertEqual(wardrobe.original_backup(self.c, log=lambda _: None), bk)
+        self.change("Cow (physics model)", b"model toc", kind="physics_model", backup=bk)
+        self.assertEqual(wardrobe.original_backup(self.c, log=lambda _: None), bk)
+        self.assertEqual(len(os.listdir(self.backups / originals.DIRNAME)), 1)
+        self.assertEqual((pathlib.Path(bk) / "Content/Paks/WindowsNoEditor/CowEnd.utoc").read_bytes(), b"original toc")
+
+        wardrobe.restore_costume(self.c, log=lambda _: None)
+        self.assertEqual(self.utoc.read_bytes(), b"original toc")
+        self.assertEqual(wardrobe.costume_records(self.c["utoc"]), {})
+
+    def test_backups_from_earlier_versions_fold_into_one(self):
+        legacy = []
+        for n, tag in enumerate(("before_physics_1", "before_physics_model_2")):
+            d = self.backups / f"Cow_{tag}" / "Content" / "Paks" / "WindowsNoEditor"
+            d.mkdir(parents=True)
+            (d / "CowEnd.utoc").write_bytes(b"original toc" if n == 0 else b"body physics toc")
+            (d / "CowEnd.ucas").write_bytes(b"original data")
+            legacy.append(str(self.backups / f"Cow_{tag}"))
+        self.change("Cow", b"body physics toc", kind="dresscode", body_physics=True, backup=legacy[0])
+        time.sleep(1.1)
+        self.change("Cow (physics model)", b"model toc", kind="physics_model", backup=legacy[1])
+
+        wardrobe.clear_backups(log=lambda _: None)
+        left = sorted(os.listdir(self.backups))
+        self.assertEqual(left, ["Originals"])
+        recs = wardrobe.costume_records(self.c["utoc"])
+        self.assertEqual(len({r["backup"] for r in recs.values()}), 1)
+        wardrobe.restore_costume(self.c, log=lambda _: None)
+        self.assertEqual(self.utoc.read_bytes(), b"original toc")
+
+    def test_an_updated_costume_with_no_changes_gets_a_fresh_backup(self):
+        bk = wardrobe.original_backup(self.c, log=lambda _: None)
+        self.utoc.write_bytes(b"new version of the mod")          # reinstalled by the mod manager
+        bk2 = wardrobe.original_backup(self.c, log=lambda _: None)
+        self.assertEqual(bk, bk2)
+        self.assertEqual((pathlib.Path(bk2) / "Content/Paks/WindowsNoEditor/CowEnd.utoc").read_bytes(),
+                         b"new version of the mod")
+
+    def test_uninstalling_one_change_restores_the_original(self):
+        bk = wardrobe.original_backup(self.c, log=lambda _: None)
+        self.change("Cow", b"body physics toc", kind="dresscode", body_physics=True, backup=bk, label="Cow")
+        wardrobe.uninstall("Cow", log=lambda _: None)
+        self.assertEqual(self.utoc.read_bytes(), b"original toc")
+        self.assertEqual(wardrobe.manifest(), {})
 
 
 if __name__ == "__main__":

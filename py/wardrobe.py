@@ -481,7 +481,8 @@ def update_templates(log=print):
         log(f"[{index}/{len(outdated)}] {candidate['label']}")
         try:
             rf.update_format(candidate, OUT, BACKUPS, PATCHER, record_install,
-                             log=lambda line: log("  " + line))
+                             log=lambda line: log("  " + line),
+                             original=original_backup(candidate, lambda line: log("  " + line)))
             updated.append(candidate)
         except (RuntimeError, OSError, ValueError) as exc:
             log(f"  FAILED: {exc}")
@@ -909,24 +910,9 @@ def uninstall(name, restore=False, log=print):
         raise WardrobeError(f"{name} was not installed by this tool (installed: {', '.join(sorted(have)) or 'none'})")
     rec = have[hit]; dst = rec["path"]
     if rec.get("inplace"):                      # physics or 1.005 update applied to someone else's mod: put its files back
-        import retrofit as rf
-        if rec.get("kind") == "format":
-            on = [k for k, v in manifest().items()
-                  if k != hit and (v.get("inplace") and v.get("kind") != "format"
-                                   or v.get("kind") == "physics_model")
-                  and os.path.normcase(v.get("utoc", "")) == os.path.normcase(rec.get("utoc", ""))]
-            if on: raise WardrobeError(f"remove the body physics first ({on[0]}): it was added on top of the 1.005 update")
-        try: rf.restore(rec, log)
-        except RuntimeError as e: raise WardrobeError(str(e))
-        if rec.get("kind") != "format":
-            model_key = f"{hit} (physics model)"
-            model_rec = manifest().get(model_key)
-            if model_rec:
-                m = manifest(); m.pop(model_key, None); _save_manifest(m)
-                _remove_unused_model_container(model_rec.get("model_id"))
-        bk, used = rec["backup"], bool(rec.get("body_physics"))
-        log(f"{'Undid the 1.005 update of' if rec.get('kind') == 'format' else 'Removed the body physics from'} {dst} "
-            f"(the backup stays in {bk})")
+        # every change goes at once: the costume returns to its original files
+        restore_costume(dict(utoc=rec["utoc"], path=rec["path"], label=rec.get("label") or hit), log)
+        bk, used = rec.get("backup"), bool(rec.get("body_physics"))
     else:
         bk = os.path.join(BACKUPS, f"{os.path.basename(dst)}_uninstalled_{time.strftime('%Y%m%d_%H%M%S')}")
         shutil.copytree(dst, bk); shutil.rmtree(dst)
@@ -951,7 +937,7 @@ def uninstall(name, restore=False, log=print):
     left = [k for k, v in installed().items() if _uses_physics(v)]
     pc = os.path.join(GAME, "End", "Content", "Paks", "~mods", physics.CONTAINER_DIR)
     if not left and os.path.isdir(pc) and used and not _other_physics_users(pc):
-        shutil.copytree(pc, os.path.join(bk, "_shared_" + physics.CONTAINER_DIR)); shutil.rmtree(pc)
+        shutil.rmtree(pc)                       # Wardrobe VII's own bundled files; Setup puts them back
         log(f"Removed the shared body physics container (no installed costume uses it)")
     log("Restart the game for the change to show.")
     return bk
@@ -982,15 +968,23 @@ def records_for(c):
 
 
 def restore_costume(c, log=print):
-    """Undo everything Wardrobe VII patched into an installed costume (physics model, body physics,
-    1.005 update), putting its original files back from the backups."""
-    recs = records_for(c)
-    if not (recs["model"] or recs["patches"]):
+    """Put a costume back to its original files: undoes every change Wardrobe VII made to it
+    (physics model, body physics, 1.005 update) at once, from its one original-files backup."""
+    import originals, retrofit as rf
+    recs = costume_records(c["utoc"])
+    if not recs:
         raise WardrobeError(f"{c['label']}: Wardrobe VII has not changed this costume")
-    if recs["model"]:
-        apply_physics_model("default", c, log)
-    for name in recs["patches"]:
-        uninstall(name, log=log)
+    try:
+        original_backup(c, log)
+        originals.restore(c["utoc"], c["path"], BACKUPS, rf._replace_all, log)
+    except (RuntimeError, OSError) as exc:
+        raise WardrobeError(str(exc)) from exc
+    m = manifest()
+    for k in recs: m.pop(k, None)
+    _save_manifest(m)
+    for r in recs.values():
+        if r.get("kind") == "physics_model": _remove_unused_model_container(r.get("model_id"))
+    log(f"{c['label']}: restored to its original files. Restart the game for the change to show.")
     return c
 
 
@@ -1034,6 +1028,21 @@ def backup_usage():
     return total, held
 
 
+def consolidate_backups(log=print):
+    """Give every costume Wardrobe VII changed its one original-files backup (adopting the oldest
+    backup an earlier version made for it), so the per-change backups are no longer needed."""
+    done = set()
+    for rec in list(manifest().values()):
+        u = rec.get("utoc")
+        if not u or not rec.get("path") or _norm(u) in done: continue
+        if not (rec.get("inplace") or rec.get("kind") == "physics_model"): continue
+        done.add(_norm(u))
+        if not os.path.isfile(u): continue
+        try: original_backup(dict(utoc=u, path=rec["path"], label=rec.get("label") or u), log)
+        except (RuntimeError, OSError) as e: log(f"Warning: {rec.get('label') or u}: {e}")
+    return len(done)
+
+
 def _kept_backups(include_originals):
     keep = set()
     for rec in manifest().values():
@@ -1045,14 +1054,21 @@ def _kept_backups(include_originals):
 
 
 def clear_backups(include_originals=False, log=print):
-    """Delete the backups folder's contents. Backups that hold the original files of costumes
-    Wardrobe VII patched are kept (Restore original needs them) unless include_originals is set;
-    then those costumes simply keep their current files. Returns the bytes freed."""
+    """Delete the backups folder's contents. Each costume Wardrobe VII changed keeps its one
+    original-files backup (Restore original needs it) unless include_originals is set; then those
+    costumes simply keep their current files. Returns the bytes freed."""
+    import originals
     if not os.path.isdir(BACKUPS): return 0
+    if not include_originals: consolidate_backups(log)
     keep = _kept_backups(include_originals)
     freed = 0
-    for entry in sorted(os.listdir(BACKUPS)):
-        p = os.path.join(BACKUPS, entry)
+    orig_root = os.path.join(BACKUPS, originals.DIRNAME)
+    import retrofit as rf
+    skip = {originals.DIRNAME} | (set() if include_originals else {rf.PRESET_ORIGINALS})
+    entries = [os.path.join(BACKUPS, e) for e in sorted(os.listdir(BACKUPS)) if e not in skip]
+    if os.path.isdir(orig_root):
+        entries += [os.path.join(orig_root, e) for e in sorted(os.listdir(orig_root))]
+    for p in entries:
         if _norm(p) in keep: continue
         try:
             size = backup_folder_size(p) if os.path.isdir(p) else os.path.getsize(p)
@@ -1062,13 +1078,13 @@ def clear_backups(include_originals=False, log=print):
             log(f"Warning: could not delete {p} ({e})")
     if include_originals:
         m = manifest()
-        gone = [k for k, v in m.items() if v.get("inplace") and v.get("backup") and not os.path.isdir(v["backup"])]
+        gone = [k for k, v in m.items() if (v.get("inplace") or v.get("kind") == "physics_model")
+                and v.get("backup") and not os.path.isdir(v["backup"])]
         for k in gone: m.pop(k)
         if gone: _save_manifest(m)
     log(f"Freed {freed / 1e6:.0f} MB of backups" + ("" if include_originals else
-        f"; kept {len(keep)} backup{'s' if len(keep) != 1 else ''} needed to restore patched costumes"))
+        f"; kept {len(keep)} original-files backup{'s' if len(keep) != 1 else ''} needed to restore changed costumes"))
     return freed
-
 
 def record_install(name, rec):
     m = manifest(); m[name] = rec; _save_manifest(m)
@@ -1083,6 +1099,91 @@ def _physics_model_record(c):
     if rec and os.path.normcase(rec.get("utoc", "")) == os.path.normcase(c["utoc"]):
         return rec
     return None
+
+
+def costume_records(utoc):
+    """{manifest key: record} of every change Wardrobe VII recorded on one costume container."""
+    u = _norm(utoc)
+    return {k: v for k, v in manifest().items()
+            if v.get("utoc") and _norm(v["utoc"]) == u and (v.get("inplace") or v.get("kind") == "physics_model")}
+
+
+def original_backup(c, log=print):
+    """The costume's one original-files backup (made the first time Wardrobe VII changes it).
+    Backups made by earlier versions, one per change, are adopted: the oldest one holds the
+    original files. Every record of the costume then points at the one backup."""
+    import originals
+    recs = costume_records(c["utoc"])
+    if not recs: originals.forget_if_stale(c["utoc"], c["path"], BACKUPS, log)
+    legacy = [r.get("backup") for r in sorted(recs.values(), key=lambda r: r.get("time", ""))]
+    bk = originals.ensure(c["utoc"], c["path"], BACKUPS, legacy, log)
+    if any(_norm(r.get("backup") or "") != _norm(bk) for r in recs.values()):
+        m = manifest()
+        for k in recs: m[k]["backup"] = bk
+        _save_manifest(m)
+    return bk
+
+
+def _original_utoc(c, bk):
+    return os.path.join(bk, os.path.relpath(c["utoc"], c["path"]))
+
+
+def rebuild_costume(c, tmp, log=print, model=None, body=None, reformat=None):
+    """Stage the costume's container from its original files with Wardrobe VII's changes made
+    again: the 1.005 update, body physics, then a physics model. Nothing is written to the
+    costume. body / reformat: None follows the costume's records, True/False forces it.
+    Returns (staged .utoc, model targets)."""
+    import physics as phys, retrofit as rf
+    mf = rf.mf
+    recs = costume_records(c["utoc"])
+    bk = original_backup(c, log)
+    src = _original_utoc(c, bk)
+    base = os.path.basename(c["utoc"])[:-5]
+    body_rec = next((r for r in recs.values() if r.get("inplace") and r.get("kind") != "format" and r.get("body_physics")), None)
+    if reformat is None: reformat = any(r.get("kind") == "format" for r in recs.values())
+    if body is None: body = body_rec is not None
+    if mf.utoc_format(src) == mf.OLD:
+        if not reformat:
+            raise WardrobeError(f"{c['label']} uses the pre-1.005 format; update it before changing its physics")
+        d = os.path.join(tmp, "format")
+        if not mf.convert_container(src, d, PATCHER, log=lambda s: log("  " + s)):
+            raise WardrobeError(f"{c['label']}: the Mesh Patcher found nothing to convert")
+        src = os.path.join(d, base + ".utoc")
+    if body:
+        toc = phys.iostore.Toc(src)
+        try: meshes = phys.costume_meshes(toc, phys.rename.read_packages(toc))
+        finally: toc.close()
+        w = phys.inject_container(src, meshes, os.path.join(tmp, "body"), base, log,
+                                  regions=(body_rec or {}).get("regions"), overwrite=(body_rec or {}).get("overwrite", "missing"))
+        if w: src = w
+    targets = []
+    if model is not None:
+        if phys.tunes_body_physics(model):
+            src = phys.prepare_for_tuned_model(src, os.path.join(tmp, "chest"), log)
+        d = os.path.join(tmp, "model"); os.makedirs(d, exist_ok=True)
+        src, targets = phys.retarget_container(src, model, d)
+    return src, targets
+
+
+def _reset_costume(c, log=print):
+    """Put the costume's original files back, then make its recorded 1.005 update again."""
+    import originals, retrofit as rf
+    bk = original_backup(c, log)
+    originals.restore(c["utoc"], c["path"], BACKUPS, rf._replace_all, log)
+    if any(r.get("kind") == "format" for r in costume_records(c["utoc"]).values()):
+        c["format"] = OLD_FORMAT
+        rf.update_format(c, OUT, BACKUPS, PATCHER, record_install, log, original=bk)
+
+
+def _write_staged(c, staged):
+    import retrofit as rf
+    files = rf._container_files(c["utoc"])
+    pairs = [(os.path.join(os.path.dirname(staged), os.path.basename(f)), f) for f in files
+             if os.path.basename(f).lower().endswith((".utoc", ".ucas"))]
+    if len(pairs) != 2 or any(not os.path.isfile(a) for a, _ in pairs):
+        raise WardrobeError(f"{c['label']}: the staged container is incomplete; nothing was changed")
+    rf._replace_all(pairs)
+    return [os.path.relpath(f, c["path"]) for _, f in pairs]
 
 
 def _is_costume_physics_override(record):
@@ -1201,15 +1302,24 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None,
         if not previous:
             log(f"{c['label']}: already using its original physics model")
             return c
-        try: rf.restore(previous, log)
-        except (RuntimeError, OSError) as exc: raise WardrobeError(str(exc)) from exc
+        others = {k: v for k, v in costume_records(c["utoc"]).items() if k != key}
+        try:
+            if not others:
+                import originals
+                original_backup(c, log)
+                originals.restore(c["utoc"], c["path"], BACKUPS, rf._replace_all, log)
+            else:                       # keep the 1.005 update and body physics, drop only the model
+                tmp = tempfile.mkdtemp(prefix="_physics_model_costume_", dir=OUT)
+                try: _write_staged(c, rebuild_costume(c, tmp, log)[0])
+                finally: shutil.rmtree(tmp, ignore_errors=True)
+        except (RuntimeError, OSError, ValueError) as exc: raise WardrobeError(str(exc)) from exc
         m = manifest(); m.pop(key, None); _save_manifest(m)
         _remove_unused_model_container(previous.get("model_id"))
-        log(f"{c['label']}: restored its physics model")
+        log(f"{c['label']}: back to its original physics")
         return c
 
     _on(c)
-    if c.get("format") == OLD_FORMAT:
+    if c.get("format") == OLD_FORMAT and not any(r.get("kind") == "format" for r in costume_records(c["utoc"]).values()):
         raise WardrobeError(f"{c['label']} uses the pre-1.005 format; update it before assigning a physics model")
     models = models if models is not None else phys.model_candidates(GAME, log=log)
     model_name = canonical_id(model_name)
@@ -1235,38 +1345,18 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None,
             _save_manifest(m)
         log(f"{c['label']}: already using {model['name']}")
         return c
-    if previous and not os.path.isdir(previous.get("backup", "")):
-        raise WardrobeError(f"the original physics-model backup for {c['label']} is missing; nothing was changed")
-
     os.makedirs(OUT, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="_physics_model_costume_", dir=OUT)
     try:
-        source = c["utoc"]
-        if previous:
-            # switching models: start again from the costume as it was before the first one
-            source = os.path.join(previous["backup"], os.path.relpath(c["utoc"], c["path"]))
-            if not os.path.isfile(source) or not os.path.isfile(source[:-5] + ".ucas"):
-                raise WardrobeError(f"the original physics-model backup for {c['label']} is incomplete; nothing was changed")
-        if phys.tunes_body_physics(model):
-            source = phys.prepare_for_tuned_model(source, os.path.join(tmp, "chest"), log)
-        _, targets = phys.retarget_container(source, model, tmp)
+        # always from the original files, so switching models never builds on an earlier one
+        backup = original_backup(c, log)
+        staged, targets = rebuild_costume(c, tmp, log, model=model)
         phys.ensure_model_container(model, GAME, OUT, log)
-        files = rf._container_files(c["utoc"])
-        if len(files) != 2:
-            raise WardrobeError(f"{c['label']}: expected both .utoc and .ucas files")
-        if previous:
-            backup = previous["backup"]
-        else:
-            backup = os.path.join(BACKUPS, f"{c['name']}_before_physics_model_{time.strftime('%Y%m%d_%H%M%S')}")
-            rf._backup_files(c["path"], files, backup, log)
-        pairs = [(os.path.join(tmp, os.path.basename(path)), path) for path in files]
-        if any(not os.path.isfile(src) for src, _ in pairs):
-            raise WardrobeError(f"{c['label']}: staged physics-model container is incomplete")
-        rf._replace_all(pairs)
+        files = _write_staged(c, staged)
         record_install(key, dict(
             path=c["path"], utoc=c["utoc"], kind="physics_model", costume=c["name"],
             label=f"{c['label']} ({model['name']})", character=c.get("character"),
-            backup=backup, files=[os.path.relpath(path, c["path"]) for path in files],
+            backup=backup, files=files,
             model_id=model["id"], model=model["name"], targets=targets,
             source_model_id=model.get("source_model_id", model["id"]),
             assignment_scope=assignment_scope,
@@ -1489,14 +1579,16 @@ def retrofit(name, log=print, cands=None, redo=False, preset=None, regions=None,
         raise WardrobeError(f"{c['label']} has a selected physics model; restore it with "
                             f"{CMD} physics-model default {c['name']} before changing body physics")
     try:
+        bk = original_backup(c, log)
         if c.get("format") == OLD_FORMAT and c["status"] in (rf.READY, rf.DONE):
             log("This costume was made before Rebirth 1.005; updating it first")
-            rf.update_format(c, OUT, BACKUPS, PATCHER, record_install, log)
+            rf.update_format(c, OUT, BACKUPS, PATCHER, record_install, log, original=bk)
         if c["status"] == rf.DONE and overwrite == "missing" and not redo:
             log(f"{c['label']} already has body physics added; skipped")
         else:
             prev = _prev(c) if c["status"] == rf.DONE else None
-            rf.retrofit(c, GAME, OUT, BACKUPS, record_install, prev, log, regions, overwrite)
+            rf.retrofit(c, GAME, OUT, BACKUPS, record_install, prev, log, regions, overwrite,
+                        original=bk, reset=lambda: _reset_costume(c, log))
             action = "updated" if overwrite != "missing" else "added"
             c["status"], c["detail"] = rf.DONE, f"body physics {action} (original backed up)"
         if preset: rf.apply_preset(c, GAME, preset, BACKUPS, log)
@@ -1515,19 +1607,25 @@ def refresh_physics(log=print):
             log(f"{name}: reset its selected physics model before updating body physics"); continue
         mk = _marker(rec["path"]); ch = mk.get("character")
         if not physics_supported(ch) or not (mk.get("body_physics") or physics_default(ch)): continue
-        bk = os.path.join(BACKUPS, f"{name}_before_physics_{time.strftime('%Y%m%d_%H%M%S')}")
+        # a costume Wardrobe VII installed itself: reinstalling makes it again, so the copy taken
+        # here only guards the update and is dropped afterwards
+        bk = os.path.join(BACKUPS, f".{name}_updating")
         try:
-            shutil.copytree(rec["path"], bk)
-            if not phys.apply(rec["path"], lambda s: log("  " + s)):
-                shutil.rmtree(bk, ignore_errors=True); continue
+            shutil.rmtree(bk, ignore_errors=True); shutil.copytree(rec["path"], bk)
+            changed = phys.apply(rec["path"], lambda s: log("  " + s))
         except Exception as e:
+            if os.path.isdir(bk):
+                shutil.rmtree(rec["path"], ignore_errors=True); shutil.copytree(bk, rec["path"])
+                shutil.rmtree(bk, ignore_errors=True)
             log(f"{name}: not changed ({e})"); continue
+        shutil.rmtree(bk, ignore_errors=True)
+        if not changed: continue
         mk["body_physics"] = True
         json.dump(mk, open(os.path.join(rec["path"], MARKER), "w", encoding="utf-8"), indent=1)
         m = manifest()
         if name in m:
             m[name]["shared"] = [phys.ensure_container(GAME, BACKUPS, log)]; _save_manifest(m)
-        log(f"{name}: updated (backup: {bk})"); n += 1
+        log(f"{name}: updated"); n += 1
     if n: phys.ensure_container(GAME, BACKUPS, log)
     log(f"Updated {n} costume{'s' if n != 1 else ''}")
     return n
@@ -1571,7 +1669,7 @@ def update_format(name, log=print, cands=None):
     if _physics_model_record(c):
         raise WardrobeError(f"{c['label']} has a selected physics model; restore it with "
                             f"{CMD} physics-model default {c['name']} before updating its format")
-    try: rf.update_format(c, OUT, BACKUPS, PATCHER, record_install, log)
+    try: rf.update_format(c, OUT, BACKUPS, PATCHER, record_install, log, original=original_backup(c, log))
     except RuntimeError as e: raise WardrobeError(str(e))
     return c
 

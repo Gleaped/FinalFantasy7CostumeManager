@@ -36,7 +36,7 @@ The tuning comes from the `tuning` rules in the model's `model.json`:
 
 Model tuning is checked when it is loaded: only motion settings may change. Gravity, mass, positions, rotations, offsets and constraint sizes can't be tuned; settings that pull a body back to its pose (`m_ParkRate`, cone strengths) may only get stronger, and swing limits may only get narrower. A `model.json` that breaks these rules is refused.
 
-Costumes assigned a bundled model before this version used one shared asset built for Tifa's standard outfit, which replaced the costume's own physics (and could change the chest's shape on other bodies). Assign the model again to move such a costume to the new tuning; the first backup is kept, and the new assignment starts from it.
+Costumes assigned a bundled model before this version used one shared asset built for Tifa's standard outfit, which replaced the costume's own physics (and could change the chest's shape on other bodies). Assign the model again to move such a costume to the new tuning; the new assignment starts from the costume's original files.
 
 Models assigned under their earlier names keep working: saved assignments and character defaults are mapped to the current names.
 
@@ -77,7 +77,7 @@ Defaults are saved in `physics_assignments.json`; per-costume assignments in `in
 ## Safety
 
 - The source model is copied into Wardrobe VII's own namespace; the original mod is never edited.
-- The costume's `.utoc` and `.ucas` are backed up before the first change. Switching models keeps that first backup.
+- The costume's original files are backed up once, before Wardrobe VII first changes it. Assigning or switching a model rebuilds the costume from those originals (with its 1.005 update and body physics made again), so nothing is stacked on an earlier model and no new backup is made. **Original physics** removes only the model; **Restore original files** undoes every change.
 - A generated model copy is removed once no costume uses it.
 - The stability checks flag a costume whose model copy is missing, and a weapon or prop that was given body physics.
 

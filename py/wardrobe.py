@@ -1203,6 +1203,23 @@ def _remove_unused_model_container(model_id):
     if os.path.isdir(path): shutil.rmtree(path)
 
 
+def update_physics_models(log=print, models=None):
+    """Build again every assigned physics model whose installed copy is out of date (made
+    from an earlier version of the model). Costumes keep pointing at the same assets, so
+    only the model copy changes. Returns the names updated. The game must be closed."""
+    import physics as phys
+    used = {canonical_id(r.get("model_id")) for r in manifest().values()
+            if r.get("kind") == "physics_model" and r.get("model_id")}
+    if not used: return []
+    models = models if models is not None else phys.model_candidates(GAME, log=log)
+    done = []
+    for m in models:
+        if m["id"] in used and not phys.model_container_current(m, GAME):
+            phys.ensure_model_container(m, GAME, OUT, log)
+            done.append(m["name"])
+    return done
+
+
 def cleanup_unused_physics_models(log=print):
     """Remove orphaned Wardrobe VII model copies that have no costume assignments."""
     import physics as phys
@@ -1269,6 +1286,12 @@ def stability_context():
     import physics
     ctx = dict(container_status=physics.container_status(GAME),
                models_dir=os.path.join(GAME, "End", "Content", "Paks", "~mods", physics.MODEL_CONTAINER_DIR))
+    try:
+        ctx["stale_models"] = {m["id"] for m in physics.model_candidates(GAME, include_profiles=False)
+                               if os.path.isdir(os.path.join(ctx["models_dir"], m["id"]))
+                               and not physics.model_container_current(m, GAME)}
+    except Exception:
+        ctx["stale_models"] = set()
     try:
         import meshformat as mf
         ctx["templates_old"] = [ch for ch, d in templates(quick=True).items()
@@ -1507,6 +1530,7 @@ def reapply_physics_models(log=print):
     cands = retrofit_candidates(log)
     by_utoc = {os.path.normcase(c["utoc"]): c for c in cands}
     models = physics.model_candidates(GAME, log=log)
+    update_physics_models(log, models)
     done, failed = [], []
     for i, r in enumerate(sorted(recs, key=lambda r: r.get("label", "").casefold()), 1):
         c = by_utoc.get(os.path.normcase(r["utoc"])) or dict(
@@ -1979,6 +2003,10 @@ def setup(log=print, aes=True, remake_cache=True):
                     phys.ensure_container(GAME, BACKUPS, log)
             except Exception as e:
                 log(f"Warning: the shared body-physics container could not be checked ({type(e).__name__}: {e})")
+            try:
+                update_physics_models(log)
+            except Exception as e:
+                log(f"Warning: the physics models could not be updated ({type(e).__name__}: {e})")
         import bodypresets
         if bodypresets.available(GAME):
             try: bodypresets.install(GAME, log)

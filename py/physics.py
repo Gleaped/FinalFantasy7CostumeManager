@@ -10,7 +10,7 @@ Two parts:
      mesh's physics-asset import is pointed at the matching BNM in the container. BodySliders'
      groups drive those same bones.
 """
-import struct, os, sys, re, glob, shutil, functools, hashlib, math, time, tempfile, uuid, zipfile, posixpath
+import json, struct, os, sys, re, glob, shutil, functools, hashlib, math, time, tempfile, uuid, zipfile, posixpath
 HERE = os.path.dirname(os.path.abspath(__file__))
 import convert                                   # sets up the Mesh Patcher lib path
 from convert import iostore, rename, cityhash, modmesh, build, template_looks, export_payload, splice_export
@@ -798,14 +798,45 @@ def _clone_model_container(model, out_dir):
     return written
 
 
+MODEL_STAMP = "wardrobe-model.json"
+MODEL_BUILD = 2                       # raise when the way model containers are built changes
+
+
+def model_stamp(model):
+    """What an installed model container was built from: the model's settings and its source
+    container. A container whose stamp differs is out of date and is built again."""
+    src = model.get("utoc") or ""
+    files = [src, src[:-5] + ".ucas"] if src.endswith(".utoc") else []
+    data = dict(build=MODEL_BUILD, id=model.get("id"), targets=sorted(model.get("targets") or ()),
+                tuning=model.get("tuning"), profile=(model.get("profile") or {}).get("id"),
+                source=[_sha(f) for f in files if os.path.isfile(f)])
+    return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def installed_model_stamp(dst):
+    try:
+        with open(os.path.join(dst, MODEL_STAMP), encoding="utf-8") as fh: return json.load(fh).get("stamp")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def model_container_current(model, game):
+    """True when the installed copy of a model was built from its current settings."""
+    dst = os.path.join(game, "End", "Content", "Paks", "~mods", MODEL_CONTAINER_DIR, model["id"])
+    return installed_model_stamp(dst) == model_stamp(model)
+
+
 def ensure_model_container(model, game, out_root, log=print):
-    """Install a verified namespaced copy of an external physics model."""
+    """Install a verified namespaced copy of a physics model, building it again when the
+    installed copy was made from other settings (an earlier version of the model)."""
     root = os.path.join(game, "End", "Content", "Paks", "~mods", MODEL_CONTAINER_DIR)
     dst = os.path.join(root, model["id"])
     base = "z_WardrobeVII_Model_" + model["id"] + "_P"
+    stamp = model_stamp(model)
     if os.path.isdir(dst):
         installed = os.path.join(dst, base + ".utoc")
-        if os.path.isfile(installed) and os.path.isfile(installed[:-5] + ".ucas") and not rename.verify(installed):
+        if installed_model_stamp(dst) == stamp and os.path.isfile(installed) \
+                and os.path.isfile(installed[:-5] + ".ucas") and not rename.verify(installed):
             toc = iostore.Toc(installed)
             try:
                 packages = rename.read_packages(toc)
@@ -815,19 +846,31 @@ def ensure_model_container(model, game, out_root, log=print):
             finally: toc.close()
             expected = {p.casefold() for p in _model_asset_paths(model).values()}
             if actual == expected: return dst
-        raise RuntimeError(f"an incomplete or invalid physics model already exists at {dst}; it was left unchanged")
+        log(f"Physics model {model['name']}: the installed copy is out of date; building it again")
 
     os.makedirs(out_root, exist_ok=True)
     os.makedirs(root, exist_ok=True)
     work = tempfile.mkdtemp(prefix="_physics_model_", dir=out_root)
     stage = os.path.join(root, ".wardrobe-model-stage-" + uuid.uuid4().hex)
+    old = os.path.join(root, ".wardrobe-model-old-" + uuid.uuid4().hex)
     try:
         _clone_model_container(model, work)
+        with open(os.path.join(work, MODEL_STAMP), "w", encoding="utf-8") as fh:
+            json.dump(dict(stamp=stamp, model=model["id"], time=time.strftime("%Y-%m-%d %H:%M")), fh)
         shutil.copytree(work, stage)
-        os.replace(stage, dst)
+        if os.path.isdir(dst):
+            try: os.replace(dst, old)
+            except OSError as exc:
+                raise RuntimeError(f"could not replace the physics model {model['name']} (close the game first): {exc}") from exc
+        try:
+            os.replace(stage, dst)
+        except OSError:
+            if os.path.isdir(old) and not os.path.isdir(dst): os.replace(old, dst)
+            raise
     finally:
         if os.path.isdir(work): shutil.rmtree(work, ignore_errors=True)
         if os.path.isdir(stage): shutil.rmtree(stage, ignore_errors=True)
+        if os.path.isdir(old): shutil.rmtree(old, ignore_errors=True)
     log(f"Installed isolated physics model {model['name']} at {dst}")
     return dst
 

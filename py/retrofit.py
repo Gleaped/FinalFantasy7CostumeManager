@@ -453,6 +453,9 @@ def retrofit(c, game, out_root, backups, record, prev=None, log=print, regions=N
         if w is None:
             if overwrite == "wardrobe":
                 raise RuntimeError("no selected Wardrobe VII-injected chains or missing chains were found; no costume files changed")
+            if c["status"] == HAS:
+                raise RuntimeError("it already has its own chains for every selected region; use Body physics, "
+                                   "Replace every supported chain to use Wardrobe VII's chains instead")
             raise RuntimeError("no mesh uses a supported physics asset or needs the selected update")
         detected = mf.utoc_format(w)
         if detected != mf.NEW:

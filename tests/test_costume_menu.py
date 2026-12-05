@@ -75,3 +75,15 @@ class CostumeMenuTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnPhysicsMenuTests(unittest.TestCase):
+    def test_costume_with_its_own_physics_can_take_the_regions_it_lacks(self):
+        keys = flat(costume_menu.menu([costume(status="has physics")]))
+        self.assertTrue(keys["physics:all"])
+        self.assertTrue(keys["physics:lower"])
+        self.assertTrue(keys["rebuild:all"])
+
+    def test_built_in_physics_still_cannot_be_patched(self):
+        keys = flat(costume_menu.menu([costume(status="native")]))
+        self.assertFalse(keys["physics:all"])

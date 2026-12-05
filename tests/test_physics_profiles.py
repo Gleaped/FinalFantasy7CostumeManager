@@ -1031,6 +1031,39 @@ class StaleBundledModelTests(unittest.TestCase):
         self.assertEqual([order[k] for k in sorted(order)], ["Natural Bounce", "Springy Bounce", "Heavy Bounce"])
 
 
+class ModelContainerUpdateTests(unittest.TestCase):
+    def test_a_model_copy_from_other_settings_is_built_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = os.path.join(tmp, "game")
+            src = os.path.join(tmp, "src.utoc"); open(src, "wb").write(b"toc"); open(src[:-5] + ".ucas", "wb").write(b"cas")
+            model = dict(id="Builtin_BustStrong", name="Heavy Bounce", utoc=src, targets=["/Game/X/PC0002_00_BNM"],
+                         tuning={"fields": {"m_Bounciness": {"scale": 2.0}}})
+            dst = os.path.join(game, "End", "Content", "Paks", "~mods", physics.MODEL_CONTAINER_DIR, model["id"])
+            os.makedirs(dst); open(os.path.join(dst, "old.utoc"), "wb").write(b"old")
+
+            def clone(m, out):
+                open(os.path.join(out, "new.utoc"), "wb").write(b"new")
+            with mock.patch.object(physics, "_clone_model_container", side_effect=clone):
+                self.assertFalse(physics.model_container_current(model, game))
+                physics.ensure_model_container(model, game, os.path.join(tmp, "out"), log=lambda _: None)
+            self.assertEqual(sorted(os.listdir(dst)), ["new.utoc", physics.MODEL_STAMP])
+            self.assertTrue(physics.model_container_current(model, game))
+            # changing the tuning makes the installed copy out of date again
+            model["tuning"] = {"fields": {"m_Bounciness": {"scale": 1.5}}}
+            self.assertFalse(physics.model_container_current(model, game))
+
+    def test_costume_check_flags_an_out_of_date_model(self):
+        import stability
+        c = dict(physics_refs=["/Game/WardrobeVII/PhysicsModels/Builtin_BustStrong/PC0002_00_BNM"], models=["Tifa"])
+        with tempfile.TemporaryDirectory() as models_dir:
+            os.makedirs(os.path.join(models_dir, "Builtin_BustStrong"))
+            ctx = dict(container_status="ok", models_dir=models_dir, stale_models={"Builtin_BustStrong"})
+            codes = [f["code"] for f in stability._physics_findings(c, ctx)]
+            self.assertIn("physics-model-stale", codes)
+            ctx["stale_models"] = set()
+            self.assertNotIn("physics-model-stale", [f["code"] for f in stability._physics_findings(c, ctx)])
+
+
 class LegacyModelNameTests(unittest.TestCase):
     def test_saved_ids_and_names_map_to_renamed_models(self):
         from physics_names import canonical_id, physics_label
@@ -1114,7 +1147,11 @@ class BundledTuningTests(unittest.TestCase):
         self.assertEqual(min(self.ALL, key=lambda n: get(n, "m_Damping")), "strong")
         cone = lambda n: self.meta(n)["tuning"]["cones"]["mLimitZ"]["scale"]
         self.assertGreater(cone("strong"), cone("medium"))
-        self.assertLess(get("strong", "mActorTransDrag"), 1.0)
+        # all of them bounce up and down far more than they sway on turns
+        for n in self.ALL:
+            self.assertLessEqual(get(n, "mActorCentrifugal"), 0.3)
+            self.assertLessEqual(cone(n), 0.6)
+            self.assertGreater(get(n, "mActorRotDrag"), 1.0)
 
     def test_shape_changing_rules_are_refused(self):
         for fields, cones in (({"mGravityScale": {"scale": 1.1}}, {}), ({"m_Mass": {"scale": 2}}, {}),

@@ -88,7 +88,8 @@ def menu(sel, game="Rebirth", ctx=None):
         entries.append(_act("update", f"Update to 1.005 ({len(old)})" if not one else "Update to 1.005", w and not offs))
     entries.append(_sep())
 
-    can_add = [c for c in sel if c.get("status") in (READY, DONE)]
+    # costumes with their own physics can take the regions they lack (their own chains are kept)
+    can_add = [c for c in sel if c.get("status") in (READY, DONE, HAS)]
     can_rebuild = [c for c in sel if c.get("status") in (READY, DONE, HAS)]
     phys = [_act("physics:" + k, label, w and can_add and not offs) for k, label in REGION_CHOICES]
     phys.append(_sep())

@@ -18,19 +18,22 @@
       "mActorFictitiousForce": {
         "scale": 1.8
       },
-      "mActorTransDrag": {
-        "scale": 0.7
-      },
       "mActorCentrifugal": {
-        "scale": 0.5
+        "scale": 0.25
       },
       "mChainRootCentrifugal": {
-        "scale": 0.5
+        "scale": 0.25
+      },
+      "mActorRotDrag": {
+        "scale": 1.5
+      },
+      "mChainRootRotDrag": {
+        "scale": 1.5
       }
     },
     "cones": {
       "mLimitZ": {
-        "scale": 0.85
+        "scale": 0.55
       }
     },
     "more": [

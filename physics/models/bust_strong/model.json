@@ -58,8 +58,18 @@
           },
           "mActorTransDrag": {
             "scale": 0.4
+          },
+          "m_Mass": {
+            "scale": 7.5
+          },
+          "mGravityScale": {
+            "scale": 2.7
+          },
+          "m_ParkRate": {
+            "scale": 0.5
           }
-        }
+        },
+        "lower_body": true
       }
     ]
   }

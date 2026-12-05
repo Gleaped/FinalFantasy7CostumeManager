@@ -19,7 +19,7 @@ Three models are bundled. All three work for every character:
 
 The hips, thighs and belly only move when the costume has those body physics regions (**Body physics** menu).
 
-A bundled model changes **only how the body moves**, never its size or resting shape. It starts from the physics asset of the costume's own character and outfit (in the body-physics container, which is the game's asset plus the added chains) and changes a few motion settings on the chest bodies (and, for Springy and Heavy Bounce, on the added hips, thighs and belly bodies). Positions, rotations, gravity, mass, constraints and the up-and-down swing limit stay as they are, so the chest hangs exactly as it does with the costume's own physics.
+A bundled model changes **only how the body moves**, never the chest's size or resting shape (Heavy Bounce also gives the hips, thighs and belly more weight; see below). It starts from the physics asset of the costume's own character and outfit (in the body-physics container, which is the game's asset plus the added chains) and changes a few motion settings on the chest bodies (and, for Springy and Heavy Bounce, on the added hips, thighs and belly bodies). Positions, rotations, gravity, mass, constraints and the up-and-down swing limit stay as they are, so the chest hangs exactly as it does with the costume's own physics.
 
 When a model is assigned, Wardrobe VII:
 
@@ -50,6 +50,11 @@ Hips, thighs and belly (the added `Bdy_Inj_*_b` bodies):
 | `mChainRootFictitiousForce` | | × 3.0 | the whole region follows those moves more |
 | `m_Bounciness` | × 1.2 | × 1.9 | more bounce (at most 0.95) |
 | `mActorTransDrag` | | × 0.4 | follows movement more loosely |
+| `m_Mass` | | × 7.5 | heavier, so it swings in slow, heavy waves |
+| `mGravityScale` | | × 2.7 | hangs and drops with the weight of the chest |
+| `m_ParkRate` | | × 0.5 | returns to its shape more slowly |
+
+Heavy's hips, thighs and belly weigh about as much as the chest, so they settle a little lower at rest than without a model. This is the only resting-shape change a bundled model makes, and the chest is never part of it: a rule group may change weight only when it is marked `"lower_body": true` and its `bodies` select no chest body.
 
 A `tuning` can list further groups of rules under `"more"`, each with its own `bodies`, `fields` and `cones`.
 

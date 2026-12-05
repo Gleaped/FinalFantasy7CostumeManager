@@ -294,12 +294,29 @@ def tuning_groups(tuning):
     return [tuning] + list(tuning.get("more") or [])
 
 
+CHEST_BODY_SAMPLES = ("Bdy_Tifa_L_Breast_b_Phy_0_1", "Bdy_Inj_L_Breast_b_Phy_0_1", "L_Breast_a_Phy", "R_Breast_b_Phy")
+LOWER_BODY_FIELDS = {"m_Mass", "mGravityScale", "m_ParkRate"}   # what a lower_body group may also change
+
+
+def _lower_body_group(group):
+    """A group marked "lower_body" may give the hips, thighs and belly more weight (they settle a
+    little lower at rest); it must never select a chest body."""
+    if not group.get("lower_body"): return False
+    try: rx = re.compile(group.get("bodies") or "", re.I)
+    except re.error: return False
+    return bool(group.get("bodies")) and not any(rx.search(n) for n in CHEST_BODY_SAMPLES)
+
+
 def motion_only_problems(tuning):
-    """Rules in a tuning that could change the resting shape (empty when it only changes motion)."""
+    """Rules in a tuning that could change the resting shape (empty when it only changes motion).
+    A lower_body group may also change weight and pull-back on the hips, thighs and belly."""
     bad = []
     for group in tuning_groups(tuning):
+        lower = _lower_body_group(group)
+        if group.get("lower_body") and not lower: bad.append("lower_body group that selects the chest")
         for name, rule in (group.get("fields") or {}).items():
             if name in MOTION_FIELDS: continue
+            if lower and name in LOWER_BODY_FIELDS: continue
             if name in RESTORING_FIELDS and _rule_direction(rule) == 1: continue
             bad.append(name)
         for name, rule in (group.get("cones") or {}).items():
@@ -310,7 +327,7 @@ def motion_only_problems(tuning):
 
 
 def _group_ok(group, top):
-    allowed = {"bodies", "fields", "cones"} | ({"more"} if top else set())
+    allowed = {"bodies", "fields", "cones"} | ({"more"} if top else {"lower_body"})
     ok = (isinstance(group, dict) and set(group) <= allowed and isinstance(group.get("fields"), dict)
           and group["fields"] and isinstance(group.get("cones", {}), dict))
     if ok and group.get("bodies") is not None:

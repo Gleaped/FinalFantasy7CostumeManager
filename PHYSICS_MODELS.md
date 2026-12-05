@@ -9,18 +9,17 @@ Both are on the Costumes page's right-click menu, under **Body physics** and **P
 
 ## Bundled physics models
 
-Four models are bundled. All four work for every character:
+Three models are bundled. All three work for every character:
 
 | Model | Motion |
 | --- | --- |
-| Subtle Bounce | Subtle |
-| Medium Bounce | Moderate |
-| Strong Bounce | Strong and springy; the hips, thighs and belly move a little more too |
-| Full Body Bounce | The loosest, for large bodies: the chest swings more freely, and the hips, thighs and belly move much more |
+| Natural Bounce | Realistic: a lively, natural bounce when walking, firm rather than floppy |
+| Springy Bounce | Exaggerated, anime style: a big, fast bounce that keeps snapping back to its shape; the hips, thighs and belly move a little more too |
+| Heavy Bounce | The loosest and heaviest, for large bodies: the chest swings and settles slowly, and the hips, thighs and belly move much more |
 
 The hips, thighs and belly only move when the costume has those body physics regions (**Body physics** menu).
 
-A bundled model changes **only how the body moves**, never its size or resting shape. It starts from the physics asset of the costume's own character and outfit (in the body-physics container, which is the game's asset plus the added chains) and changes a few motion settings on the chest bodies (and, for Strong and Full Body Bounce, on the added hips, thighs and belly bodies). Positions, rotations, gravity, mass, constraints and the up-and-down swing limit stay as they are, so the chest hangs exactly as it does with the costume's own physics.
+A bundled model changes **only how the body moves**, never its size or resting shape. It starts from the physics asset of the costume's own character and outfit (in the body-physics container, which is the game's asset plus the added chains) and changes a few motion settings on the chest bodies (and, for Springy and Heavy Bounce, on the added hips, thighs and belly bodies). Positions, rotations, gravity, mass, constraints and the up-and-down swing limit stay as they are, so the chest hangs exactly as it does with the costume's own physics.
 
 When a model is assigned, Wardrobe VII:
 
@@ -31,22 +30,22 @@ The tuning comes from the `tuning` rules in the model's `model.json`:
 
 Chest:
 
-| Setting | Subtle | Medium | Strong | Full Body | Effect |
-| --- | --- | --- | --- | --- | --- |
-| `m_Bounciness` | × 1.1 | × 1.35 | × 1.7 | × 2.0 | more bounce (at most 0.95) |
-| `m_ParkRate` | × 1.15 | × 1.3 | × 1.6 | × 1.15 | springs back to its shape faster, so it bounces instead of hanging |
-| `m_Damping` | | | | × 0.7 | keeps moving longer |
-| `mActorFictitiousForce` | | × 1.15 | × 1.25 | × 1.6 | more motion from running, stopping and jumping |
-| `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.6 | × 0.5 | × 0.5 | × 0.5 | less swing when the character turns |
-| `mActorTransDrag` | | | | × 0.75 | follows movement more loosely |
-| Cone `mLimitZ` | × 0.9 | × 0.8 | × 0.7 | × 0.8 | a narrower sideways swing |
+| Setting | Natural | Springy | Heavy | Effect |
+| --- | --- | --- | --- | --- |
+| `m_Bounciness` | × 1.2 | × 2.2 | × 2.0 | more bounce (at most 0.95) |
+| `m_ParkRate` | × 1.25 | × 2.0 | | springs back to its shape faster, so it bounces instead of hanging |
+| `m_Damping` | | × 0.6 | × 0.5 | keeps moving longer |
+| `mActorFictitiousForce` | × 1.1 | × 1.5 | × 1.8 | more motion from running, stopping and jumping |
+| `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.6 | × 0.5 | × 0.5 | less swing when the character turns |
+| `mActorTransDrag` | | | × 0.7 | follows movement more loosely |
+| Cone `mLimitZ` | × 0.9 | × 0.75 | × 0.85 | a narrower sideways swing |
 
 Hips, thighs and belly (the added `Bdy_Inj_*_b` bodies):
 
-| Setting | Strong | Full Body | Effect |
+| Setting | Springy | Heavy | Effect |
 | --- | --- | --- | --- |
 | `m_Damping` | × 0.7 | × 0.4 | keeps moving longer |
-| `mActorFictitiousForce` | × 1.6 | × 2.5 | more motion from running, stopping and jumping |
+| `mActorFictitiousForce` | × 1.5 | × 2.5 | more motion from running, stopping and jumping |
 | `m_Bounciness` | × 1.2 | × 1.4 | more bounce (at most 0.95) |
 | `mActorTransDrag` | | × 0.6 | follows movement more loosely |
 
@@ -56,7 +55,7 @@ Model tuning is checked when it is loaded: only motion settings may change. Grav
 
 Costumes assigned a bundled model before this version used one shared asset built for Tifa's standard outfit, which replaced the costume's own physics (and could change the chest's shape on other bodies). Assign the model again to move such a costume to the new tuning; the new assignment starts from the costume's original files.
 
-Models assigned under their earlier names keep working: saved assignments and character defaults are mapped to the current names.
+Models assigned under their earlier names (including Subtle, Medium and Strong Bounce) keep working: saved assignments and character defaults are mapped to the current names.
 
 ## Imported and installed models
 

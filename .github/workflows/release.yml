@@ -57,7 +57,6 @@ jobs:
             'physics/models/bust_subtle/model.json',
             'physics/models/bust_medium/model.json',
             'physics/models/bust_strong/model.json',
-            'physics/models/full_body_bounce/model.json',
             'physics/npc/natural/z_WardrobeVII_NPCPhysics_Natural_P.pak',
             'physics/npc/natural/z_WardrobeVII_NPCPhysics_Natural_P.ucas',
             'physics/npc/natural/z_WardrobeVII_NPCPhysics_Natural_P.utoc',

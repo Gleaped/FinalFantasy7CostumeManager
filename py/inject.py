@@ -281,7 +281,8 @@ def _side_gate(pos, side, inner=-1.5, outer=1.5):
 
 
 def _hip_thigh_vertical_gates(z, hip_z):
-    butt = (_gate_above(z, hip_z - 24.0, hip_z - 8.0)
+    # full seats reach well below the hip joint
+    butt = (_gate_above(z, hip_z - 30.0, hip_z - 14.0)
             * _gate_below(z, hip_z + 1.0, hip_z + 16.0))
     thigh = _gate_below(z, hip_z - 12.0, hip_z + 8.0)
     return butt, thigh

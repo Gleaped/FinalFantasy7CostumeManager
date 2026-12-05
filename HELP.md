@@ -79,6 +79,7 @@ Unstable (likely to crash or fail to load):
 - **Copies of the mod loader's own files** inside a costume. They replace the real ones. Remove them or reinstall the mod without them.
 - **Converted on an outdated template**: the DressCode template the costume was built on is still in the 1.004 format. Update the templates on Setup, then convert the costume again.
 - **Body physics container missing or out of date**: run Setup.
+- **Physics model out of date**: the costume's physics model was installed by an earlier version and no longer matches the costume. Close the game and run Setup, which builds the model again.
 - **Physics model no longer installed**: choose another physics model, or Original physics.
 - **Weapon or prop with body physics**: a weapon has none of the body bones, and the game crashes when the costume changes. Use **Restore original files**.
 
@@ -101,7 +102,7 @@ In the **Body physics** menu:
 - **Replace every supported chain** also re-places the chains the outfit came with.
 - **Replace body chains, keep chest** re-places hips, thighs and belly only.
 
-Rebuilds always start from the original backup. A region is added only when the costume's skeleton has the bone it hangs from, so any character can have body physics.
+Rebuilds always start from the original backup. A costume that comes with its own physics can still take the regions it lacks: **All regions** adds the missing ones and keeps the costume's own chains (use **Replace every supported chain** to use Wardrobe VII's chains instead). A region is added only when the costume's skeleton has the bone it hangs from, so any character can have body physics.
 
 ### Physics models
 

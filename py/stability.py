@@ -79,6 +79,11 @@ def _physics_findings(c, ctx):
                                 f"Points at physics model {m.group(1)}, which is no longer installed. "
                                 "Choose Physics model, Original, or assign the model again."))
             break
+        if m and m.group(1) in (ctx.get("stale_models") or ()):
+            out.append(_finding(CRASH, "physics-model-stale",
+                                f"Uses physics model {m.group(1)}, whose installed copy is from an earlier version "
+                                "and doesn't match this costume. Run Setup (or physics-reapply) with the game closed."))
+            break
     meshes = " ".join(c.get("models") or ())
     if refs and WEAPON.search(meshes) and any("_BNM" in r for r in refs) and c.get("status") in ("retrofitted",):
         out.append(_finding(CRASH, "weapon-body-physics",
@@ -166,7 +171,7 @@ def mark_shared_assets(cands):
 def check(c, ctx=None):
     """Findings for one costume candidate (a dict from the costume scan).
 
-    ctx: dict(container_status=..., models_dir=..., templates_old=[character, ...]).
+    ctx: dict(container_status=..., models_dir=..., stale_models={model id, ...}, templates_old=[character, ...]).
     """
     ctx = ctx or {}
     out = []

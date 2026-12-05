@@ -52,7 +52,7 @@ class NpcPhysicsTests(unittest.TestCase):
         self.assertEqual(npcphysics.status(str(self.game))["state"], "off")
 
     @mock.patch.object(npcphysics, "overridden", return_value=[])
-    def test_install_switch_and_remove_keep_backups(self, _):
+    def test_install_switch_and_remove_make_no_backups(self, _):
         npcphysics.install(str(self.game), "natural", str(self.backups), self.log)
         st = npcphysics.status(str(self.game))
         self.assertEqual((st["state"], st["level"]), ("on", "natural"))
@@ -62,14 +62,12 @@ class NpcPhysicsTests(unittest.TestCase):
         self.assertEqual((st["state"], st["level"]), ("on", "full"))
         self.assertEqual(sorted(os.listdir(self.dst())),
                          sorted(npcphysics.base_name("full") + e for e in npcphysics.EXTS))
-        before = [d for d in os.listdir(self.backups) if d.startswith("npcphysics_before_change_")]
-        self.assertEqual(len(before), 1)
-        self.assertTrue((self.backups / before[0] / (npcphysics.base_name("natural") + ".utoc")).is_file())
 
         npcphysics.remove(str(self.game), str(self.backups), self.log)
         self.assertFalse(self.dst().exists())
         self.assertEqual(npcphysics.status(str(self.game))["state"], "off")
-        self.assertTrue(any(d.startswith("npcphysics_removed_") for d in os.listdir(self.backups)))
+        # the files are Wardrobe VII's own bundle, so nothing is backed up
+        self.assertFalse(self.backups.exists() and os.listdir(self.backups))
         # nothing left behind from staging
         self.assertEqual([d for d in os.listdir(self.dst().parent) if d.startswith(".wardrobe-npcphysics")], [])
 

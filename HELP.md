@@ -47,7 +47,7 @@ Select one or more costumes (Ctrl or Shift for several) and right-click, double-
 | Convert to Remake | Ports a Rebirth costume to Remake (one costume at a time). |
 | Convert to Rebirth | On the Remake list: converts a Remake costume into a Rebirth DressCode costume. |
 | Open folder | Opens the mod's folder. |
-| Restore original files | Puts back the files Wardrobe VII changed (physics, presets, physics models, 1.005 update). |
+| Restore original files | Puts the costume back exactly as it was before Wardrobe VII first changed it, undoing body physics, physics models and the 1.005 update at once. |
 | Uninstall | Removes the mod. A copy goes to the backups folder first. |
 
 Close the game before any action that changes files.
@@ -182,7 +182,9 @@ Hair and cloth physics keep working in the port: each Rebirth physics bone is mo
 
 Tools that can be downloaded are fetched by **Set up**. Game mods from Nexus Mods need your own login, so the list links to each one for you to install with your mod manager.
 
-**Storage.** Shows the size of the backups folder, the Remake and Rebirth caches, and work files, each with **Clear…**. Clearing backups asks whether to keep the originals of costumes that are still patched, so **Restore original files** keeps working. The caches only hold copies of your own game files and are refilled when needed.
+**Storage.** Shows the size of the backups folder, the Remake and Rebirth caches, and work files, each with **Clear…**. Clearing backups asks whether to keep the originals of costumes that are still changed, so **Restore original files** keeps working. Backups made by earlier versions (one per change) are folded into each costume's one original backup when you clear, and the rest are deleted. The caches only hold copies of your own game files and are refilled when needed.
+
+**Backups.** Each costume gets one backup of its original files, in `backups\Originals`, taken the first time Wardrobe VII changes it. Later changes (body physics, a physics model, the 1.005 update, switching models) don't back it up again: every change is rebuilt from that original, and **Restore original files** puts it back. BodySliders keeps the outfit's own settings file once, in `backups\BodySliders originals`. NPC physics and the body-physics container are Wardrobe VII's own files and are not backed up.
 
 ### The Remake key
 

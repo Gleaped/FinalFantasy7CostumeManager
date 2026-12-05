@@ -30,15 +30,21 @@ B_LEN = 24.246                                        # a_Phy -> b_Phy along a's
 INSET = float(np.linalg.norm(TIFA_TIP - TIFA_B))      # b_Phy sits this far inside the surface
 SKIP_SLOTS = ("Hair", "Head", "Eye", "Lash", "Brow", "Mouth", "Teeth", "Tongue")
 ARM_BONES = ("UpperArm", "Elbow", "ForeArm", "Hand", "Finger", "Thumb", "Neck", "Head")
-# Conservative visual-response profiles for added or replaced chains. These tune how much
-# skin follows each chain; cooked Bonamik damping and limits remain unchanged.
+# How much skin follows each added chain; cooked Bonamik damping and limits stay unchanged.
+# The chest follows its chain the way the game's fuller Tifa bodies do (about 0.9 across the
+# breast, fading out towards the chest wall), so a chest that had no chain visibly moves.
+# The falloff grows with the size of the chest, measured from the spine to its front.
 W_MAX, R0, R1 = 0.36, 5.0, 17.0
-MAX_SHIFT = 8.0
-W_TOTAL = 0.76                                        # hard cap across all targeted chains
+CHEST_W, CHEST_R0, CHEST_R1 = 0.9, 7.0, 15.0
+TIFA_DEPTH = 11.6                                     # Tifa's chest front, cm ahead of C_Spine_d
+CHEST_SCALE_MAX = 1.6
+MAX_SHIFT = 14.0
+W_TOTAL = 0.76                                        # cap across the hips, thigh and belly chains
+W_TOTAL_CHEST = 0.92                                  # cap with the chest chain included
 
 # key, bone prefix, parent bone ({s} = side), sides, BNM group, falloff (W_MAX, R0, R1)
 REGIONS = [
-    dict(key="chest", part="Breast", parent="C_Spine_d", sides="LR", group="Bust", fall=(W_MAX, 6.0, 14.0)),
+    dict(key="chest", part="Breast", parent="C_Spine_d", sides="LR", group="Bust", fall=(CHEST_W, CHEST_R0, CHEST_R1)),
     dict(key="hips", part="Butt", parent="C_Hip_a", sides="LR", group="Butt", fall=(0.44, 4.0, 24.0),
          cone=dict(mLimitY=7.0, mLimitZ=5.5)),
     dict(key="thighs", part="Thigh", parent="{s}_UpperLeg_a", sides="LR", group="Thigh", fall=(0.52, 4.0, 20.0),
@@ -237,6 +243,12 @@ def belly_tip(pos, keep, hip, spa, spb):
     thr = np.percentile(P[:, 0], 97); t = P[P[:, 0] >= thr].mean(0); t[1] = 0.0
     return {"C": t}
 
+def chest_falloff_scale(depth):
+    """How much wider the chest weight falloff is than Tifa's, for a chest `depth` cm ahead of
+    the spine (bigger chests reach further from the chain)."""
+    return float(np.clip(depth / TIFA_DEPTH, 1.0, CHEST_SCALE_MAX))
+
+
 def _quant(ws):
     """floats summing to 1 -> u8 summing to 255, largest first."""
     q = np.floor(np.array(ws) * 255).astype(int); r = 255 - q.sum()
@@ -349,18 +361,21 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
 
     # -- where each chain goes: {region key: {side: (b_world, world rotation)}} -----------
     place, masks = {}, {}
+    chest_scale = 1.0
     for r in todo:
         k = r["key"]
         if k == "chest":
-            tip = chest_tip(m, st, anchors)
-            if tip is None:
-                log("  could not find the chest on this mesh; using Tifa's position"); tip = TIFA_TIP.copy()
-            shift = np.clip(tip - TIFA_TIP, -MAX_SHIFT, MAX_SHIFT); tip = TIFA_TIP + shift
+            found = chest_tip(m, st, anchors)
+            if found is None:
+                log("  could not find the chest on this mesh; using Tifa's position"); found = TIFA_TIP.copy()
+            shift = np.clip(found - TIFA_TIP, -MAX_SHIFT, MAX_SHIFT); tip = TIFA_TIP + shift
             pl = {}
             for side, sg in (("L", -1), ("R", 1)):
                 b = np.array([tip[0], sg * tip[1], tip[2]]) - (TIFA_TIP - TIFA_B) * np.array([1, sg, 1])
-                pl[side] = (b, np.array(TIFA_SPO_WQ[side]), np.array([tip[0], sg * tip[1], tip[2]]))
+                pl[side] = (b, np.array(TIFA_SPO_WQ[side]), np.array([found[0], sg * found[1], found[2]]))
             place[k] = pl
+            chest_scale = chest_falloff_scale(found[0] - st[0])
+            log(f"  chest: front {found[0] - st[0]:.1f} cm ahead of the spine; weight falloff x{chest_scale:.2f}")
             masks[k] = lambda sg, _st=st: body * _gate_above(pos[:, 0], _st[0] - 2.0, _st[0] + 2.0) * _side_gate(pos, "L" if sg < 0 else "R")
             continue
         if k == "hips":
@@ -429,8 +444,11 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
 
     # -- weights ----------------------------------------------------------
     wa = {}                                          # a_Phy global bone index -> weight per vertex
+    chest_bones = set()
     for r in todo:
         wmax, r0, r1 = r["fall"]
+        if r["key"] == "chest":
+            r0, r1 = r0 * chest_scale, r1 * chest_scale
         for s in r["_sides"]:
             chain = chain_names(r, s)
             c = place[r["key"]][s][2]
@@ -441,9 +459,15 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
             # visible weight seams at the pelvis, side split and thigh boundary.
             gate = np.asarray(masks[r["key"]](sg), dtype=float)
             wa[chain_idx[chain[1]]] = wmax * f * np.clip(gate, 0.0, 1.0)
+            if r["key"] == "chest": chest_bones.add(chain_idx[chain[1]])
     if wa:
+        body_only = [g for g in wa if g not in chest_bones]
+        if body_only:                                # hips, thighs and belly together stay at W_TOTAL
+            sub = sum(wa[g] for g in body_only)
+            over = sub > W_TOTAL
+            for g in body_only: wa[g][over] *= W_TOTAL / sub[over]
         tot = sum(wa.values())
-        cap = np.full(len(pos), W_TOTAL)
+        cap = np.full(len(pos), W_TOTAL_CHEST if chest_bones else W_TOTAL)
         if preserve_ids:
             preserved = (w * np.isin(gb, tuple(preserve_ids))).sum(1)
             cap = np.minimum(cap, np.maximum(0.0, 1.0 - preserved))
@@ -547,7 +571,7 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
     if added_bones: actions.append(f"added {added_bones} bones")
     if updated_bones: actions.append(f"replaced {updated_bones} existing bones")
     log(f"  {'; '.join(actions)} ({', '.join(REGION_NAMES[r['key']].lower() for r in todo)}); "
-        f"{moved} vertices updated; total physics influence capped at {W_TOTAL:.2f}")
+        f"{moved} vertices updated; total physics influence capped at {W_TOTAL_CHEST if chest_bones else W_TOTAL:.2f}")
     return True
 
 

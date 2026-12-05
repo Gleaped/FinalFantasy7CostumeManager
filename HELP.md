@@ -102,7 +102,7 @@ In the **Body physics** menu:
 - **Replace every supported chain** also re-places the chains the outfit came with.
 - **Replace body chains, keep chest** re-places hips, thighs and belly only.
 
-Rebuilds always start from the original backup. A costume that comes with its own physics can still take the regions it lacks: **All regions** adds the missing ones and keeps the costume's own chains (use **Replace every supported chain** to use Wardrobe VII's chains instead). A region is added only when the costume's skeleton has the bone it hangs from, so any character can have body physics.
+Rebuilds always start from the original backup. On a body with a much larger chest than Tifa's, the hips, thighs and belly weights are fuller too, so more of the body follows those chains. A costume that comes with its own physics can still take the regions it lacks: **All regions** adds the missing ones and keeps the costume's own chains (use **Replace every supported chain** to use Wardrobe VII's chains instead). A region is added only when the costume's skeleton has the bone it hangs from, so any character can have body physics.
 
 ### Physics models
 
@@ -110,7 +110,7 @@ A physics model sets how the chest moves: how far, how fast, and how much it bou
 
 - **Natural Bounce**: realistic; a lively, natural bounce when walking, firm rather than floppy.
 - **Springy Bounce**: exaggerated, anime style; a big, fast bounce that keeps snapping back to its shape.
-- **Heavy Bounce**: the loosest and heaviest, for large bodies; the hips, thighs and belly move much more too.
+- **Heavy Bounce**: the most extreme, for exaggerated bodies; the chest, hips, thighs and belly all keep rippling long after each step.
 
 All three keep side-to-side motion low and put most of the motion up and down. The hips, thighs and belly only move when the costume has those body physics regions. Body physics can be added or changed while a model is assigned: the model is put back afterwards.
 

@@ -41,6 +41,17 @@ CHEST_SCALE_MAX = 1.6
 MAX_SHIFT = 14.0
 W_TOTAL = 0.8                                         # cap across the hips, thigh and belly chains
 W_TOTAL_CHEST = 0.92                                  # cap with the chest chain included
+# Exaggerated bodies (a chest far deeper than Tifa's) get fuller hips, thigh and belly weights
+# too: more of the mesh follows those chains, and it follows them more strongly.
+BODY_W_GAIN = 0.8                                     # weight x (1 + gain * (scale - 1))
+BODY_W_MAX = 0.92
+
+
+def body_weight_gain(scale):
+    """(weight factor, radius factor, total cap) for the hips, thighs and belly on a body whose
+    chest falloff scale is `scale` (1.0 for Tifa-sized bodies and smaller)."""
+    scale = max(1.0, float(scale))
+    return 1.0 + BODY_W_GAIN * (scale - 1.0), float(np.sqrt(scale)), min(BODY_W_MAX, W_TOTAL * (1.0 + 0.25 * (scale - 1.0)))
 
 # key, bone prefix, parent bone ({s} = side), sides, BNM group, falloff (W_MAX, R0, R1)
 REGIONS = [
@@ -364,6 +375,11 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
     # -- where each chain goes: {region key: {side: (b_world, world rotation)}} -----------
     place, masks = {}, {}
     chest_scale = 1.0
+    size = chest_tip(m, st, anchors)                   # how exaggerated the body is
+    body_scale = chest_falloff_scale(size[0] - st[0]) if size is not None else 1.0
+    gain, reach, body_cap = body_weight_gain(body_scale)
+    if body_scale > 1.0 and any(r["key"] != "chest" for r in todo):
+        log(f"  large body (chest {size[0] - st[0]:.1f} cm deep): hips, thighs and belly weights x{gain:.2f}")
     for r in todo:
         k = r["key"]
         if k == "chest":
@@ -451,6 +467,8 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
         wmax, r0, r1 = r["fall"]
         if r["key"] == "chest":
             r0, r1 = r0 * chest_scale, r1 * chest_scale
+        else:
+            wmax, r0, r1 = wmax * gain, r0 * reach, r1 * reach
         for s in r["_sides"]:
             chain = chain_names(r, s)
             c = place[r["key"]][s][2]
@@ -464,12 +482,12 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
             if r["key"] == "chest": chest_bones.add(chain_idx[chain[1]])
     if wa:
         body_only = [g for g in wa if g not in chest_bones]
-        if body_only:                                # hips, thighs and belly together stay at W_TOTAL
+        if body_only:                                # hips, thighs and belly together stay at body_cap
             sub = sum(wa[g] for g in body_only)
-            over = sub > W_TOTAL
-            for g in body_only: wa[g][over] *= W_TOTAL / sub[over]
+            over = sub > body_cap
+            for g in body_only: wa[g][over] *= body_cap / sub[over]
         tot = sum(wa.values())
-        cap = np.full(len(pos), W_TOTAL_CHEST if chest_bones else W_TOTAL)
+        cap = np.full(len(pos), W_TOTAL_CHEST if chest_bones else body_cap)
         if preserve_ids:
             preserved = (w * np.isin(gb, tuple(preserve_ids))).sum(1)
             cap = np.minimum(cap, np.maximum(0.0, 1.0 - preserved))

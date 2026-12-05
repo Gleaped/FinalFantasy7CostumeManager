@@ -15,7 +15,7 @@ Three models are bundled. All three work for every character:
 | --- | --- |
 | Natural Bounce | Realistic: a lively, natural bounce when walking, firm rather than floppy |
 | Springy Bounce | Exaggerated, anime style: a big, fast bounce that keeps snapping back to its shape; the hips, thighs and belly move a little more too |
-| Heavy Bounce | The loosest and heaviest, for large bodies: the chest swings and settles slowly, and the hips, thighs and belly move much more |
+| Heavy Bounce | The most extreme, for exaggerated bodies: the chest, hips, thighs and belly all keep rippling long after each step |
 
 The hips, thighs and belly only move when the costume has those body physics regions (**Body physics** menu).
 
@@ -32,10 +32,11 @@ Chest:
 
 | Setting | Natural | Springy | Heavy | Effect |
 | --- | --- | --- | --- | --- |
-| `m_Bounciness` | × 1.2 | × 2.2 | × 2.0 | more bounce (at most 0.95) |
+| `m_Bounciness` | × 1.2 | × 2.2 | × 3.4 | more bounce (at most 0.95) |
 | `m_ParkRate` | × 1.25 | × 2.0 | | springs back to its shape faster, so it bounces instead of hanging |
-| `m_Damping` | | × 0.6 | × 0.5 | keeps moving longer |
-| `mActorFictitiousForce` | × 1.1 | × 1.5 | × 1.8 | more motion from running, stopping and jumping |
+| `m_Damping` | | × 0.6 | × 0.3 | keeps moving longer |
+| `mActorFictitiousForce` | × 1.1 | × 1.5 | × 2.6 | more motion from running, stopping and jumping |
+| `mChainRootFictitiousForce` | | | × 2.0 | the whole chest follows those moves more |
 | `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.3 | × 0.2 | × 0.25 | much less swing when the character turns |
 | `mActorRotDrag`, `mChainRootRotDrag` | × 1.5 | × 1.5 | × 1.5 | turns with the body instead of swinging out |
 | Cone `mLimitZ` | × 0.6 | × 0.45 | × 0.55 | a much narrower sideways swing, so the motion stays up and down |
@@ -44,10 +45,11 @@ Hips, thighs and belly (the added `Bdy_Inj_*_b` bodies):
 
 | Setting | Springy | Heavy | Effect |
 | --- | --- | --- | --- |
-| `m_Damping` | × 0.7 | × 0.4 | keeps moving longer |
-| `mActorFictitiousForce` | × 1.5 | × 2.5 | more motion from running, stopping and jumping |
-| `m_Bounciness` | × 1.2 | × 1.4 | more bounce (at most 0.95) |
-| `mActorTransDrag` | | × 0.6 | follows movement more loosely |
+| `m_Damping` | × 0.7 | × 0.15 | keeps moving longer |
+| `mActorFictitiousForce` | × 1.5 | × 5.0 | more motion from running, stopping and jumping |
+| `mChainRootFictitiousForce` | | × 3.0 | the whole region follows those moves more |
+| `m_Bounciness` | × 1.2 | × 1.9 | more bounce (at most 0.95) |
+| `mActorTransDrag` | | × 0.4 | follows movement more loosely |
 
 A `tuning` can list further groups of rules under `"more"`, each with its own `bodies`, `fields` and `cones`.
 

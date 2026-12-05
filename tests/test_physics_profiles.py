@@ -176,6 +176,34 @@ class PhysicsProfileTests(unittest.TestCase):
         reference = "/Game/Character/Player/PC0002_11_Tifa_NewOutfit/Model/PC0002_11_BNM"
         self.assertEqual(physics._model_bnm_refs(reference.encode()), {reference: "PC0002_11_BNM"})
 
+    def test_retarget_drops_physics_assets_the_costume_ships_itself(self):
+        own = "/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"
+        own9 = "/Game/Character/Player/PC0002_09_Tifa_Dress/Model/PC0002_09_BNM"
+        model = dict(id="Builtin_BustStrong", name="Bust Strong", targets=[own, own9])
+        target = "/Game/WardrobeVII/PhysicsModels/Builtin_BustStrong/PC0002_00_BNM"
+        raws = {1: b"mesh " + own.encode(), 2: own.encode(), 3: own9.encode()}
+        packages = {1: dict(name="/Game/Mod/Tifa_Mesh", chunk=1), 2: dict(name=own, chunk=2),
+                    3: dict(name=own9, chunk=3)}
+
+        class Toc:
+            mount = "../../../"
+            def __init__(self, path): self.path = path
+            def read(self, chunk): return raws[chunk] if self.path == "in.utoc" else b"mesh " + target.encode()
+            def close(self): pass
+
+        rename = physics.rename
+        stubs = dict(read_packages=lambda toc: packages if toc.path == "in.utoc" else {1: packages[1]},
+                     rename_container=mock.Mock(return_value="out.utoc"), verify=lambda path: [],
+                     rewrite_chunks=lambda *a, **k: None, _refuse_if_needed=lambda *a: None)
+        with mock.patch.object(physics.iostore, "Toc", Toc, create=True), \
+             mock.patch.multiple(rename, create=True, **stubs), \
+             mock.patch.object(physics.cityhash, "object_id", lambda path, leaf: hash(path), create=True), \
+             mock.patch.object(physics, "_container_path_for", return_value=lambda n: n), \
+             mock.patch.object(physics, "bnm_refs", lambda raw: physics._model_bnm_refs(raw)):
+            written, _ = physics.retarget_container("in.utoc", model, "out")
+        self.assertEqual(written, "out.utoc")
+        self.assertEqual(sorted(stubs["rename_container"].call_args.kwargs["drop"]), sorted([own, own9]))
+
     def test_costume_scan_records_every_detected_character_rig(self):
         raw = (
             b"/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM "

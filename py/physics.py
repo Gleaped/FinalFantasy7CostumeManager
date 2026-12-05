@@ -839,8 +839,10 @@ def retarget_container(utoc, model, out_dir):
     try:
         packages = rename.read_packages(toc)
         redirects, import_ids, unmatched = {}, {}, set()
+        refs_by_package = {}
         for p in packages.values():
-            for old, leaf in _model_bnm_refs(toc.read(p["chunk"])).items():
+            refs_by_package[p["name"].casefold()] = found = _model_bnm_refs(toc.read(p["chunk"]))
+            for old, leaf in found.items():
                 target = _model_asset_path_for_reference(model, old, asset_paths)
                 if target:
                     redirects[old.casefold()] = target
@@ -853,7 +855,11 @@ def retarget_container(utoc, model, out_dir):
         if not redirects:
             raise RuntimeError(f"the costume does not reference any physics targets in {model['name']}")
 
+        # physics assets the costume ships itself are dropped: the model's assets replace them
         owned = [p["name"] for p in packages.values() if p["name"].casefold() in redirects]
+        kept_refs = {old.casefold() for name, found in refs_by_package.items()
+                     if name not in redirects for old in found}
+        expected = {redirects[old] for old in kept_refs if old in redirects}
         original_rewrite = rename.rewrite_chunks
         rename.rewrite_chunks = functools.partial(original_rewrite, extra_imports=import_ids)
         try:
@@ -889,7 +895,7 @@ def retarget_container(utoc, model, out_dir):
                 for path in bnm_refs(result.read(p["chunk"]))}
     finally:
         result.close()
-    missing = sorted(set(redirects.values()) - refs)
+    missing = sorted(expected - refs)
     if missing:
         raise RuntimeError("costume model selection did not preserve all new physics references: "
                            + ", ".join(missing))

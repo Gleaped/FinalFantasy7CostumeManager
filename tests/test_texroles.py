@@ -20,6 +20,16 @@ class ClassifyNameTests(unittest.TestCase):
         self.assertEqual(texroles.classify_name("Coat_Roughness_4096px")[1], "Mg")
         self.assertEqual(texroles.classify_name("Coat_Metallic")[1], "Mr")
 
+    def test_split_channels_of_a_packed_map(self):
+        # "ARM" = ambient occlusion, roughness, metallic, one texture per channel
+        self.assertEqual(texroles.classify_name("GF_Sweet_02_Body_ARM_R"), ("gf_sweet_02_body", "O"))
+        self.assertEqual(texroles.classify_name("GF_Sweet_02_Body_ARM_G"), ("gf_sweet_02_body", "Mg"))
+        self.assertEqual(texroles.classify_name("GF_Sweet_02_Helmet_ARM_B"), ("gf_sweet_02_helmet", "Mr"))
+
+    def test_diffuse_opacity_mask_shares_the_stem(self):
+        self.assertEqual(texroles.classify_name("GF_Sweet_02_Body_DO_alpha"), ("gf_sweet_02_body", "A"))
+        self.assertEqual(texroles.classify_name("SkinRougness")[1], "Mg")
+
     def test_names_that_say_nothing(self):
         for leaf in ("body", "cow_fix", "aerith_tatto", "423414", "Doro"):
             self.assertIsNone(texroles.classify_name(leaf), leaf)
@@ -60,6 +70,20 @@ class FillUnnamedTests(unittest.TestCase):
         fmt = {GAME + "X": "PF_BC7", MOD + "cow_fix": "PF_DXT1"}
         tex, _ = texroles.fill_unnamed({}, [GAME + "X", MOD + "cow_fix"], fmt.get, lambda n: n.startswith(MOD))
         self.assertEqual(tex["C"], MOD + "cow_fix")
+
+
+class ColourPickTests(unittest.TestCase):
+    def test_grey_texture_loses_to_one_with_colour(self):
+        # Bunny Akali: "RUGNEESwwwet" (a grey wetness map) sits before the real skin colour map
+        fmt = {MOD + "RUGNEESwwwet": "PF_DXT1", MOD + "toso_tatto": "PF_DXT1"}
+        sat = {MOD + "RUGNEESwwwet": 0.01, MOD + "toso_tatto": 0.3}
+        tex, _ = texroles.fill_unnamed({}, [MOD + "RUGNEESwwwet", MOD + "toso_tatto"], fmt.get, lambda n: True, sat.get)
+        self.assertEqual(tex["C"], MOD + "toso_tatto")
+
+    def test_all_grey_keeps_the_first(self):
+        fmt = {MOD + "blanco": "PF_DXT1", MOD + "negro": "PF_DXT1"}
+        tex, _ = texroles.fill_unnamed({}, [MOD + "blanco", MOD + "negro"], fmt.get, lambda n: True, {}.get)
+        self.assertEqual(tex["C"], MOD + "blanco")
 
 
 class RemakeMapTests(unittest.TestCase):

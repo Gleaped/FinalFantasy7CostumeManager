@@ -1114,7 +1114,11 @@ class BundledTuningTests(unittest.TestCase):
         self.assertEqual(min(self.ALL, key=lambda n: get(n, "m_Damping")), "strong")
         cone = lambda n: self.meta(n)["tuning"]["cones"]["mLimitZ"]["scale"]
         self.assertGreater(cone("strong"), cone("medium"))
-        self.assertLess(get("strong", "mActorTransDrag"), 1.0)
+        # all of them bounce up and down far more than they sway on turns
+        for n in self.ALL:
+            self.assertLessEqual(get(n, "mActorCentrifugal"), 0.3)
+            self.assertLessEqual(cone(n), 0.6)
+            self.assertGreater(get(n, "mActorRotDrag"), 1.0)
 
     def test_shape_changing_rules_are_refused(self):
         for fields, cones in (({"mGravityScale": {"scale": 1.1}}, {}), ({"m_Mass": {"scale": 2}}, {}),

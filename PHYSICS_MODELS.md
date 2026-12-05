@@ -36,9 +36,9 @@ Chest:
 | `m_ParkRate` | × 1.25 | × 2.0 | | springs back to its shape faster, so it bounces instead of hanging |
 | `m_Damping` | | × 0.6 | × 0.5 | keeps moving longer |
 | `mActorFictitiousForce` | × 1.1 | × 1.5 | × 1.8 | more motion from running, stopping and jumping |
-| `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.6 | × 0.5 | × 0.5 | less swing when the character turns |
-| `mActorTransDrag` | | | × 0.7 | follows movement more loosely |
-| Cone `mLimitZ` | × 0.9 | × 0.75 | × 0.85 | a narrower sideways swing |
+| `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.3 | × 0.2 | × 0.25 | much less swing when the character turns |
+| `mActorRotDrag`, `mChainRootRotDrag` | × 1.5 | × 1.5 | × 1.5 | turns with the body instead of swinging out |
+| Cone `mLimitZ` | × 0.6 | × 0.45 | × 0.55 | a much narrower sideways swing, so the motion stays up and down |
 
 Hips, thighs and belly (the added `Bdy_Inj_*_b` bodies):
 

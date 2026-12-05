@@ -22,15 +22,21 @@
         "scale": 1.5
       },
       "mActorCentrifugal": {
-        "scale": 0.5
+        "scale": 0.2
       },
       "mChainRootCentrifugal": {
-        "scale": 0.5
+        "scale": 0.2
+      },
+      "mActorRotDrag": {
+        "scale": 1.5
+      },
+      "mChainRootRotDrag": {
+        "scale": 1.5
       }
     },
     "cones": {
       "mLimitZ": {
-        "scale": 0.75
+        "scale": 0.45
       }
     },
     "more": [

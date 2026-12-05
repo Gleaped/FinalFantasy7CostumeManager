@@ -6,18 +6,21 @@ Kept free of heavy imports so the window can label costumes before the physics l
 # Earlier bundled model names -> the name the model has now. Costumes assigned before a rename keep
 # working (their generated copy is still installed); they are only shown under the new name.
 RENAMED = {
-    "Heavy Bust - Tifa": "Subtle Bounce",
-    "Heavy Bust - Big": "Medium Bounce",
-    "Heavy Bust - Huge": "Strong Bounce",
-    "Builtin_HeavyBustTifa": "Subtle Bounce",
-    "Builtin_HeavyBustBig": "Medium Bounce",
-    "Builtin_HeavyBustHuge": "Strong Bounce",
-    "All Characters - Natural": "Subtle Bounce",
-    "All Characters - Full": "Medium Bounce",
-    "All Characters - Heavy": "Strong Bounce",
-    "Builtin_AllCharactersNatural": "Subtle Bounce",
-    "Builtin_AllCharactersFull": "Medium Bounce",
-    "Builtin_AllCharactersHeavy": "Strong Bounce",
+    "Heavy Bust - Tifa": "Natural Bounce",
+    "Heavy Bust - Big": "Springy Bounce",
+    "Heavy Bust - Huge": "Heavy Bounce",
+    "Builtin_HeavyBustTifa": "Natural Bounce",
+    "Builtin_HeavyBustBig": "Springy Bounce",
+    "Builtin_HeavyBustHuge": "Heavy Bounce",
+    "All Characters - Natural": "Natural Bounce",
+    "All Characters - Full": "Springy Bounce",
+    "All Characters - Heavy": "Heavy Bounce",
+    "Builtin_AllCharactersNatural": "Natural Bounce",
+    "Builtin_AllCharactersFull": "Springy Bounce",
+    "Builtin_AllCharactersHeavy": "Heavy Bounce",
+    "Subtle Bounce": "Natural Bounce",
+    "Medium Bounce": "Springy Bounce",
+    "Strong Bounce": "Heavy Bounce",
 }
 
 

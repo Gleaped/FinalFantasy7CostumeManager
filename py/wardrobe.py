@@ -1608,9 +1608,16 @@ def retrofit(name, log=print, cands=None, redo=False, preset=None, regions=None,
     if overwrite not in OVERWRITE_MODES: raise WardrobeError(f"unknown physics overwrite mode: {overwrite}")
     cands = cands if cands is not None else retrofit_candidates()
     c = _on(name if isinstance(name, dict) else _find(name, cands))
-    if _physics_model_record(c):
-        raise WardrobeError(f"{c['label']} has a selected physics model; restore it with "
-                            f"{CMD} physics-model default {c['name']} before changing body physics")
+    model = _physics_model_record(c)
+    if model:
+        # body physics goes under the model: take the model off, change the body, put it back
+        log(f"{c['label']} uses {model.get('model') or model.get('model_id')}; it is put back after the body physics")
+        apply_physics_model("default", c, log, cands)
+        try:
+            return retrofit(c, log, cands, redo, preset, regions, overwrite)
+        finally:
+            apply_physics_model(model.get("model_id"), c, log, None, None,
+                                assignment_scope=model.get("assignment_scope") or "costume_override", rebuild=True)
     try:
         bk = original_backup(c, log)
         if c.get("format") == OLD_FORMAT and c["status"] in (rf.READY, rf.DONE):

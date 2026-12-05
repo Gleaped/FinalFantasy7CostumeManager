@@ -1,34 +1,57 @@
 {
   "schema": 1,
-  "id": "Builtin_BustStrong",
-  "name": "Strong Bounce",
-  "order": 3,
   "author": "Wardrobe VII",
   "source": "body_physics",
+  "id": "Builtin_BustStrong",
+  "name": "Heavy Bounce",
+  "order": 3,
   "tuning": {
     "bodies": "_Breast_[ab]_Phy",
     "fields": {
       "m_Bounciness": {
-        "scale": 1.5,
+        "scale": 2.0,
         "max": 0.95
       },
+      "m_Damping": {
+        "scale": 0.5
+      },
       "mActorFictitiousForce": {
-        "scale": 1.35
+        "scale": 1.8
+      },
+      "mActorTransDrag": {
+        "scale": 0.7
       },
       "mActorCentrifugal": {
         "scale": 0.5
       },
       "mChainRootCentrifugal": {
         "scale": 0.5
-      },
-      "mActorTransDrag": {
-        "scale": 0.85
       }
     },
     "cones": {
       "mLimitZ": {
-        "scale": 0.7
+        "scale": 0.85
       }
-    }
+    },
+    "more": [
+      {
+        "bodies": "Bdy_Inj_[LRC]_(Butt|Thigh|Belly)_b",
+        "fields": {
+          "m_Damping": {
+            "scale": 0.4
+          },
+          "mActorFictitiousForce": {
+            "scale": 2.5
+          },
+          "m_Bounciness": {
+            "scale": 1.4,
+            "max": 0.95
+          },
+          "mActorTransDrag": {
+            "scale": 0.6
+          }
+        }
+      }
+    ]
   }
 }

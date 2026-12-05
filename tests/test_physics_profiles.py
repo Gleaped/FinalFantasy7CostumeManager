@@ -387,7 +387,7 @@ class PhysicsProfileTests(unittest.TestCase):
             models = physics.model_candidates("unused-game", include_profiles=False)
 
         bundled = [model for model in models if model["source_kind"] == "bundled"]
-        self.assertEqual([model["name"] for model in bundled], ["Subtle Bounce", "Medium Bounce", "Strong Bounce"])
+        self.assertEqual([model["name"] for model in bundled], ["Natural Bounce", "Springy Bounce", "Heavy Bounce"])
         self.assertEqual([model["id"] for model in bundled],
                          ["Builtin_BustSubtle", "Builtin_BustMedium", "Builtin_BustStrong"])
         for model in bundled:
@@ -786,7 +786,7 @@ class PhysicsProfileTests(unittest.TestCase):
         np.testing.assert_allclose(side_gate, [0.0, 0.5, 1.0])
 
     def test_buttock_and_thigh_envelopes_overlap_smoothly(self):
-        z = np.array([76.0, 84.0, 92.0, 98.0, 104.0, 116.0])
+        z = np.array([68.0, 78.0, 88.0, 98.0, 104.0, 116.0])
         butt, thigh = inject._hip_thigh_vertical_gates(z, 100.0)
 
         self.assertEqual(butt[0], 0.0)
@@ -1028,7 +1028,7 @@ class StaleBundledModelTests(unittest.TestCase):
             with open(ROOT / "physics" / "models" / f"bust_{name}" / "model.json", encoding="utf-8") as f:
                 m = json.load(f)
             order[m["order"]] = m["name"]
-        self.assertEqual([order[k] for k in sorted(order)], ["Subtle Bounce", "Medium Bounce", "Strong Bounce"])
+        self.assertEqual([order[k] for k in sorted(order)], ["Natural Bounce", "Springy Bounce", "Heavy Bounce"])
 
 
 class LegacyModelNameTests(unittest.TestCase):
@@ -1037,38 +1037,84 @@ class LegacyModelNameTests(unittest.TestCase):
         self.assertEqual(canonical_id("Builtin_HeavyBustTifa"), "Builtin_BustSubtle")
         self.assertEqual(canonical_id("Builtin_HeavyBustHuge"), "Builtin_BustStrong")
         self.assertEqual(canonical_id("Builtin_AllCharactersFull"), "Builtin_BustMedium")
-        self.assertEqual(physics_label("Builtin_AllCharactersHeavy"), "Strong Bounce")
-        self.assertEqual(canonical_id("Heavy Bust - Big"), "Medium Bounce")
-        self.assertEqual(canonical_id("All Characters - Heavy"), "Strong Bounce")
+        self.assertEqual(physics_label("Builtin_AllCharactersHeavy"), "Heavy Bounce")
+        self.assertEqual(canonical_id("Heavy Bust - Big"), "Springy Bounce")
+        self.assertEqual(canonical_id("All Characters - Heavy"), "Heavy Bounce")
         self.assertEqual(canonical_id("Imported_Something"), "Imported_Something")
-        self.assertEqual(physics_label("Builtin_HeavyBustBig"), "Medium Bounce")
-        self.assertEqual(physics_label("All Characters - Natural - Advanced"), "Subtle Bounce - Advanced")
+        self.assertEqual(physics_label("Builtin_HeavyBustBig"), "Springy Bounce")
+        self.assertEqual(physics_label("All Characters - Natural - Advanced"), "Natural Bounce - Advanced")
+        self.assertEqual(physics_label("Strong Bounce"), "Heavy Bounce")
+        self.assertEqual(canonical_id("Subtle Bounce"), "Natural Bounce")
 
 
 class BundledTuningTests(unittest.TestCase):
+    ALL = ("subtle", "medium", "strong")
+
     def meta(self, name):
-        return physics._load_model_metadata(os.path.join(ROOT, "physics", "models", "bust_" + name))
+        folder = "bust_" + name
+        return physics._load_model_metadata(os.path.join(ROOT, "physics", "models", folder))
 
     def test_bundled_models_only_change_motion(self):
-        for name in ("subtle", "medium", "strong"):
+        for name in self.ALL:
             meta = self.meta(name)
             self.assertEqual(meta["source"], "body_physics")
             self.assertEqual(physics.motion_only_problems(meta["tuning"]), [])
-            for field in ("mGravityScale", "m_Mass", "m_LocalTransform", "m_LocalRotation", "m_ParkRate"):
-                self.assertNotIn(field, meta["tuning"]["fields"])
+            for group in physics.tuning_groups(meta["tuning"]):
+                for field in ("mGravityScale", "m_Mass", "m_LocalTransform", "m_LocalRotation"):
+                    self.assertNotIn(field, group["fields"])
+                park = group["fields"].get("m_ParkRate")
+                if park: self.assertGreaterEqual(park["scale"], 1.0); self.assertNotIn("max", park)
+
+    def test_body_region_groups_only_touch_added_hips_thighs_and_belly(self):
+        import re
+        for name in ("medium", "strong"):
+            more = self.meta(name)["tuning"]["more"]
+            rx = re.compile(more[0]["bodies"])
+            for body in ("Bdy_Inj_L_Butt_b_0_1", "Bdy_Inj_R_Thigh_b_0_1", "Bdy_Inj_C_Belly_b_0_1"):
+                self.assertTrue(rx.search(body), body)
+            for body in ("Bdy_Inj_L_Butt_a_0_1", "Bdy_Inj_L_Breast_b_Phy_0_1", "Tifa_C_Hip_a_0_1", "Bdy_Hair_a_0_1"):
+                self.assertFalse(rx.search(body), body)
+
+    def test_later_groups_skip_assets_without_those_bodies(self):
+        bonamik = types.ModuleType("bonamik")
+        calls = []
+        def tune(raw, fields, select=None, cones=None):
+            calls.append(select)
+            if "Inj" in (select or ""): raise RuntimeError("no physics field matched the tuning rules")
+            return raw + b"!"
+        bonamik.tune = tune
+        tuning = {"bodies": "Breast", "fields": {"m_Bounciness": {"scale": 1.2}},
+                  "more": [{"bodies": "Bdy_Inj_", "fields": {"m_Damping": {"scale": 0.5}}}]}
+        with mock.patch.dict(sys.modules, {"bonamik": bonamik}):
+            self.assertEqual(physics._tune_package(b"x", tuning), b"x!")
+        self.assertEqual(calls, ["Breast", "Bdy_Inj_"])
 
     def test_bundled_models_match_every_bust_body(self):
         import re
-        for name in ("subtle", "medium", "strong"):
+        for name in self.ALL:
             rx = re.compile(self.meta(name)["tuning"]["bodies"])
             for body in ("Bdy_Tifa_L_Breast_b_Phy_0_1", "Bdy_Tifa_Bdy_Tifa_R_Breast_b_Phy_0_1_0_1",
                          "Bdy_Inj_L_Breast_b_Phy_0_1", "L_Breast_b_Phy"):
                 self.assertTrue(rx.search(body), body)
             self.assertFalse(rx.search("Bdy_Hair_a_0_1"))
 
-    def test_bundled_models_get_stronger_in_order(self):
-        b = [self.meta(n)["tuning"]["fields"]["m_Bounciness"]["scale"] for n in ("subtle", "medium", "strong")]
-        self.assertEqual(b, sorted(b)); self.assertGreater(b[0], 1.0)
+    def test_bundled_models_fit_their_targets(self):
+        f = {n: self.meta(n)["tuning"]["fields"] for n in self.ALL}
+        get = lambda n, k: f[n].get(k, {}).get("scale", 1.0)
+        # natural: lively but firm, the smallest change
+        self.assertGreater(get("subtle", "m_Bounciness"), 1.0)
+        self.assertGreater(get("subtle", "m_ParkRate"), 1.0)
+        self.assertLess(get("subtle", "m_Bounciness"), get("medium", "m_Bounciness"))
+        # springy: big and fast, and it keeps snapping back to its shape
+        self.assertEqual(max(self.ALL, key=lambda n: get(n, "m_ParkRate")), "medium")
+        self.assertEqual(max(self.ALL, key=lambda n: get(n, "m_Bounciness")), "medium")
+        # heavy: the loosest, no extra pull back, the most inertia and the longest swing
+        self.assertEqual(get("strong", "m_ParkRate"), 1.0)
+        self.assertEqual(max(self.ALL, key=lambda n: get(n, "mActorFictitiousForce")), "strong")
+        self.assertEqual(min(self.ALL, key=lambda n: get(n, "m_Damping")), "strong")
+        cone = lambda n: self.meta(n)["tuning"]["cones"]["mLimitZ"]["scale"]
+        self.assertGreater(cone("strong"), cone("medium"))
+        self.assertLess(get("strong", "mActorTransDrag"), 1.0)
 
     def test_shape_changing_rules_are_refused(self):
         for fields, cones in (({"mGravityScale": {"scale": 1.1}}, {}), ({"m_Mass": {"scale": 2}}, {}),
@@ -1087,7 +1133,9 @@ class BundledTuningTests(unittest.TestCase):
     def test_invalid_tuning_is_refused(self):
         for bad in ({}, {"fields": {}}, {"fields": {"m_Bounciness": {"scale": "x"}}},
                     {"fields": {"m_Bounciness": {"bogus": 1}}}, {"bodies": "(", "fields": {"m_Bounciness": {"scale": 1}}},
-                    {"fields": {"m_Bounciness": {"scale": 1}}, "cones": {"mLimitZ": {"scale": "x"}}}):
+                    {"fields": {"m_Bounciness": {"scale": 1}}, "cones": {"mLimitZ": {"scale": "x"}}},
+                    {"fields": {"m_Bounciness": {"scale": 1}}, "more": [{"fields": {"m_Mass": "x"}}]},
+                    {"fields": {"m_Bounciness": {"scale": 1}}, "more": [{"fields": {}, "more": []}]}):
             with self.assertRaises(RuntimeError):
                 physics._check_tuning(bad, "model.json")
 
@@ -1144,6 +1192,21 @@ class OriginalBackupTests(unittest.TestCase):
         self.assertEqual(args[0], "Builtin_BustStrong")
         self.assertEqual(kwargs["assignment_scope"], "character_default")
         self.assertTrue(kwargs["rebuild"])
+
+    def test_body_physics_on_a_costume_with_a_model_puts_the_model_back(self):
+        rec = dict(model_id="Builtin_BustStrong", model="Strong Bounce", assignment_scope="character_default")
+        records = iter([rec, None])
+        rf = types.ModuleType("retrofit"); rf.READY, rf.DONE = "ready", "done"; rf.retrofit = mock.Mock()
+        c = dict(self.c, status="ready")
+        with mock.patch.dict(sys.modules, {"retrofit": rf}), \
+             mock.patch.object(wardrobe, "_physics_model_record", side_effect=lambda _c: next(records)), \
+             mock.patch.object(wardrobe, "apply_physics_model") as apply, \
+             mock.patch.object(wardrobe, "original_backup", return_value="bk"):
+            wardrobe.retrofit(c, log=lambda _: None, cands=[c], regions=("hips",))
+        self.assertEqual(rf.retrofit.call_count, 1)
+        self.assertEqual([call.args[0] for call in apply.call_args_list], ["default", "Builtin_BustStrong"])
+        self.assertEqual(apply.call_args.kwargs["assignment_scope"], "character_default")
+        self.assertTrue(apply.call_args.kwargs["rebuild"])
 
     def test_physics_model_command_without_a_character(self):
         with mock.patch.object(wardrobe, "retrofit_candidates", return_value=[]):

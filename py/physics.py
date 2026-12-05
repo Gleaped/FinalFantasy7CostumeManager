@@ -288,37 +288,52 @@ def _rule_direction(rule):
     return 0
 
 
+def tuning_groups(tuning):
+    """A tuning's groups of rules: the top-level one, then any listed under "more" (each with
+    its own "bodies", "fields" and "cones"), so one model can tune several body parts."""
+    return [tuning] + list(tuning.get("more") or [])
+
+
 def motion_only_problems(tuning):
     """Rules in a tuning that could change the resting shape (empty when it only changes motion)."""
     bad = []
-    for name, rule in (tuning.get("fields") or {}).items():
-        if name in MOTION_FIELDS: continue
-        if name in RESTORING_FIELDS and _rule_direction(rule) == 1: continue
-        bad.append(name)
-    for name, rule in (tuning.get("cones") or {}).items():
-        if name in NARROWING_CONE_FIELDS and _rule_direction(rule) == -1: continue
-        if name in STIFFENING_CONE_FIELDS and _rule_direction(rule) == 1: continue
-        bad.append("cone " + name)
+    for group in tuning_groups(tuning):
+        for name, rule in (group.get("fields") or {}).items():
+            if name in MOTION_FIELDS: continue
+            if name in RESTORING_FIELDS and _rule_direction(rule) == 1: continue
+            bad.append(name)
+        for name, rule in (group.get("cones") or {}).items():
+            if name in NARROWING_CONE_FIELDS and _rule_direction(rule) == -1: continue
+            if name in STIFFENING_CONE_FIELDS and _rule_direction(rule) == 1: continue
+            bad.append("cone " + name)
     return bad
 
 
-def _check_tuning(tuning, path):
-    """model.json "tuning": {"bodies": regex, "fields": {field: {scale, add, min, max}}}.
-    Only motion settings may be tuned (see MOTION_FIELDS)."""
-    ok = (isinstance(tuning, dict) and isinstance(tuning.get("fields"), dict) and tuning["fields"]
-          and isinstance(tuning.get("cones", {}), dict))
-    if ok and tuning.get("bodies") is not None:
-        try: re.compile(tuning["bodies"])
+def _group_ok(group, top):
+    allowed = {"bodies", "fields", "cones"} | ({"more"} if top else set())
+    ok = (isinstance(group, dict) and set(group) <= allowed and isinstance(group.get("fields"), dict)
+          and group["fields"] and isinstance(group.get("cones", {}), dict))
+    if ok and group.get("bodies") is not None:
+        try: re.compile(group["bodies"])
         except (re.error, TypeError): ok = False
-    rules = list((tuning.get("fields") or {}).items()) + list((tuning.get("cones") or {}).items()) if ok else []
+    rules = list((group.get("fields") or {}).items()) + list((group.get("cones") or {}).items()) if ok else []
     for name, rule in rules:
         if not isinstance(name, str) or not isinstance(rule, dict) or not set(rule) <= {"scale", "add", "min", "max", "only_dynamic"}:
-            ok = False; break
+            return False
         for k in ("scale", "add"):
             v = rule.get(k, 1.0 if k == "scale" else 0.0)
             vals = v if isinstance(v, list) else [v]
             if not vals or not all(isinstance(x, (int, float)) and math.isfinite(x) for x in vals):
-                ok = False
+                return False
+    return ok
+
+
+def _check_tuning(tuning, path):
+    """model.json "tuning": {"bodies": regex, "fields": {field: {scale, add, min, max}},
+    "cones": {...}, "more": [further groups of the same shape]}.
+    Only motion settings may be tuned (see MOTION_FIELDS)."""
+    ok = _group_ok(tuning, True) and isinstance(tuning.get("more", []), list) and \
+        all(_group_ok(g, False) for g in tuning.get("more", []))
     if not ok:
         raise RuntimeError(f"invalid physics model tuning in {path}")
     bad = motion_only_problems(tuning)
@@ -327,8 +342,14 @@ def _check_tuning(tuning, path):
 
 
 def _tune_package(raw, tuning):
+    """The first group must match the asset; later groups tune the parts the asset has."""
     import bonamik
-    return bonamik.tune(raw, tuning["fields"], select=tuning.get("bodies"), cones=tuning.get("cones"))
+    for i, g in enumerate(tuning_groups(tuning)):
+        try:
+            raw = bonamik.tune(raw, g["fields"], select=g.get("bodies"), cones=g.get("cones"))
+        except RuntimeError as exc:
+            if i == 0 or "no physics field matched" not in str(exc): raise
+    return raw
 
 
 def stale_bundled_model(metadata, builtin_dir):

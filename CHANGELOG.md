@@ -9,7 +9,7 @@
 - The Help page shows tables, sub-headings and bold text from the guide properly.
 - Rebirth-to-Remake ports pick the right textures more often: maps a costume ships under different names are used together ("Dress_BaseColor" with "Body_N"), split AO/roughness/metallic channels ("_ARM_R/G/B") are recognised, a grey roughness or wetness map is no longer taken as the colour map, a coloured "_A" texture is used as the colour map when there is no other, and maps a material inherits from its parent material are used.
 - See-through eye and glasses films in Rebirth costumes are made invisible in Remake instead of painting over the eyes.
-- Installing a Remake port turns off the other mods that replace the same outfit. With two on, Remake mixed their files and the textures came out scrambled.
+- Installing a Remake port turns off the other mods that replace the same outfit. With two on, Remake mixed their files and the textures came out scrambled. An older, turned-off copy of the same port is moved to the backups, so switching between ports never brings back a stale one.
 
 ## 1.7.0 – One costume page
 

@@ -17,6 +17,7 @@ adds body physics, physics models and body presets, and turns mods off and on.
     WardrobeVII.bat convert-folder <folder>  convert every Remake mod in a folder of downloads
     WardrobeVII.bat physics-update           bring body physics on patched costumes up to date
     WardrobeVII.bat physics-models           list bundled, imported and installed physics models
+    WardrobeVII.bat physics-reapply          build every assigned physics model again after an update
     WardrobeVII.bat physics-import <source>   import isolated physics-only IoStore models
     WardrobeVII.bat physics-model <model>    select a model/profile, inherit a character default, or restore original
     WardrobeVII.bat physics-default <character> <model>  set a character's default physics model
@@ -1289,8 +1290,10 @@ def stability_report(names=(), log=print):
     return stability.check_selected(cands, selected, ctx, log)
 
 
-def apply_physics_model(model_name, costume, log=print, cands=None, models=None, assignment_scope="costume_override"):
-    """Assign a disabled IoStore physics mod to one costume, or restore its prior state."""
+def apply_physics_model(model_name, costume, log=print, cands=None, models=None, assignment_scope="costume_override",
+                        rebuild=False):
+    """Assign a disabled IoStore physics mod to one costume, or restore its prior state.
+    rebuild: build the costume again even when it already uses this model."""
     import physics as phys
     import retrofit as rf
 
@@ -1337,7 +1340,7 @@ def apply_physics_model(model_name, costume, log=print, cands=None, models=None,
     if model["enabled"]:
         raise WardrobeError(f"{model['name']} is globally enabled; turn it off first with {CMD} off {model['name']} "
                             "to use it only on selected costumes")
-    if previous and previous.get("model_id") == model["id"]:
+    if previous and previous.get("model_id") == model["id"] and not rebuild:
         if previous.get("assignment_scope") != assignment_scope:
             previous["assignment_scope"] = assignment_scope
             m = manifest()
@@ -1492,11 +1495,41 @@ def apply_character_physics_defaults(log=print):
     return done, failed
 
 
+def reapply_physics_models(log=print):
+    """Build every costume's physics model again with this version, from its original files.
+    Each costume keeps its model (older model ids map to their current ones) and whether it
+    follows a character default or is its own choice. Use after updating Wardrobe VII."""
+    import physics
+    recs = [r for r in manifest().values() if r.get("kind") == "physics_model" and r.get("utoc")]
+    if not recs:
+        log("No costume has a physics model assigned.")
+        return [], []
+    cands = retrofit_candidates(log)
+    by_utoc = {os.path.normcase(c["utoc"]): c for c in cands}
+    models = physics.model_candidates(GAME, log=log)
+    done, failed = [], []
+    for i, r in enumerate(sorted(recs, key=lambda r: r.get("label", "").casefold()), 1):
+        c = by_utoc.get(os.path.normcase(r["utoc"])) or dict(
+            name=r.get("costume") or os.path.basename(r["path"]), label=r.get("costume") or os.path.basename(r["path"]),
+            path=r["path"], utoc=r["utoc"], character=r.get("character"))
+        log(f"[{i}/{len(recs)}] {c['label']}")
+        try:
+            apply_physics_model(canonical_id(r.get("model_id") or r.get("model") or ""), c,
+                                lambda line: log("  " + line), cands, models,
+                                assignment_scope=r.get("assignment_scope") or "costume_override", rebuild=True)
+            done.append(c)
+        except WardrobeError as exc:
+            log(f"  FAILED: {exc}")
+            failed.append(c)
+    log(f"Physics models rebuilt: {len(done)}" + (f", {len(failed)} failed (left as they were)" if failed else ""))
+    return done, failed
+
+
 def apply_physics_model_many(model_name, names=(), characters=(), all_costumes=False, log=print):
     """Apply a model to named costumes, current costumes of selected characters, or all."""
     cands = retrofit_candidates(log)
-    todo = [_find(name, cands) for name in names]
-    wanted = {re.sub(r"[^a-z0-9]", "", name.casefold()) for name in characters}
+    todo = [_find(name, cands) for name in names or ()]
+    wanted = {re.sub(r"[^a-z0-9]", "", name.casefold()) for name in characters or ()}
     if wanted:
         todo.extend(c for c in cands
                     if re.sub(r"[^a-z0-9]", "", (c.get("character") or "").casefold()) in wanted)
@@ -2059,6 +2092,7 @@ def main(argv=None):
     pm.add_argument("names", nargs="*", help="costume names; use --character or --all to select a group")
     pm.add_argument("--character", action="append", help="apply to all current costumes for this character (repeatable)")
     pm.add_argument("--all", action="store_true", help="apply to all current costumes with physics targets")
+    sub.add_parser("physics-reapply", help="build every assigned physics model again with this version (after an update)")
     pd = sub.add_parser("physics-default", help="set a character's default physics model; explicit costume overrides are preserved")
     pd.add_argument("character", help="character name, e.g. Tifa or Cloud")
     pd.add_argument("model", help="available disabled physics model/profile name or ID")
@@ -2228,6 +2262,9 @@ def main(argv=None):
                 print(f"{model['name']}: {model['id']} ({len(model['targets'])} physics target(s))")
         elif x.cmd == "physics-model":
             _, failed = apply_physics_model_many(x.model, x.names, x.character, x.all)
+            if failed: sys.exit(1)
+        elif x.cmd == "physics-reapply":
+            _, failed = reapply_physics_models()
             if failed: sys.exit(1)
         elif x.cmd == "physics-default":
             _, failed, _ = set_character_physics_default(x.character, x.model)

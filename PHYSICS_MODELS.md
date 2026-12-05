@@ -110,8 +110,11 @@ WardrobeVII.exe physics-model default <costume names>
 WardrobeVII.exe physics-default Tifa <model>
 WardrobeVII.exe physics-apply-defaults
 WardrobeVII.exe physics-defaults
+WardrobeVII.exe physics-reapply
 WardrobeVII.exe npc-physics [status|natural|full|heavy|off] [--affected]
 ```
+
+`physics-reapply` builds every costume's assigned model again with the current version, from the costume's original files. Each costume keeps its model and whether it follows a character default. Run it after updating Wardrobe VII.
 
 ## Testing a model
 

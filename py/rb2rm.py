@@ -1079,6 +1079,14 @@ def install_remake(od, log=print):
         bk = os.path.join(wardrobe.BACKUPS, f"{name}_remake_before_port_{time.strftime('%Y%m%d_%H%M%S')}")
         shutil.copytree(dst, bk); shutil.rmtree(dst)
         log(f"Backed up the installed {name} to {bk}")
+    # an older copy of this port that was turned off would clash with the new one when it is
+    # switched back on: keep it with the backups instead
+    import remakemods
+    off = os.path.join(remakemods.disabled_dir() or "", name) if remakemods.disabled_dir() else None
+    if off and os.path.isdir(off):
+        bk_off = os.path.join(wardrobe.BACKUPS, f"{name}_remake_turned_off_{time.strftime('%Y%m%d_%H%M%S')}")
+        shutil.move(off, bk_off)
+        log(f"Moved the older turned-off copy of {name} to {bk_off}")
     shutil.copytree(od, dst)
     key = f"{name} (Remake)"   # kept apart from a Rebirth install of the same name
     m = wardrobe.manifest(); prev = m.get(key, {})

@@ -1003,6 +1003,13 @@ class PhysicsProfileTests(unittest.TestCase):
         self.assertLessEqual(inject.W_TOTAL, 0.80)
         self.assertLess(inject.W_TOTAL_CHEST, 1.0)
 
+    def test_large_bodies_get_fuller_hips_thigh_and_belly_weights(self):
+        self.assertEqual(inject.body_weight_gain(1.0), (1.0, 1.0, inject.W_TOTAL))
+        self.assertEqual(inject.body_weight_gain(0.8), (1.0, 1.0, inject.W_TOTAL))
+        gain, reach, cap = inject.body_weight_gain(inject.CHEST_SCALE_MAX)
+        self.assertGreater(gain, 1.4); self.assertGreater(reach, 1.2)
+        self.assertGreater(cap, inject.W_TOTAL); self.assertLessEqual(cap, inject.BODY_W_MAX)
+
     def test_chest_falloff_grows_with_the_chest(self):
         self.assertEqual(inject.chest_falloff_scale(inject.TIFA_DEPTH), 1.0)
         self.assertEqual(inject.chest_falloff_scale(5.0), 1.0)
@@ -1087,12 +1094,14 @@ class BundledTuningTests(unittest.TestCase):
         folder = "bust_" + name
         return physics._load_model_metadata(os.path.join(ROOT, "physics", "models", folder))
 
-    def test_bundled_models_only_change_motion(self):
+    def test_bundled_models_never_change_the_chest_shape(self):
         for name in self.ALL:
             meta = self.meta(name)
             self.assertEqual(meta["source"], "body_physics")
             self.assertEqual(physics.motion_only_problems(meta["tuning"]), [])
             for group in physics.tuning_groups(meta["tuning"]):
+                if group.get("lower_body"):           # hips, thighs and belly only (Richard's choice for Heavy)
+                    self.assertTrue(physics._lower_body_group(group)); continue
                 for field in ("mGravityScale", "m_Mass", "m_LocalTransform", "m_LocalRotation"):
                     self.assertNotIn(field, group["fields"])
                 park = group["fields"].get("m_ParkRate")
@@ -1140,8 +1149,9 @@ class BundledTuningTests(unittest.TestCase):
         self.assertLess(get("subtle", "m_Bounciness"), get("medium", "m_Bounciness"))
         # springy: big and fast, and it keeps snapping back to its shape
         self.assertEqual(max(self.ALL, key=lambda n: get(n, "m_ParkRate")), "medium")
-        self.assertEqual(max(self.ALL, key=lambda n: get(n, "m_Bounciness")), "medium")
-        # heavy: the loosest, no extra pull back, the most inertia and the longest swing
+        self.assertGreater(get("medium", "m_Bounciness"), get("subtle", "m_Bounciness"))
+        # heavy: the loosest and most extreme, no extra pull back, the most bounce and inertia
+        self.assertEqual(max(self.ALL, key=lambda n: get(n, "m_Bounciness")), "strong")
         self.assertEqual(get("strong", "m_ParkRate"), 1.0)
         self.assertEqual(max(self.ALL, key=lambda n: get(n, "mActorFictitiousForce")), "strong")
         self.assertEqual(min(self.ALL, key=lambda n: get(n, "m_Damping")), "strong")
@@ -1166,6 +1176,22 @@ class BundledTuningTests(unittest.TestCase):
         ok = {"fields": {"m_Bounciness": {"scale": 1.2}, "m_ParkRate": {"scale": 1.1}},
               "cones": {"mLimitZ": {"scale": 0.7}, "mInnerConeStr": {"add": 0.1}}}
         self.assertEqual(physics.motion_only_problems(ok), [])
+
+    def test_only_lower_body_groups_may_add_weight(self):
+        heavy = {"fields": {"m_Bounciness": {"scale": 1.2}},
+                 "more": [{"bodies": "Bdy_Inj_[LRC]_(Butt|Thigh|Belly)_b", "lower_body": True,
+                           "fields": {"m_Mass": {"scale": 5}, "mGravityScale": {"scale": 2}, "m_ParkRate": {"scale": 0.5}}}]}
+        self.assertEqual(physics.motion_only_problems(heavy), [])
+        physics._check_tuning(heavy, "model.json")
+        for bodies in ("Breast", "Bdy_Inj_", ""):
+            bad = {"fields": {"m_Bounciness": {"scale": 1.2}},
+                   "more": [{"bodies": bodies, "lower_body": True, "fields": {"m_Mass": {"scale": 5}}}]}
+            self.assertTrue(physics.motion_only_problems(bad), bodies)
+        top = {"lower_body": True, "bodies": "Butt", "fields": {"m_Mass": {"scale": 5}}}
+        with self.assertRaises(RuntimeError):
+            physics._check_tuning(top, "model.json")
+        unmarked = {"fields": {"m_Bounciness": {"scale": 1.2}}, "more": [{"bodies": "Butt", "fields": {"m_Mass": {"scale": 5}}}]}
+        self.assertTrue(physics.motion_only_problems(unmarked))
 
     def test_invalid_tuning_is_refused(self):
         for bad in ({}, {"fields": {}}, {"fields": {"m_Bounciness": {"scale": "x"}}},

@@ -9,14 +9,26 @@
     "bodies": "_Breast_[ab]_Phy",
     "fields": {
       "m_Bounciness": {
-        "scale": 3.4,
-        "max": 0.95
+        "scale": 1.7,
+        "max": 0.6
       },
       "m_Damping": {
-        "scale": 0.3
+        "scale": 0.75
+      },
+      "mVelocityDamping": {
+        "scale": 1.25
+      },
+      "mConstraintDamping": {
+        "scale": 1.4
       },
       "mActorFictitiousForce": {
         "scale": 2.6
+      },
+      "mChainRootFictitiousForce": {
+        "scale": 2.0
+      },
+      "mActorTransDrag": {
+        "scale": 0.45
       },
       "mActorCentrifugal": {
         "scale": 0.25
@@ -29,14 +41,11 @@
       },
       "mChainRootRotDrag": {
         "scale": 1.5
-      },
-      "mChainRootFictitiousForce": {
-        "scale": 2.0
       }
     },
     "cones": {
       "mLimitZ": {
-        "scale": 0.55
+        "scale": 0.8
       }
     },
     "more": [
@@ -44,20 +53,26 @@
         "bodies": "Bdy_Inj_[LRC]_(Butt|Thigh|Belly)_b",
         "fields": {
           "m_Damping": {
-            "scale": 0.15
+            "scale": 0.3
+          },
+          "m_Bounciness": {
+            "scale": 1.0,
+            "max": 0.6
+          },
+          "mVelocityDamping": {
+            "scale": 0.65
+          },
+          "mConstraintDamping": {
+            "scale": 1.4
           },
           "mActorFictitiousForce": {
-            "scale": 5.0
+            "scale": 4.3
           },
           "mChainRootFictitiousForce": {
             "scale": 3.0
           },
-          "m_Bounciness": {
-            "scale": 1.9,
-            "max": 0.95
-          },
           "mActorTransDrag": {
-            "scale": 0.4
+            "scale": 0.45
           },
           "m_Mass": {
             "scale": 7.5

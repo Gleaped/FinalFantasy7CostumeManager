@@ -10,7 +10,7 @@ place, so the package size, body count and every other value stay exactly as coo
 Field names differ between bodies (springs, limits, gravity, damping...). The dump is what the
 tuning profiles in physics.py are written against.
 """
-import json, math, os, struct, sys
+import json, math, os, re, struct, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path: sys.path.insert(0, HERE)
@@ -317,6 +317,9 @@ def _shape(raw):
     return len(bodies(raw, z))
 
 
+_GENERIC = re.compile(r"BonamikBody_\d+$")
+
+
 def tune(raw, rules, select=None, cones=None):
     """Return raw with Bonamik float fields rescaled, in place.
 
@@ -326,6 +329,7 @@ def tune(raw, rules, select=None, cones=None):
     cones: the same kind of rules for cone links (mLimitY, mLimitZ, mInnerConeStr ...), which
     hold the swing limits; only read from unversioned packages (the ones Rebirth cooks).
     select: a regular expression; only bodies (and cone links whose ends) match it are edited.
+    A body with a generic name (BonamikBody_N, as NPC assets have) is matched by its parent bone.
     The package keeps its size and layout; only the edited values change.
     """
     import re
@@ -335,9 +339,14 @@ def tune(raw, rules, select=None, cones=None):
     changed = 0
     if _unversioned(z):
         for asset in _unv_assets(raw, z):
+            parents = {}
             for body in asset.get("mBodies", (None, None, []))[2]:
                 name = body.get("mName", (None, None, ""))[2] or ""
-                if pattern and not pattern.search(name): continue
+                # NPC bodies have generic names (BonamikBody_4): only then does their parent bone
+                # say what they are (a named body under a breast bone may be clothing)
+                parent = (body.get("mParentName", (None, None, ""))[2] or "") if _GENERIC.match(name) else ""
+                parents[name] = parent
+                if pattern and not (pattern.search(name) or (parent and pattern.search(parent))): continue
                 dynamic = (body.get("m_Bounciness", (None, None, 1.0))[2] or 0.0) > 0.0
                 for field, rule in rules.items():
                     t = body.get(field)
@@ -346,7 +355,8 @@ def tune(raw, rules, select=None, cones=None):
                     changed += 1
             for cone in asset.get("mCones", (None, None, []))[2] if cones else ():
                 ends = [cone.get(k, (None, None, ""))[2] or "" for k in ("mA", "mB")]
-                if pattern and not any(pattern.search(e) for e in ends): continue
+                ends += [parents.get(e, "") for e in ends]
+                if pattern and not any(e and pattern.search(e) for e in ends): continue
                 for field, rule in cones.items():
                     t = cone.get(field)
                     if t is None or t[0] is None: continue

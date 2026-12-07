@@ -1109,7 +1109,7 @@ class BundledTuningTests(unittest.TestCase):
 
     def test_body_region_groups_only_touch_added_hips_thighs_and_belly(self):
         import re
-        for name in ("medium", "strong"):
+        for name in self.ALL:
             more = self.meta(name)["tuning"]["more"]
             rx = re.compile(more[0]["bodies"])
             for body in ("Bdy_Inj_L_Butt_b_0_1", "Bdy_Inj_R_Thigh_b_0_1", "Bdy_Inj_C_Belly_b_0_1"):
@@ -1143,25 +1143,33 @@ class BundledTuningTests(unittest.TestCase):
     def test_bundled_models_fit_their_targets(self):
         f = {n: self.meta(n)["tuning"]["fields"] for n in self.ALL}
         get = lambda n, k: f[n].get(k, {}).get("scale", 1.0)
-        # natural: lively but firm, the smallest change
-        self.assertGreater(get("subtle", "m_Bounciness"), 1.0)
-        self.assertGreater(get("subtle", "m_ParkRate"), 1.0)
-        self.assertLess(get("subtle", "m_Bounciness"), get("medium", "m_Bounciness"))
-        # springy: big and fast, and it keeps snapping back to its shape
-        self.assertEqual(max(self.ALL, key=lambda n: get(n, "m_ParkRate")), "medium")
-        self.assertGreater(get("medium", "m_Bounciness"), get("subtle", "m_Bounciness"))
-        # heavy: the loosest and most extreme, no extra pull back, the most bounce and inertia
-        self.assertEqual(max(self.ALL, key=lambda n: get(n, "m_Bounciness")), "strong")
-        self.assertEqual(get("strong", "m_ParkRate"), 1.0)
-        self.assertEqual(max(self.ALL, key=lambda n: get(n, "mActorFictitiousForce")), "strong")
+        order = ("subtle", "medium", "strong")
+        # every model is weighty: bounce stays below an elastic slap, damping and velocity damping
+        # keep it from rippling on forever, and the chest settles off its limits instead of bouncing
+        for n in self.ALL:
+            self.assertLessEqual(f[n]["m_Bounciness"]["max"], 0.6)
+            self.assertGreaterEqual(get(n, "m_Damping"), 0.75)
+            self.assertGreaterEqual(get(n, "mVelocityDamping"), 1.0)
+            self.assertGreater(get(n, "mConstraintDamping"), 1.0)
+            self.assertLess(get(n, "mActorTransDrag"), 1.0)        # lags behind the body: inertia
+        # natural to heavy: more bounce, more inertia, less damping
+        for k in ("m_Bounciness", "mActorFictitiousForce"):
+            self.assertEqual(sorted(order, key=lambda n: get(n, k)), list(order), k)
         self.assertEqual(min(self.ALL, key=lambda n: get(n, "m_Damping")), "strong")
+        self.assertEqual(min(self.ALL, key=lambda n: get(n, "mActorTransDrag")), "strong")
+        # springy keeps returning to its shape; heavy adds no extra pull back
+        self.assertEqual(max(self.ALL, key=lambda n: get(n, "m_ParkRate")), "medium")
+        self.assertEqual(get("strong", "m_ParkRate"), 1.0)
         cone = lambda n: self.meta(n)["tuning"]["cones"]["mLimitZ"]["scale"]
         self.assertGreater(cone("strong"), cone("medium"))
         # all of them bounce up and down far more than they sway on turns
         for n in self.ALL:
             self.assertLessEqual(get(n, "mActorCentrifugal"), 0.3)
-            self.assertLessEqual(cone(n), 0.6)
+            self.assertLessEqual(cone(n), 0.8)
             self.assertGreater(get(n, "mActorRotDrag"), 1.0)
+        # every model also moves the hips, thighs and belly when the costume has them
+        for n in self.ALL:
+            self.assertEqual(len(self.meta(n)["tuning"]["more"]), 1)
 
     def test_shape_changing_rules_are_refused(self):
         for fields, cones in (({"mGravityScale": {"scale": 1.1}}, {}), ({"m_Mass": {"scale": 2}}, {}),
@@ -1314,3 +1322,48 @@ class OriginalBackupTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExcludedCharacterTests(unittest.TestCase):
+    """Yuffie is a minor: she never gets body physics or physics models."""
+
+    def test_no_bundled_target_or_default_for_yuffie(self):
+        self.assertFalse(any(physics.excluded_target(t) for t in physics.TARGETS))
+        with open(os.path.join(physics.BUNDLE, "targets.json"), encoding="utf-8") as fh:
+            self.assertFalse(any(physics.excluded_target(t) for t in json.load(fh)))
+        self.assertNotIn("Yuffie", physics.CHARACTERS)
+        self.assertFalse(wardrobe.physics_default("Yuffie"))
+        self.assertFalse(wardrobe.physics_supported("Yuffie"))
+        self.assertNotIn("Yuffie", wardrobe.bulk_repair_characters())
+
+    def test_models_refuse_yuffie_costumes(self):
+        model = {"targets": ["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"]}
+        self.assertTrue(physics.model_available_for_costume(model, {"character": "Tifa"}))
+        self.assertFalse(physics.model_available_for_costume(model, {"character": "Yuffie"}))
+        self.assertFalse(physics.model_available_for_costume(model, {"characters": ["Yuffie"]}))
+        # a group costume keeps its model for the others; Yuffie's meshes are left alone
+        self.assertTrue(physics.model_available_for_costume(model, {"characters": ["Tifa", "Yuffie"]}))
+        self.assertTrue(physics.excluded_target("/Game/Character/Player/PC0005_00_Yuffie_Standard/Model/PC0005_00_BNM"))
+        self.assertTrue(physics.excluded_target("/Game/Character/Player/PC7005_00_Yuffie_StandardCFEnd2/Model/PC7005_00_BNM"))
+        self.assertFalse(physics.excluded_target("/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"))
+
+    def test_dropping_packages_keeps_the_checksum_table_aligned(self):
+        writer = types.ModuleType("writer")
+        class Toc:
+            n = 4
+            chunk_ids = [bytes([i]) + bytes(11) for i in range(4)]
+        rows = b"".join(bytes([i]) * 33 for i in range(4))
+        packages = {2: {"name": "/Game/Gone", "chunk": 2}}
+        writer.build_metas_from = lambda toc, modified: rows
+        with mock.patch.dict(sys.modules, {"writer": writer}):
+            with physics._AlignedMetas(Toc(), packages, ["/Game/Gone"]):
+                out = writer.build_metas_from(Toc(), {})
+            self.assertEqual(writer.build_metas_from(Toc(), {}), rows)
+        self.assertEqual(out, bytes([0]) * 33 + bytes([1]) * 33 + bytes([3]) * 33)
+
+    def test_retrofit_marks_yuffie_meshes_unsupported(self):
+        head = b"..../Game/Character/Player/PC0005_00_Yuffie_Standard/Model/PC0005_00_BNM...."
+        with mock.patch.object(retrofit, "_head", return_value=head):
+            status, _, detail, _ = retrofit.mesh_status(None, 1, {"chunk": 0})
+        self.assertEqual(status, retrofit.UNSUPPORTED)
+        self.assertIn("isn't offered", detail)

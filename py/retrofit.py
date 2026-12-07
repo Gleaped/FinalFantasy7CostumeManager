@@ -82,6 +82,8 @@ def mesh_status(toc, pid, p):
     hits = BNM_RE.findall(h)
     characters = sorted({PC[hit.decode()] for hit in hits if hit.decode() in PC}, key=str.casefold)
     char = characters[0] if characters else None
+    if any(hit.decode() in physics.EXCLUDED_IDS for hit in hits):
+        return UNSUPPORTED, char, "body physics isn't offered for this character", characters
     have = [k for k, b in MARKER_BYTES.items() if b in h]
     if len(have) == len(MARKER_BYTES): return HAS, char, "already has body physics", characters
     if physics.bnm_refs(h):

@@ -221,6 +221,6 @@ def describe():
                   "(for example Kyrie_BMN_P in the Aerith FOMOD). Your costumes and Wardrobe VII's "
                   "per-costume physics models are not changed.",
         not_covered=", ".join(NOT_COVERED[:-1]) + " and " + NOT_COVERED[-1] + " use a newer physics format "
-                    "that can't be tuned yet. Playable characters (Tifa, Aerith, Yuffie...) are set per costume "
+                    "that can't be tuned yet. Playable characters (Tifa, Aerith...) are set per costume "
                     "with Physics models instead.",
     )

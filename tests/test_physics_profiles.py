@@ -1322,3 +1322,29 @@ class OriginalBackupTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExcludedCharacterTests(unittest.TestCase):
+    """Yuffie is a minor: she never gets body physics or physics models."""
+
+    def test_no_bundled_target_or_default_for_yuffie(self):
+        self.assertFalse(any(physics.excluded_target(t) for t in physics.TARGETS))
+        with open(os.path.join(physics.BUNDLE, "targets.json"), encoding="utf-8") as fh:
+            self.assertFalse(any(physics.excluded_target(t) for t in json.load(fh)))
+        self.assertNotIn("Yuffie", physics.CHARACTERS)
+        self.assertFalse(wardrobe.physics_default("Yuffie"))
+        self.assertFalse(wardrobe.physics_supported("Yuffie"))
+        self.assertNotIn("Yuffie", wardrobe.bulk_repair_characters())
+
+    def test_models_refuse_yuffie_costumes(self):
+        model = {"targets": ["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"]}
+        self.assertTrue(physics.model_available_for_costume(model, {"character": "Tifa"}))
+        self.assertFalse(physics.model_available_for_costume(model, {"character": "Yuffie"}))
+        self.assertFalse(physics.model_available_for_costume(model, {"characters": ["Tifa", "Yuffie"]}))
+
+    def test_retrofit_marks_yuffie_meshes_unsupported(self):
+        head = b"..../Game/Character/Player/PC0005_00_Yuffie_Standard/Model/PC0005_00_BNM...."
+        with mock.patch.object(retrofit, "_head", return_value=head):
+            status, _, detail, _ = retrofit.mesh_status(None, 1, {"chunk": 0})
+        self.assertEqual(status, retrofit.UNSUPPORTED)
+        self.assertIn("isn't offered", detail)

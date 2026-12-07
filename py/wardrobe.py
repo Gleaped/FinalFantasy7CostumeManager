@@ -130,7 +130,7 @@ AESDUMPSTER_SHA256 = "2C0C0DE4853EB4988C4739C9714F6960A928B61527B9C98A7BADCA7291
 
 # Remake player ids -> character (and the DressCode template that carries a Remake-style rig for it)
 CHARACTERS = {"PC0000": "Cloud", "PC0001": "Barret", "PC0002": "Tifa", "PC0003": "Aerith", "PC0005": "Yuffie"}
-FEMALE = {"Tifa", "Aerith", "Yuffie"}       # body physics on by default and in bulk runs; others opt in one by one
+FEMALE = {"Tifa", "Aerith"}                 # body physics on by default and in bulk runs; others opt in one by one
 REGIONS = ("chest", "hips", "thighs", "belly")
 OVERWRITE_MODES = {
     "missing": "Add missing only (default)",
@@ -144,7 +144,7 @@ def _key(character): return re.sub(r"[^a-z0-9]", "", (character or "").lower())
 
 
 def physics_default(character):
-    """Body physics default: on for Tifa, Aerith and Yuffie, off for the others."""
+    """Body physics default: on for Tifa and Aerith, off for the others."""
     return _key(character) in {_key(c) for c in FEMALE}
 
 
@@ -2054,7 +2054,7 @@ def main(argv=None):
     c.add_argument("--install", action="store_true", help=f"copy into {MODS} (backs up any existing copy first)")
     pg = c.add_mutually_exclusive_group()
     pg.add_argument("--physics", dest="phys", action="store_const", const=True,
-                    help="add body physics and the matching BodySliders group (default for Tifa, Aerith, Yuffie; use for Cloud costumes with a female body)")
+                    help="add body physics and the matching BodySliders group (default for Tifa and Aerith; use for Cloud costumes with a female body)")
     pg.add_argument("--no-physics", dest="phys", action="store_const", const=False, help="don't add body physics")
     c.add_argument("--regions", help="body physics regions: all (default) or any of chest,hips,thighs,belly")
     tr = sub.add_parser("to-remake", help="port a Rebirth costume mod back to FF7 Remake (replaces the standard outfit)")
@@ -2112,7 +2112,7 @@ def main(argv=None):
     rl.add_argument("--all", action="store_true", help="also list costumes that already have physics or can't take it")
     rt = sub.add_parser("retrofit", help="add body physics to installed costumes, in place (originals are backed up first)")
     rt.add_argument("names", nargs="*", help="mod folder names or parts of the names shown by retrofit-list")
-    rt.add_argument("--all-ready", action="store_true", help="every Tifa, Aerith and Yuffie costume that can take physics (name other characters' costumes)")
+    rt.add_argument("--all-ready", action="store_true", help="every Tifa and Aerith costume that can take physics (name other characters' costumes)")
     rt.add_argument("--regions", help="body physics regions: all (default) or any of chest,hips,thighs,belly")
     rt.add_argument("--overwrite", choices=tuple(OVERWRITE_MODES), default="missing",
                     help="existing chain policy: missing (default), wardrobe, all, or body")

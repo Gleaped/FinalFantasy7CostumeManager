@@ -3,6 +3,7 @@
 ## Unreleased – Interface polish
 
 - Physics models are weightier: lower bounce (at most 0.6), more velocity and constraint damping, and more inertia, so the chest lags behind each move and settles instead of slapping against its limits or moving without end. All three models also move the hips, thighs and belly when a costume has those regions. Costumes using a model get the new tuning when Setup or `physics-reapply` runs.
+- Body physics and physics models are no longer offered for Yuffie's outfits.
 - NPC body physics (Kyrie, Madam M) use the same tuning as the matching physics model, without wind drift; reinstall the strength from Setup to update it.
 - One spacing scale and one control height across the window: buttons, search box and drop-downs line up in each row, and buttons share a minimum width.
 - Setup's **Set up** and **Check again** sit in the title row of "What each feature needs", and the list scrolls, so the buttons are always visible.

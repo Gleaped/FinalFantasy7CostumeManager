@@ -29,6 +29,18 @@ try:                                             # every outfit BNM the bundled 
     TARGETS = _json.load(open(os.path.join(BUNDLE, "targets.json"), encoding="utf-8"))
 except (OSError, ValueError):
     pass
+# Yuffie is a minor: no body physics or physics models for her rigs (PC0005, and PC7005 for the
+# Remake Intergrade ending), whatever a targets table or a costume says.
+EXCLUDED_IDS = {"PC0005", "PC7005"}
+EXCLUDED_NAMES = {"yuffie"}
+_EXCLUDED_RE = re.compile(r"(?:^|/)PC[07]005_", re.I)
+
+
+def excluded_target(path):
+    return bool(_EXCLUDED_RE.search(path or ""))
+
+
+TARGETS = {k: v for k, v in TARGETS.items() if not excluded_target(k)}
 # characters the container has a physics asset for, read from its outfit folders (PCxxxx_nn_Name_Look)
 CHARACTERS = {m.group(1) for m in (re.search(r"/PC\d+_\d\d_([A-Za-z0-9]+)_", k) for k in TARGETS) if m}
 LEAF = {old.split("/")[-1]: new for old, new in TARGETS.items()}    # BNM leaf name -> container path
@@ -685,10 +697,12 @@ def model_available_for_costume(model, costume):
     names = set(costume.get("characters") or ())
     if costume.get("character"):
         names.add(costume["character"])
+    if any(_character_key(n) in EXCLUDED_NAMES for n in names):
+        return False
     if not names:
         return True
     costume_ids = {_character_id_from_name(name) for name in names}
-    if None in costume_ids:
+    if None in costume_ids or costume_ids & EXCLUDED_IDS:
         return False
     model_ids = {_target_character_id(target) for target in targets}
     model_ids.discard(None)

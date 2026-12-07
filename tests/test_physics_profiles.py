@@ -1340,7 +1340,26 @@ class ExcludedCharacterTests(unittest.TestCase):
         model = {"targets": ["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"]}
         self.assertTrue(physics.model_available_for_costume(model, {"character": "Tifa"}))
         self.assertFalse(physics.model_available_for_costume(model, {"character": "Yuffie"}))
-        self.assertFalse(physics.model_available_for_costume(model, {"characters": ["Tifa", "Yuffie"]}))
+        self.assertFalse(physics.model_available_for_costume(model, {"characters": ["Yuffie"]}))
+        # a group costume keeps its model for the others; Yuffie's meshes are left alone
+        self.assertTrue(physics.model_available_for_costume(model, {"characters": ["Tifa", "Yuffie"]}))
+        self.assertTrue(physics.excluded_target("/Game/Character/Player/PC0005_00_Yuffie_Standard/Model/PC0005_00_BNM"))
+        self.assertTrue(physics.excluded_target("/Game/Character/Player/PC7005_00_Yuffie_StandardCFEnd2/Model/PC7005_00_BNM"))
+        self.assertFalse(physics.excluded_target("/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"))
+
+    def test_dropping_packages_keeps_the_checksum_table_aligned(self):
+        writer = types.ModuleType("writer")
+        class Toc:
+            n = 4
+            chunk_ids = [bytes([i]) + bytes(11) for i in range(4)]
+        rows = b"".join(bytes([i]) * 33 for i in range(4))
+        packages = {2: {"name": "/Game/Gone", "chunk": 2}}
+        writer.build_metas_from = lambda toc, modified: rows
+        with mock.patch.dict(sys.modules, {"writer": writer}):
+            with physics._AlignedMetas(Toc(), packages, ["/Game/Gone"]):
+                out = writer.build_metas_from(Toc(), {})
+            self.assertEqual(writer.build_metas_from(Toc(), {}), rows)
+        self.assertEqual(out, bytes([0]) * 33 + bytes([1]) * 33 + bytes([3]) * 33)
 
     def test_retrofit_marks_yuffie_meshes_unsupported(self):
         head = b"..../Game/Character/Player/PC0005_00_Yuffie_Standard/Model/PC0005_00_BNM...."

@@ -639,6 +639,33 @@ def import_physics_models(source, library_dir=MODEL_LIBRARY_DIR, log=lambda s: N
     return imported
 
 
+class _AlignedMetas:
+    """rename_container with drop= writes the source's chunk checksum table row for row, so once
+    packages are dropped every later row describes the wrong chunk (and the table has rows for
+    chunks that are gone). While active, the table is built for the chunks actually written."""
+
+    def __init__(self, toc, packages, drop):
+        dropped = {n.lower() for n in (drop or ())}
+        gone = {pid for pid, info in packages.items() if info["name"].lower() in dropped}
+        self.skip = {info["chunk"] for pid, info in packages.items() if pid in gone}
+        self.skip |= {i for i in range(toc.n) if int.from_bytes(toc.chunk_ids[i][:8], "little") in gone}
+
+    def __enter__(self):
+        import writer
+        self.writer, self.orig = writer, writer.build_metas_from
+        skip = self.skip
+        if skip:
+            def aligned(toc, modified):
+                rows = self.orig(toc, modified)
+                return b"".join(rows[i * 33:(i + 1) * 33] for i in range(toc.n) if i not in skip)
+            writer.build_metas_from = aligned
+        return self
+
+    def __exit__(self, *exc):
+        self.writer.build_metas_from = self.orig
+        return False
+
+
 def _container_path_for(toc, packages):
     pathof = {v["name"]: os.path.splitext(toc.paths[v["chunk"]])[0] for v in packages.values()}
     prefix = next((path[:-len(name) + 6] for name, path in pathof.items()
@@ -697,9 +724,11 @@ def model_available_for_costume(model, costume):
     names = set(costume.get("characters") or ())
     if costume.get("character"):
         names.add(costume["character"])
-    if any(_character_key(n) in EXCLUDED_NAMES for n in names):
-        return False
-    if not names:
+    if names:                                # a group costume's Yuffie meshes are skipped, not tuned
+        names = {n for n in names if _character_key(n) not in EXCLUDED_NAMES}
+        if not names:
+            return False
+    else:
         return True
     costume_ids = {_character_id_from_name(name) for name in names}
     if None in costume_ids or costume_ids & EXCLUDED_IDS:
@@ -936,6 +965,7 @@ def retarget_container(utoc, model, out_dir):
         redirects, import_ids, unmatched = {}, {}, set()
         for p in packages.values():
             for old, leaf in _model_bnm_refs(toc.read(p["chunk"])).items():
+                if excluded_target(old): continue          # Yuffie's meshes keep their own physics
                 target = _model_asset_path_for_reference(model, old, asset_paths)
                 if target:
                     redirects[old.casefold()] = target
@@ -957,10 +987,11 @@ def retarget_container(utoc, model, out_dir):
                 rename._refuse_if_needed = lambda *a: None
                 try:
                     base = os.path.basename(utoc)[:-5]
-                    written = rename.rename_container(
-                        toc, redirects, toc.mount, _container_path_for(toc, packages),
-                        out_dir, base, drop=owned, quiet=True,
-                    )
+                    with _AlignedMetas(toc, packages, owned):
+                        written = rename.rename_container(
+                            toc, redirects, toc.mount, _container_path_for(toc, packages),
+                            out_dir, base, drop=owned, quiet=True,
+                        )
                 finally:
                     rename._refuse_if_needed = original_refusal
             else:
@@ -1203,12 +1234,13 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None, r
         rename.rewrite_chunks = functools.partial(orig, extra_imports=xi)
         rename._refuse_if_needed = lambda *a: None     # the meshes importing it are repointed
         try:
-            w = rename.rename_container(toc, mp, toc.mount, path_for, out_dir, base, quiet=True,
-                                        container_name=container_name, drop=own or None,
-                                        post_edit={k: functools.partial(_edit_mesh, log=log, regions=regions,
-                                                                       overwrite_regions=replace_by_mesh.get(k, ()),
-                                                                       preserve_regions=("chest",) if overwrite == "body" else ())
-                                                   for k in todo})
+            with _AlignedMetas(toc, pk, own):
+                w = rename.rename_container(toc, mp, toc.mount, path_for, out_dir, base, quiet=True,
+                                          container_name=container_name, drop=own or None,
+                                          post_edit={k: functools.partial(_edit_mesh, log=log, regions=regions,
+                                                                         overwrite_regions=replace_by_mesh.get(k, ()),
+                                                                         preserve_regions=("chest",) if overwrite == "body" else ())
+                                                     for k in todo})
         finally:
             rename.rewrite_chunks, rename._refuse_if_needed = orig, orig_refuse
         gone = {pathof[n] for n in own}

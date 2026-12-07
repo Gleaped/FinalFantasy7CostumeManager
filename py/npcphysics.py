@@ -8,9 +8,9 @@ physics models (which only target playable characters) can't reach them.
 The bundle holds, per strength, one container whose packages keep the game's own /Game paths:
 installed into Paks/~mods/ZZ-WardrobeVII NPC Physics, it replaces those NPC physics assets
 everywhere in the game. The containers are built from the game's own BNM files with the same
-three strengths as the All Characters models (Natural, Full, Heavy); only the breast chain
-(bodies following L/R_Breast_b_Phy and their cone links) changes, every other body and value
-stays as the game cooked it.
+three strengths as the bundled physics models (Natural, Springy and Heavy Bounce); only the
+breast chain (bodies following L/R_Breast_b_Phy and their cone links) changes, every other body
+and value stays as the game cooked it. tools/build_npc_physics.py rebuilds them.
 
     status(game)                 -> dict(level, state, folder)
     install(game, level, backups, log)
@@ -27,9 +27,9 @@ FOLDER = "ZZ-WardrobeVII NPC Physics"
 EXTS = (".pak", ".ucas", ".utoc")
 
 LEVELS = (
-    dict(id="natural", label="Natural", detail="a soft, realistic sway"),
-    dict(id="full", label="Full", detail="more bounce and weight; matches the old Heavy Bust Kyrie tuning"),
-    dict(id="heavy", label="Heavy", detail="loose and very bouncy"),
+    dict(id="natural", label="Natural", detail="moves like the Natural Bounce physics model"),
+    dict(id="full", label="Full", detail="moves like the Springy Bounce physics model"),
+    dict(id="heavy", label="Heavy", detail="moves like the Heavy Bounce physics model"),
 )
 # The NPC bodies the containers cover: /Game path -> who that body is.
 TARGETS = {

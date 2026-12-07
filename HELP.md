@@ -108,9 +108,9 @@ Rebuilds always start from the original backup. On a body with a much larger che
 
 A physics model sets how the chest moves: how far, how fast, and how much it bounces. It never changes the chest's size or resting shape, and it keeps the costume's own character and outfit physics. Bodies without a chest chain get one when a model is assigned. Three models are bundled, and all three work for every character:
 
-- **Natural Bounce**: realistic; a lively, natural bounce when walking, firm rather than floppy.
-- **Springy Bounce**: exaggerated, anime style; a big, fast bounce that keeps snapping back to its shape.
-- **Heavy Bounce**: the most extreme, for exaggerated bodies; the chest, hips, thighs and belly all keep rippling long after each step. Its hips, thighs and belly are as heavy as the chest, so they settle slightly lower at rest; the chest never changes.
+- **Natural Bounce**: realistic; a weighty, natural bounce when walking that settles quickly.
+- **Springy Bounce**: exaggerated; a big, heavy bounce that keeps returning to its shape.
+- **Heavy Bounce**: the most extreme, for exaggerated bodies; the chest, hips, thighs and belly lag behind each move and roll in slow, heavy waves. Its hips, thighs and belly are as heavy as the chest, so they settle slightly lower at rest; the chest never changes.
 
 All three keep side-to-side motion low and put most of the motion up and down. The hips, thighs and belly only move when the costume has those body physics regions. Body physics can be added or changed while a model is assigned: the model is put back afterwards.
 
@@ -133,9 +133,9 @@ Some outfits are built on an NPC's body instead of a playable character's: the A
 | Strength | Feel |
 |---|---|
 | Off | The game's own physics, or another mod's copy |
-| Natural | A soft, realistic sway |
-| Full | More bounce and weight; the same tuning as the old Heavy Bust Kyrie mod |
-| Heavy | Loose and very bouncy |
+| Natural | Moves like the Natural Bounce physics model |
+| Full | Moves like the Springy Bounce physics model |
+| Heavy | Moves like the Heavy Bounce physics model |
 
 - **Affects**: Kyrie and Madam M in the game, and every outfit built on their bodies. **Find…** in the dialog lists the installed costumes that use them.
 - **Changes**: only the breast physics of those bodies. Hair, skirts and every other body keep the game's values. No costume file is changed.

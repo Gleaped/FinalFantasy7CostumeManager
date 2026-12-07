@@ -1109,7 +1109,7 @@ class BundledTuningTests(unittest.TestCase):
 
     def test_body_region_groups_only_touch_added_hips_thighs_and_belly(self):
         import re
-        for name in ("medium", "strong"):
+        for name in self.ALL:
             more = self.meta(name)["tuning"]["more"]
             rx = re.compile(more[0]["bodies"])
             for body in ("Bdy_Inj_L_Butt_b_0_1", "Bdy_Inj_R_Thigh_b_0_1", "Bdy_Inj_C_Belly_b_0_1"):
@@ -1143,25 +1143,33 @@ class BundledTuningTests(unittest.TestCase):
     def test_bundled_models_fit_their_targets(self):
         f = {n: self.meta(n)["tuning"]["fields"] for n in self.ALL}
         get = lambda n, k: f[n].get(k, {}).get("scale", 1.0)
-        # natural: lively but firm, the smallest change
-        self.assertGreater(get("subtle", "m_Bounciness"), 1.0)
-        self.assertGreater(get("subtle", "m_ParkRate"), 1.0)
-        self.assertLess(get("subtle", "m_Bounciness"), get("medium", "m_Bounciness"))
-        # springy: big and fast, and it keeps snapping back to its shape
-        self.assertEqual(max(self.ALL, key=lambda n: get(n, "m_ParkRate")), "medium")
-        self.assertGreater(get("medium", "m_Bounciness"), get("subtle", "m_Bounciness"))
-        # heavy: the loosest and most extreme, no extra pull back, the most bounce and inertia
-        self.assertEqual(max(self.ALL, key=lambda n: get(n, "m_Bounciness")), "strong")
-        self.assertEqual(get("strong", "m_ParkRate"), 1.0)
-        self.assertEqual(max(self.ALL, key=lambda n: get(n, "mActorFictitiousForce")), "strong")
+        order = ("subtle", "medium", "strong")
+        # every model is weighty: bounce stays below an elastic slap, damping and velocity damping
+        # keep it from rippling on forever, and the chest settles off its limits instead of bouncing
+        for n in self.ALL:
+            self.assertLessEqual(f[n]["m_Bounciness"]["max"], 0.6)
+            self.assertGreaterEqual(get(n, "m_Damping"), 0.75)
+            self.assertGreaterEqual(get(n, "mVelocityDamping"), 1.0)
+            self.assertGreater(get(n, "mConstraintDamping"), 1.0)
+            self.assertLess(get(n, "mActorTransDrag"), 1.0)        # lags behind the body: inertia
+        # natural to heavy: more bounce, more inertia, less damping
+        for k in ("m_Bounciness", "mActorFictitiousForce"):
+            self.assertEqual(sorted(order, key=lambda n: get(n, k)), list(order), k)
         self.assertEqual(min(self.ALL, key=lambda n: get(n, "m_Damping")), "strong")
+        self.assertEqual(min(self.ALL, key=lambda n: get(n, "mActorTransDrag")), "strong")
+        # springy keeps returning to its shape; heavy adds no extra pull back
+        self.assertEqual(max(self.ALL, key=lambda n: get(n, "m_ParkRate")), "medium")
+        self.assertEqual(get("strong", "m_ParkRate"), 1.0)
         cone = lambda n: self.meta(n)["tuning"]["cones"]["mLimitZ"]["scale"]
         self.assertGreater(cone("strong"), cone("medium"))
         # all of them bounce up and down far more than they sway on turns
         for n in self.ALL:
             self.assertLessEqual(get(n, "mActorCentrifugal"), 0.3)
-            self.assertLessEqual(cone(n), 0.6)
+            self.assertLessEqual(cone(n), 0.8)
             self.assertGreater(get(n, "mActorRotDrag"), 1.0)
+        # every model also moves the hips, thighs and belly when the costume has them
+        for n in self.ALL:
+            self.assertEqual(len(self.meta(n)["tuning"]["more"]), 1)
 
     def test_shape_changing_rules_are_refused(self):
         for fields, cones in (({"mGravityScale": {"scale": 1.1}}, {}), ({"m_Mass": {"scale": 2}}, {}),

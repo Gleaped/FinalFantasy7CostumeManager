@@ -29,20 +29,10 @@ try:                                             # every outfit BNM the bundled 
     TARGETS = _json.load(open(os.path.join(BUNDLE, "targets.json"), encoding="utf-8"))
 except (OSError, ValueError):
     pass
-# Yuffie is a minor: no body physics or physics models for her rigs (PC0005, and PC7005 for the
-# Remake Intergrade ending), whatever a targets table or a costume says.
-EXCLUDED_IDS = {"PC0005", "PC7005"}
-EXCLUDED_NAMES = {"yuffie"}
-_EXCLUDED_RE = re.compile(r"(?:^|/)PC[07]005_", re.I)
-
-
-def excluded_target(path):
-    return bool(_EXCLUDED_RE.search(path or ""))
-
-
-TARGETS = {k: v for k, v in TARGETS.items() if not excluded_target(k)}
 # characters the container has a physics asset for, read from its outfit folders (PCxxxx_nn_Name_Look)
 CHARACTERS = {m.group(1) for m in (re.search(r"/PC\d+_\d\d_([A-Za-z0-9]+)_", k) for k in TARGETS) if m}
+if any(re.search(r"/PC0002_\d\d_Tifa_", target, re.IGNORECASE) for target in TARGETS):
+    CHARACTERS.add("Yuffie")  # PC0005 uses the replacement Tifa rig and shared physics assets.
 LEAF = {old.split("/")[-1]: new for old, new in TARGETS.items()}    # BNM leaf name -> container path
 _BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+(" + b"|".join(re.escape(k.encode()) for k in LEAF) + rb")") if LEAF else None
 _MODEL_BNM_RE = re.compile(rb"(/Game/(?:[A-Za-z0-9_]+/)+PC\d{4}_\d\d(?:_[A-Za-z0-9]+)*_BNM)")
@@ -724,14 +714,10 @@ def model_available_for_costume(model, costume):
     names = set(costume.get("characters") or ())
     if costume.get("character"):
         names.add(costume["character"])
-    if names:                                # a group costume's Yuffie meshes are skipped, not tuned
-        names = {n for n in names if _character_key(n) not in EXCLUDED_NAMES}
-        if not names:
-            return False
-    else:
+    if not names:
         return True
     costume_ids = {_character_id_from_name(name) for name in names}
-    if None in costume_ids or costume_ids & EXCLUDED_IDS:
+    if None in costume_ids:
         return False
     model_ids = {_target_character_id(target) for target in targets}
     model_ids.discard(None)
@@ -965,7 +951,6 @@ def retarget_container(utoc, model, out_dir):
         redirects, import_ids, unmatched = {}, {}, set()
         for p in packages.values():
             for old, leaf in _model_bnm_refs(toc.read(p["chunk"])).items():
-                if excluded_target(old): continue          # Yuffie's meshes keep their own physics
                 target = _model_asset_path_for_reference(model, old, asset_paths)
                 if target:
                     redirects[old.casefold()] = target

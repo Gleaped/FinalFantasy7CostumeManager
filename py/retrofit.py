@@ -43,7 +43,7 @@ BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+?(PC\d{4})_\d\d[A-Za-z0-9_]*_BNM
 VANILLA_MESH = re.compile(r"^/Game/Character/Player/PC\d{4}_\d\d_[A-Za-z0-9]+_[A-Za-z0-9_]+/Model/PC\d{4}_\d\d[A-Za-z0-9_]*$")
 MARKER_BYTES = {k: v.encode() for k, v in physics.inject.MARKERS.items()}
 
-SCAN_VERSION = 11                                 # 11: physics references kept for the stability check
+SCAN_VERSION = 12                                 # 12: character eligibility follows the replacement rig
 READY, HAS, NATIVE, UNSUPPORTED, STREAMED, NOPHYS, DONE = (
     "ready", "has physics", "native", "unsupported", "vanilla LODs", "no physics", "retrofitted")
 
@@ -82,8 +82,6 @@ def mesh_status(toc, pid, p):
     hits = BNM_RE.findall(h)
     characters = sorted({PC[hit.decode()] for hit in hits if hit.decode() in PC}, key=str.casefold)
     char = characters[0] if characters else None
-    if any(hit.decode() in physics.EXCLUDED_IDS for hit in hits):
-        return UNSUPPORTED, char, "body physics isn't offered for this character", characters
     have = [k for k, b in MARKER_BYTES.items() if b in h]
     if len(have) == len(MARKER_BYTES): return HAS, char, "already has body physics", characters
     if physics.bnm_refs(h):

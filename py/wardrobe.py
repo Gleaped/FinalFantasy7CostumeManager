@@ -130,7 +130,7 @@ AESDUMPSTER_SHA256 = "2C0C0DE4853EB4988C4739C9714F6960A928B61527B9C98A7BADCA7291
 
 # Remake player ids -> character (and the DressCode template that carries a Remake-style rig for it)
 CHARACTERS = {"PC0000": "Cloud", "PC0001": "Barret", "PC0002": "Tifa", "PC0003": "Aerith", "PC0005": "Yuffie"}
-FEMALE = {"Tifa", "Aerith"}                 # body physics on by default and in bulk runs; others opt in one by one
+FEMALE = {"Tifa", "Aerith", "Yuffie"}  # Yuffie uses the replacement Tifa rig
 REGIONS = ("chest", "hips", "thighs", "belly")
 OVERWRITE_MODES = {
     "missing": "Add missing only (default)",
@@ -173,6 +173,8 @@ def bulk_repair_characters():
         match = re.search(r"/PC\d{4}_\d{2}_([A-Za-z0-9]+)_", package)
         if match:
             names.add(match.group(1))
+    if any(re.search(r"/PC0002_\d{2}_Tifa_", package, re.IGNORECASE) for package in targets):
+        names.add("Yuffie")
     return sorted(names, key=str.casefold)
 
 

@@ -1324,28 +1324,28 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class ExcludedCharacterTests(unittest.TestCase):
-    """Yuffie is a minor: she never gets body physics or physics models."""
-
-    def test_no_bundled_target_or_default_for_yuffie(self):
-        self.assertFalse(any(physics.excluded_target(t) for t in physics.TARGETS))
-        with open(os.path.join(physics.BUNDLE, "targets.json"), encoding="utf-8") as fh:
-            self.assertFalse(any(physics.excluded_target(t) for t in json.load(fh)))
-        self.assertNotIn("Yuffie", physics.CHARACTERS)
-        self.assertFalse(wardrobe.physics_default("Yuffie"))
-        self.assertFalse(wardrobe.physics_supported("Yuffie"))
-        self.assertNotIn("Yuffie", wardrobe.bulk_repair_characters())
-
-    def test_models_refuse_yuffie_costumes(self):
+class SharedReplacementRigTests(unittest.TestCase):
+    def test_yuffie_is_eligible_for_shared_tifa_physics(self):
         model = {"targets": ["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"]}
-        self.assertTrue(physics.model_available_for_costume(model, {"character": "Tifa"}))
-        self.assertFalse(physics.model_available_for_costume(model, {"character": "Yuffie"}))
-        self.assertFalse(physics.model_available_for_costume(model, {"characters": ["Yuffie"]}))
-        # a group costume keeps its model for the others; Yuffie's meshes are left alone
+        self.assertIn("Yuffie", physics.CHARACTERS)
+        self.assertTrue(wardrobe.physics_default("Yuffie"))
+        self.assertTrue(wardrobe.physics_supported("Yuffie"))
+        self.assertIn("Yuffie", wardrobe.bulk_repair_characters())
+        self.assertTrue(physics.model_available_for_costume(model, {"character": "Yuffie"}))
         self.assertTrue(physics.model_available_for_costume(model, {"characters": ["Tifa", "Yuffie"]}))
-        self.assertTrue(physics.excluded_target("/Game/Character/Player/PC0005_00_Yuffie_Standard/Model/PC0005_00_BNM"))
-        self.assertTrue(physics.excluded_target("/Game/Character/Player/PC7005_00_Yuffie_StandardCFEnd2/Model/PC7005_00_BNM"))
-        self.assertFalse(physics.excluded_target("/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"))
+
+    def test_yuffie_game_identifiers_remain_mappable(self):
+        self.assertEqual(physics._character_id_from_name("Yuffie"), "PC0005")
+        self.assertEqual(physics._character_id_from_name("Tifa"), "PC0002")
+
+    def test_retrofit_does_not_reject_replacement_rig_by_character_id(self):
+        head = b"..../Game/Character/Player/PC0005_00_Yuffie_Standard/Model/PC0005_00_BNM...."
+        with mock.patch.object(retrofit, "_head", return_value=head), \
+             mock.patch.object(physics, "bnm_refs", return_value=["shared_tifa_target"]), \
+             mock.patch.object(retrofit, "_has_bulk", return_value=False):
+            status, _, detail, _ = retrofit.mesh_status(None, 1, {"chunk": 0})
+        self.assertEqual(status, retrofit.READY)
+        self.assertIn("physics can be added", detail)
 
     def test_dropping_packages_keeps_the_checksum_table_aligned(self):
         writer = types.ModuleType("writer")
@@ -1361,9 +1361,3 @@ class ExcludedCharacterTests(unittest.TestCase):
             self.assertEqual(writer.build_metas_from(Toc(), {}), rows)
         self.assertEqual(out, bytes([0]) * 33 + bytes([1]) * 33 + bytes([3]) * 33)
 
-    def test_retrofit_marks_yuffie_meshes_unsupported(self):
-        head = b"..../Game/Character/Player/PC0005_00_Yuffie_Standard/Model/PC0005_00_BNM...."
-        with mock.patch.object(retrofit, "_head", return_value=head):
-            status, _, detail, _ = retrofit.mesh_status(None, 1, {"chunk": 0})
-        self.assertEqual(status, retrofit.UNSUPPORTED)
-        self.assertIn("isn't offered", detail)

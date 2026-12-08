@@ -661,6 +661,16 @@ def read_parts(src, raw, rb, z):
     return parts
 
 
+def stray_materials(rb):
+    """Material numbers that sections use but the mesh's material list doesn't have."""
+    n = len(rb["materials"])
+    return sorted({sec["material"] for sec in rb["sections"] if not 0 <= sec["material"] < n})
+
+
+def has_geometry(rb, mat):
+    return any(sec["material"] == mat and sec["vertices"] and sec["triangles"] for sec in rb["sections"])
+
+
 def inspect(source, mesh=None, log=lambda s: None):
     """What a port of this Rebirth mod would use, without building anything:
     dict(mesh, character pc, parts=[...], untextured=[slot], problems=[text])."""
@@ -676,6 +686,10 @@ def inspect(source, mesh=None, log=lambda s: None):
             what = "a weapon, not a costume" if weapon else "not one of Remake's playable characters"
             return dict(mesh=mname, pc=pc, parts=[], untextured=[], problems=[], skipped=what)
         parts = read_parts(src, raw, rb, z)
+        stray = stray_materials(rb)
+        if stray:
+            problems.append(f"parts use material number(s) {', '.join(map(str, stray))}, which the mesh doesn't list; "
+                            "the port gives them the main part's textures")
         un = untextured_parts(parts)
         problems += [f"{p['slot']} ({p['tris']} tris, material {p['leaf']}) has no readable textures" for p in un]
         return dict(mesh=mname, pc=pc, parts=parts, untextured=[p["slot"] for p in un], problems=problems)
@@ -781,6 +795,14 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
 
     # --- Rebirth parts
     parts = read_parts(src, raw, rb, z)
+    stray = stray_materials(rb)
+    if stray:
+        main = max(parts, key=lambda p: p["tris"])
+        for sec in rb["sections"]:
+            if sec["material"] in stray: sec["material"] = main["mat"]
+        main["tris"] = sum(x["triangles"] for x in rb["sections"] if x["material"] == main["mat"])
+        log(f"Warning: parts use material number(s) {', '.join(map(str, stray))}, which the mesh doesn't list; "
+            f"they get {main['slot']}'s textures")
 
     # --- map parts onto Remake slots
     by_role = {}
@@ -820,6 +842,7 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     sets = {}
     for p in parts:
         s = assign[p["mat"]]
+        if not has_geometry(rb, p["mat"]): continue      # a listed material no part of the mesh uses
         if s["set"] and s["role"] != "Mouth": sets.setdefault(s["set"], dict(tex={}, parts=[]))["parts"].append(p)
     for s in slots:  # slots sharing a set (BodyA and Earring) read different maps of it
         if s["set"] in sets:

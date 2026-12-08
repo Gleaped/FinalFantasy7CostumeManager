@@ -351,17 +351,23 @@ def mi_info(src, path, depth=0):
     return info
 
 
-def role_of(leaf, rmi="", alpha=False):
-    l = leaf.lower(); r = rmi.lower()
+def role_of(leaf, rmi="", alpha=False, slot=""):
+    l = leaf.lower(); r = rmi.lower(); sl = (slot or "").lower()
+    # the game's eye shader, or a mesh slot named for the eyes (some mods give the eyes a
+    # material with another name, even the eyelash one)
+    if re.search(r"rmi_surface_eye(_|$)", r): return "Eye"
+    if sl and sl != l and re.search(r"(^|_)eye(s|ball)?($|_|\d)", sl) and "lash" not in sl and "brow" not in sl: return "Eye"
     if "eyelash" in l: return "Eyelash"
     if "eyebrow" in l: return "Eyebrow"
-    if re.search(r"(^|_)eye(s|ball)?($|_)", l): return "Eye"
+    if re.search(r"(^|_)eye(s|ball)?($|_|\d)", l) or re.search(r"(^|[a-z_])eye\d*$", l): return "Eye"
     if any(k in l for k in ("mouth", "teeth", "tongue")): return "Mouth"
     # a see-through film over the eyes or glasses (Rebirth's glass shaders): Remake has no such
     # material, so it goes on the alpha-tested slot fully transparent instead of painting over the eyes
     if "/surface/rmi_surface_glass" in r or r.rsplit("/", 1)[-1].startswith("rmi_surface_glass"): return "glass"
-    if "hair" in r or ("hair" in l and "acc" not in l): return "Hair"
+    accessory = re.search(r"acc|tie|band|clip|pin|ornament|ribbon|phone|gear|wear", l)
+    if "hair" in r or ("hair" in l and not accessory): return "Hair"
     if re.search(r"(^|_)(head|face)", l) and "acc" not in l: return "Head"
+    if "skin" in r and re.search(r"head|face", l) and not accessory: return "Head"     # CelesHead, CustomHead
     if "skin" in r or re.search(r"(^|_)skin", l): return "Skin"
     return "alpha" if alpha else "cloth"
 
@@ -650,7 +656,9 @@ def read_parts(src, raw, rb, z):
             if r: path = r[0]
         info = mi_info(src, path) if path else dict(path=None, leaf=snames[i] if i < len(snames) else f"mat{i}", rmi="", tex={})
         info["slot"] = snames[i] if i < len(snames) else info["leaf"]
-        info["role"] = role_of(info["leaf"] if path else info["slot"], info["rmi"], "A" in info["tex"])
+        info["role"] = role_of(info["leaf"] if path else info["slot"], info["rmi"], "A" in info["tex"], info["slot"])
+        if info["role"] == "Eye" and re.search(r"eyelash|eyebrow", info["leaf"], re.I):
+            info["tex"] = {}               # the eyelash/eyebrow material on the eyes: Remake's own eye is kept
         info["tris"] = sum(s["triangles"] for s in rb["sections"] if s["material"] == i)
         c = info["tex"].get("C")
         info["key"] = c or (info["path"] if info["tex"] else None)
@@ -659,6 +667,40 @@ def read_parts(src, raw, rb, z):
         info["mat"] = i
         parts.append(info)
     return parts
+
+
+def lod0_material_map(rb, names):
+    """LOD 0's LODMaterialMap from the mesh's LODInfo (section k -> material index), or [] when
+    the mesh has none. The engine draws section k with LODMaterialMap[k] when that is a valid
+    material index, otherwise with the section's own; unused entries hold values like 65535."""
+    props = rb.get("props") or b""
+    try:
+        key = struct.pack("<II", names.index("LODMaterialMap"), 0)
+        arr, intp = names.index("ArrayProperty"), names.index("IntProperty")
+    except ValueError:
+        return []
+    o = props.find(key)
+    while o >= 0:
+        try:
+            if (struct.unpack_from("<I", props, o + 8)[0] == arr and struct.unpack_from("<I", props, o + 24)[0] == intp):
+                n = struct.unpack_from("<I", props, o + 33)[0]
+                if 0 <= n <= 4096:
+                    return list(struct.unpack_from(f"<{n}i", props, o + 37))
+        except struct.error:
+            return []
+        o = props.find(key, o + 1)
+    return []
+
+
+def apply_material_map(rb, names):
+    """Give each LOD 0 section the material the engine really draws it with (see lod0_material_map).
+    Returns the number of sections changed."""
+    lmm = lod0_material_map(rb, names)
+    n, changed = len(rb["materials"]), 0
+    for k, sec in enumerate(rb["sections"]):
+        if k < len(lmm) and 0 <= lmm[k] < n and lmm[k] != sec["material"]:
+            sec["material"] = lmm[k]; changed += 1
+    return changed
 
 
 def stray_materials(rb):
@@ -677,6 +719,7 @@ def inspect(source, mesh=None, log=lambda s: None):
     src = Source(find_utocs(source, log), log)
     try:
         mname, z, rb, raw = find_mesh(src, mesh, log)
+        apply_material_map(rb, list(z.names))
         problems = []
         if rb["swVariable"]: problems.append("variable skin weights (not supported yet)")
         pcs = re.findall(r"PC(\d{4})", mname) or re.findall(r"/Game/Character/Player/PC(\d{4})_", "\n".join(z.names))
@@ -753,6 +796,8 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     log("Reading " + ", ".join(os.path.basename(u) for u in utocs))
     src = Source(utocs, log)
     mname, z, rb, raw = find_mesh(src, mesh, log)
+    remapped = apply_material_map(rb, list(z.names))
+    if remapped: log(f"Materials: {remapped} section(s) use another material than their own number (the mesh's LOD material map)")
     nv = len(rb["pos"])
     log(f"Mesh {mname}: {nv} vertices, {len(rb['indices']) // 3} triangles, {len(rb['sections'])} sections")
     if rb["swVariable"]: raise WardrobeError("this mesh uses variable skin weights, which the port does not handle yet")
@@ -843,6 +888,7 @@ def port(source, character=None, mesh=None, name=None, out=wardrobe.OUT, install
     for p in parts:
         s = assign[p["mat"]]
         if not has_geometry(rb, p["mat"]): continue      # a listed material no part of the mesh uses
+        if p["role"] == "Eye" and not p["tex"]: continue  # nothing usable: Remake's own eye texture stays
         if s["set"] and s["role"] != "Mouth": sets.setdefault(s["set"], dict(tex={}, parts=[]))["parts"].append(p)
     for s in slots:  # slots sharing a set (BodyA and Earring) read different maps of it
         if s["set"] in sets:

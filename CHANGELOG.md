@@ -2,6 +2,7 @@
 
 ## Unreleased – Interface polish
 
+- Rebirth-to-Remake ports: costumes that crashed the port (a listed material no part uses, or parts numbered past the material list) now convert. Sections use the mesh's LOD material map, as the game does, so parts no longer swap materials. Eyes are found by the eye shader or the mesh slot, heads by the skin shader (including a make-up layer in the head slot), and hair ties and clips are no longer treated as hair. The costume check reports parts still numbered past the material list.
 - Physics models are weightier: lower bounce (at most 0.6), more velocity and constraint damping, and more inertia, so the chest lags behind each move and settles instead of slapping against its limits or moving without end. All three models also move the hips, thighs and belly when a costume has those regions. Costumes using a model get the new tuning when Setup or `physics-reapply` runs.
 - Costumes that bundle their own physics asset, and model copies that drop one, get a correct chunk checksum table (rows were shifted after a dropped package).
 - NPC body physics (Kyrie, Madam M) use the same tuning as the matching physics model, without wind drift; reinstall the strength from Setup to update it.

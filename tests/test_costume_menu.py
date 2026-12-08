@@ -87,3 +87,15 @@ class OwnPhysicsMenuTests(unittest.TestCase):
     def test_built_in_physics_still_cannot_be_patched(self):
         keys = flat(costume_menu.menu([costume(status="native")]))
         self.assertFalse(keys["physics:all"])
+
+    def test_yuffie_uses_the_standard_physics_menu(self):
+        entries = costume_menu.menu(
+            [costume(character="Yuffie")],
+            ctx=dict(models=[dict(id="tifa-model", label="Tifa model")]),
+        )
+        submenu_labels = [entry[1] for entry in entries if entry[0] == "submenu"]
+        keys = flat(entries)
+        self.assertIn("Body physics", submenu_labels)
+        self.assertIn("Physics model", submenu_labels)
+        self.assertTrue(keys["physics:all"])
+        self.assertTrue(keys["model:tifa-model"])

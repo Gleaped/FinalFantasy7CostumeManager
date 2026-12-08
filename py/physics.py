@@ -31,8 +31,6 @@ except (OSError, ValueError):
     pass
 # characters the container has a physics asset for, read from its outfit folders (PCxxxx_nn_Name_Look)
 CHARACTERS = {m.group(1) for m in (re.search(r"/PC\d+_\d\d_([A-Za-z0-9]+)_", k) for k in TARGETS) if m}
-if any(re.search(r"/PC0002_\d\d_Tifa_", target, re.IGNORECASE) for target in TARGETS):
-    CHARACTERS.add("Yuffie")  # PC0005 uses the replacement Tifa rig and shared physics assets.
 LEAF = {old.split("/")[-1]: new for old, new in TARGETS.items()}    # BNM leaf name -> container path
 _BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+(" + b"|".join(re.escape(k.encode()) for k in LEAF) + rb")") if LEAF else None
 _MODEL_BNM_RE = re.compile(rb"(/Game/(?:[A-Za-z0-9_]+/)+PC\d{4}_\d\d(?:_[A-Za-z0-9]+)*_BNM)")

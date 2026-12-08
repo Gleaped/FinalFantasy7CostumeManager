@@ -43,7 +43,7 @@ BNM_RE = re.compile(rb"/Game/(?:[A-Za-z0-9_]+/)+?(PC\d{4})_\d\d[A-Za-z0-9_]*_BNM
 VANILLA_MESH = re.compile(r"^/Game/Character/Player/PC\d{4}_\d\d_[A-Za-z0-9]+_[A-Za-z0-9_]+/Model/PC\d{4}_\d\d[A-Za-z0-9_]*$")
 MARKER_BYTES = {k: v.encode() for k, v in physics.inject.MARKERS.items()}
 
-SCAN_VERSION = 12                                 # 12: character eligibility follows the replacement rig
+SCAN_VERSION = 13                                 # 13: restore dedicated Yuffie physics targets
 READY, HAS, NATIVE, UNSUPPORTED, STREAMED, NOPHYS, DONE = (
     "ready", "has physics", "native", "unsupported", "vanilla LODs", "no physics", "retrofitted")
 

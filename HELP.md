@@ -148,7 +148,7 @@ It installs to `End\Content\Paks\~mods\ZZ-WardrobeVII NPC Physics`. Switching st
 
 Wardrobe VII ships six BodySliders presets, three for women and three for men:
 
-- **Female - Natural**: the character's own shape, with livelier body physics.
+- **Female - Natural**: the character's own shape.
 - **Female - Curvy**: a little fuller chest and hips and a slightly narrower waist.
 - **Female - Full**: fuller chest and hips, a narrower waist and stronger legs.
 - **Male - Toned**: lightly more muscular.

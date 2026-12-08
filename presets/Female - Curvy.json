@@ -8,32 +8,28 @@
    "width": 1.15,
    "depth": 1.15,
    "children": "scale_too",
-   "pivot": "tip",
-   "jiggle": 1.6
+   "pivot": "tip"
   },
   "R_Breast_Spo": {
    "length": 1.15,
    "width": 1.15,
    "depth": 1.15,
    "children": "scale_too",
-   "pivot": "tip",
-   "jiggle": 1.6
+   "pivot": "tip"
   },
   "L_Butt_Spo": {
    "length": 1.12,
    "width": 1.12,
    "depth": 1.12,
    "children": "scale_too",
-   "pivot": "tip",
-   "jiggle": 1.5
+   "pivot": "tip"
   },
   "R_Butt_Spo": {
    "length": 1.12,
    "width": 1.12,
    "depth": 1.12,
    "children": "scale_too",
-   "pivot": "tip",
-   "jiggle": 1.5
+   "pivot": "tip"
   },
   "L_Hip_Spo": {
    "length": 1.12,

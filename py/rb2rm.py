@@ -356,7 +356,8 @@ def role_of(leaf, rmi="", alpha=False, slot=""):
     # the game's eye shader, or a mesh slot named for the eyes (some mods give the eyes a
     # material with another name, even the eyelash one)
     if re.search(r"rmi_surface_eye(_|$)", r): return "Eye"
-    if sl and sl != l and re.search(r"(^|_)eye(s|ball)?($|_|\d)", sl) and "lash" not in sl and "brow" not in sl: return "Eye"
+    if (sl and sl != l and "eye" in l and re.search(r"(^|_)eye(s|ball)?($|_|\d)", sl)
+            and "lash" not in sl and "brow" not in sl): return "Eye"
     if "eyelash" in l: return "Eyelash"
     if "eyebrow" in l: return "Eyebrow"
     if re.search(r"(^|_)eye(s|ball)?($|_|\d)", l) or re.search(r"(^|[a-z_])eye\d*$", l): return "Eye"
@@ -368,6 +369,7 @@ def role_of(leaf, rmi="", alpha=False, slot=""):
     if "hair" in r or ("hair" in l and not accessory): return "Hair"
     if re.search(r"(^|_)(head|face)", l) and "acc" not in l: return "Head"
     if "skin" in r and re.search(r"head|face", l) and not accessory: return "Head"     # CelesHead, CustomHead
+    if "skin" in r and re.search(r"(^|_)(head|face)($|_|\d)", sl): return "Head"       # a make-up layer in the head slot
     if "skin" in r or re.search(r"(^|_)skin", l): return "Skin"
     return "alpha" if alpha else "cloth"
 

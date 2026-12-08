@@ -22,6 +22,13 @@
  "/Game/Character/Player/PC0003_19_Aerith_LovelessSing/Model/PC0003_19_BNM": "/Game/WardrobeVII/Physics/PC0003_19_BNM",
  "/Game/Character/Player/PC0004_00_RedXIII_Standard/Model/PC0004_00_BNM": "/Game/WardrobeVII/Physics/PC0004_00_BNM",
  "/Game/Character/Player/PC0004_05_RedXIII_Soldier/Model/PC0004_05_BNM": "/Game/WardrobeVII/Physics/PC0004_05_BNM",
+ "/Game/Character/Player/PC0005_00_Yuffie_Standard/Model/PC0005_00_BNM": "/Game/WardrobeVII/Physics/PC0005_00_BNM",
+ "/Game/Character/Player/PC0005_03_Yuffie_CostaClothing/Model/PC0005_03_BNM": "/Game/WardrobeVII/Physics/PC0005_03_BNM",
+ "/Game/Character/Player/PC0005_04_Yuffie_WelcomeDance/Model/PC0005_04_BNM": "/Game/WardrobeVII/Physics/PC0005_04_BNM",
+ "/Game/Character/Player/PC0005_05_Yuffie_BlackMantle/Model/PC0005_05_BNM": "/Game/WardrobeVII/Physics/PC0005_05_BNM",
+ "/Game/Character/Player/PC0005_06_Yuffie_StandardAvatar/Model/PC0005_06_BNM": "/Game/WardrobeVII/Physics/PC0005_06_BNM",
+ "/Game/Character/Player/PC0005_08_Yuffie_Loveless/Model/PC0005_08_BNM": "/Game/WardrobeVII/Physics/PC0005_08_BNM",
  "/Game/Character/Player/PC0009_00_Zack_Standard/Model/PC0009_00_BNM": "/Game/WardrobeVII/Physics/PC0009_00_BNM",
- "/Game/Character/Player/PC0010_00_Sephiroth_Standard/Model/PC0010_00_BNM": "/Game/WardrobeVII/Physics/PC0010_00_BNM"
+ "/Game/Character/Player/PC0010_00_Sephiroth_Standard/Model/PC0010_00_BNM": "/Game/WardrobeVII/Physics/PC0010_00_BNM",
+ "/Game/Character/Player/PC7005_00_Yuffie_StandardCFEnd2/Model/PC7005_00_BNM": "/Game/WardrobeVII/Physics/PC7005_00_BNM"
 }

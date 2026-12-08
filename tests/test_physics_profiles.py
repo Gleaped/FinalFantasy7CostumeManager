@@ -1324,28 +1324,38 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class SharedReplacementRigTests(unittest.TestCase):
-    def test_yuffie_is_eligible_for_shared_tifa_physics(self):
-        model = {"targets": ["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"]}
+class YuffieRigTests(unittest.TestCase):
+    def test_yuffie_is_eligible_for_its_own_physics(self):
+        tifa_model = {"targets": ["/Game/Character/Player/PC0002_00_Tifa_Standard/Model/PC0002_00_BNM"]}
         self.assertIn("Yuffie", physics.CHARACTERS)
         self.assertTrue(wardrobe.physics_default("Yuffie"))
         self.assertTrue(wardrobe.physics_supported("Yuffie"))
         self.assertIn("Yuffie", wardrobe.bulk_repair_characters())
-        self.assertTrue(physics.model_available_for_costume(model, {"character": "Yuffie"}))
-        self.assertTrue(physics.model_available_for_costume(model, {"characters": ["Tifa", "Yuffie"]}))
+        self.assertTrue(physics.model_available_for_costume(tifa_model, {"character": "Yuffie"}))
+        self.assertTrue(physics.model_available_for_costume(tifa_model, {"characters": ["Tifa", "Yuffie"]}))
+        yuffie_model = {"targets": [
+            "/Game/Character/Player/PC0005_00_Yuffie_Standard/Model/PC0005_00_BNM",
+        ]}
+        self.assertTrue(physics.model_available_for_costume(yuffie_model, {"character": "Yuffie"}))
 
     def test_yuffie_game_identifiers_remain_mappable(self):
         self.assertEqual(physics._character_id_from_name("Yuffie"), "PC0005")
         self.assertEqual(physics._character_id_from_name("Tifa"), "PC0002")
 
-    def test_retrofit_does_not_reject_replacement_rig_by_character_id(self):
+    def test_retrofit_recognizes_dedicated_yuffie_asset(self):
         head = b"..../Game/Character/Player/PC0005_00_Yuffie_Standard/Model/PC0005_00_BNM...."
         with mock.patch.object(retrofit, "_head", return_value=head), \
-             mock.patch.object(physics, "bnm_refs", return_value=["shared_tifa_target"]), \
              mock.patch.object(retrofit, "_has_bulk", return_value=False):
-            status, _, detail, _ = retrofit.mesh_status(None, 1, {"chunk": 0})
+            status, character, detail, _ = retrofit.mesh_status(None, 1, {"chunk": 0})
         self.assertEqual(status, retrofit.READY)
+        self.assertEqual(character, "Yuffie")
         self.assertIn("physics can be added", detail)
+
+    def test_yuffie_physics_reference_uses_its_dedicated_asset(self):
+        yuffie = b"/Game/Character/Player/PC0005_00_Yuffie_Standard/Model/PC0005_00_BNM"
+        self.assertEqual(physics.bnm_refs(yuffie), {
+            yuffie.decode(): "PC0005_00_BNM",
+        })
 
     def test_dropping_packages_keeps_the_checksum_table_aligned(self):
         writer = types.ModuleType("writer")

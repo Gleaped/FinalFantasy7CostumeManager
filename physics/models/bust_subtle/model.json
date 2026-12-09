@@ -27,9 +27,6 @@
       "mChainRootFictitiousForce": {
         "scale": 1.1
       },
-      "mActorTransDrag": {
-        "scale": 0.75
-      },
       "mActorCentrifugal": {
         "scale": 0.3
       },
@@ -44,8 +41,11 @@
       }
     },
     "cones": {
+      "mLimitY": {
+        "scale": 0.7
+      },
       "mLimitZ": {
-        "scale": 0.75
+        "scale": 1.5
       }
     },
     "more": [

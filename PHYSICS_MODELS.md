@@ -7,6 +7,8 @@ Wardrobe VII has two physics features:
 
 Both are on the Costumes page's right-click menu, under **Body physics** and **Physics model**.
 
+Setup also builds a shared cutscene overlay from the installed game files. Some cutscenes use a separate character mesh rather than the selected costume, and those meshes do not have the physics bones added to costume mods. The overlay adds the same bones to those shared rigs and supplies their matching physics assets; it is independent of costume selection and does not modify the game's source files. Cutscenes use the Natural Bounce tuning.
+
 ## Bundled physics models
 
 Three models are bundled. All three work for every character:
@@ -19,7 +21,7 @@ Three models are bundled. All three work for every character:
 
 The hips, thighs and belly only move when the costume has those body physics regions (**Body physics** menu).
 
-A bundled model changes **only how the body moves**, never the chest's size or resting shape (Heavy Bounce also gives the hips, thighs and belly more weight; see below). It starts from the physics asset of the costume's own character and outfit (in the body-physics container, which is the game's asset plus the added chains) and changes a few motion settings on the chest bodies (and on the added hips, thighs and belly bodies). Positions, rotations, gravity, mass, constraints and the up-and-down swing limit stay as they are, so the chest hangs exactly as it does with the costume's own physics.
+A bundled model changes **only how the body moves**, never the chest's size or resting shape (Heavy Bounce also gives the hips, thighs and belly more weight; see below). It starts from the physics asset of the costume's own character and outfit (in the body-physics container, which is the game's asset plus the added chains) and changes motion settings on the chest bodies (and on the added hips, thighs and belly bodies). The swing limits are tuned by their rig axes: Y limits side-to-side sway, while Z controls up-and-down travel.
 
 When a model is assigned, Wardrobe VII:
 
@@ -28,7 +30,7 @@ When a model is assigned, Wardrobe VII:
 
 The tuning comes from the `tuning` rules in the model's `model.json`:
 
-All three models are weighty: the bounce stays well below an elastic rebound (at most 0.6), and damping, velocity damping and constraint damping keep the motion from slapping against its limits or rippling on without end. The weight comes from inertia: the chest lags behind the body's moves and swings back slowly.
+All three models are weighty: the bounce stays well below an elastic rebound (at most 0.6), and damping, velocity damping and constraint damping keep the motion from slapping against its limits or rippling on without end. The motion responds to running, stopping and jumping without adding a directional lag.
 
 Chest:
 
@@ -41,10 +43,11 @@ Chest:
 | `mConstraintDamping` | × 1.4 | × 1.4 | × 1.4 | settles at the end of a swing instead of slapping back |
 | `mActorFictitiousForce` | × 1.3 | × 1.9 | × 2.6 | more motion from running, stopping and jumping |
 | `mChainRootFictitiousForce` | × 1.1 | × 1.4 | × 2.0 | the whole chest follows those moves more |
-| `mActorTransDrag` | × 0.75 | × 0.6 | × 0.45 | lags behind the body's movement, like a heavier mass |
+| `mActorTransDrag` | × 1.0 | × 1.0 | × 1.0 | keeps the original response instead of adding directional lag |
 | `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.3 | × 0.2 | × 0.25 | much less swing when the character turns |
 | `mActorRotDrag`, `mChainRootRotDrag` | × 1.5 | × 1.5 | × 1.5 | turns with the body instead of swinging out |
-| Cone `mLimitZ` | × 0.75 | × 0.7 | × 0.8 | a narrower sideways swing, so the motion stays up and down |
+| Cone `mLimitY` | × 0.7 | × 0.6 | × 0.55 | narrows side-to-side sway |
+| Cone `mLimitZ` | × 1.5 | × 1.7 | × 1.8 | allows more up-and-down travel |
 
 Hips, thighs and belly (the added `Bdy_Inj_*_b` bodies):
 
@@ -56,7 +59,6 @@ Hips, thighs and belly (the added `Bdy_Inj_*_b` bodies):
 | `mConstraintDamping` | × 1.4 | × 1.4 | × 1.4 | settles at the end of a swing |
 | `mActorFictitiousForce` | × 1.5 | × 2.0 | × 4.3 | more motion from running, stopping and jumping |
 | `mChainRootFictitiousForce` | | × 1.5 | × 3.0 | the whole region follows those moves more |
-| `mActorTransDrag` | | | × 0.45 | lags behind the body's movement |
 | `m_Mass` | | | × 7.5 | heavier, so it swings in slow, heavy waves |
 | `mGravityScale` | | | × 2.7 | hangs and drops with the weight of the chest |
 | `m_ParkRate` | | | × 0.5 | returns to its shape more slowly |
@@ -65,7 +67,7 @@ Heavy's hips, thighs and belly weigh about as much as the chest, so they settle 
 
 A `tuning` can list further groups of rules under `"more"`, each with its own `bodies`, `fields` and `cones`.
 
-Model tuning is checked when it is loaded: only motion settings may change. Gravity, mass, positions, rotations, offsets and constraint sizes can't be tuned; settings that pull a body back to its pose (`m_ParkRate`, cone strengths) may only get stronger, and swing limits may only get narrower. A `model.json` that breaks these rules is refused.
+Model tuning is checked when it is loaded: only motion settings may change. Gravity, mass, positions, rotations, offsets and constraint sizes can't be tuned; settings that pull a body back to its pose (`m_ParkRate`, cone strengths) may only get stronger. Side-to-side `mLimitY` may only narrow; vertical `mLimitZ` may widen, but no more than 2x. A `model.json` that breaks these rules is refused.
 
 Costumes assigned a bundled model before this version used one shared asset built for Tifa's standard outfit, which replaced the costume's own physics (and could change the chest's shape on other bodies). Assign the model again to move such a costume to the new tuning; the new assignment starts from the costume's original files.
 

@@ -1151,21 +1151,24 @@ class BundledTuningTests(unittest.TestCase):
             self.assertGreaterEqual(get(n, "m_Damping"), 0.75)
             self.assertGreaterEqual(get(n, "mVelocityDamping"), 1.0)
             self.assertGreater(get(n, "mConstraintDamping"), 1.0)
-            self.assertLess(get(n, "mActorTransDrag"), 1.0)        # lags behind the body: inertia
+            self.assertEqual(get(n, "mActorTransDrag"), 1.0)        # preserve directional response
         # natural to heavy: more bounce, more inertia, less damping
         for k in ("m_Bounciness", "mActorFictitiousForce"):
             self.assertEqual(sorted(order, key=lambda n: get(n, k)), list(order), k)
         self.assertEqual(min(self.ALL, key=lambda n: get(n, "m_Damping")), "strong")
-        self.assertEqual(min(self.ALL, key=lambda n: get(n, "mActorTransDrag")), "strong")
         # springy keeps returning to its shape; heavy adds no extra pull back
         self.assertEqual(max(self.ALL, key=lambda n: get(n, "m_ParkRate")), "medium")
         self.assertEqual(get("strong", "m_ParkRate"), 1.0)
-        cone = lambda n: self.meta(n)["tuning"]["cones"]["mLimitZ"]["scale"]
-        self.assertGreater(cone("strong"), cone("medium"))
-        # all of them bounce up and down far more than they sway on turns
+        vertical = lambda n: self.meta(n)["tuning"]["cones"]["mLimitZ"]["scale"]
+        lateral = lambda n: self.meta(n)["tuning"]["cones"]["mLimitY"]["scale"]
+        self.assertGreater(vertical("strong"), vertical("medium"))
+        # Local Y is down, so rotating about Y swings the chain side-to-side;
+        # rotating about Z lets it move up and down.
         for n in self.ALL:
             self.assertLessEqual(get(n, "mActorCentrifugal"), 0.3)
-            self.assertLessEqual(cone(n), 0.8)
+            self.assertLess(lateral(n), 1.0)
+            self.assertGreater(vertical(n), 1.0)
+            self.assertLessEqual(vertical(n), 2.0)
             self.assertGreater(get(n, "mActorRotDrag"), 1.0)
         # every model also moves the hips, thighs and belly when the costume has them
         for n in self.ALL:
@@ -1182,8 +1185,16 @@ class BundledTuningTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "resting shape"):
                 physics._check_tuning(tuning, "model.json")
         ok = {"fields": {"m_Bounciness": {"scale": 1.2}, "m_ParkRate": {"scale": 1.1}},
-              "cones": {"mLimitZ": {"scale": 0.7}, "mInnerConeStr": {"add": 0.1}}}
+              "cones": {"mLimitY": {"scale": 0.7}, "mLimitZ": {"scale": 2.0},
+                        "mInnerConeStr": {"add": 0.1}}}
         self.assertEqual(physics.motion_only_problems(ok), [])
+        for cones in (
+            {"mLimitZ": {"scale": 2.1}},
+            {"mLimitZ": {"add": 0.1}},
+            {"mLimitY": {"scale": 1.1}},
+        ):
+            self.assertTrue(physics.motion_only_problems(
+                {"fields": {"m_Bounciness": {"scale": 1.2}}, "cones": cones}), cones)
 
     def test_only_lower_body_groups_may_add_weight(self):
         heavy = {"fields": {"m_Bounciness": {"scale": 1.2}},
@@ -1209,6 +1220,57 @@ class BundledTuningTests(unittest.TestCase):
                     {"fields": {"m_Bounciness": {"scale": 1}}, "more": [{"fields": {}, "more": []}]}):
             with self.assertRaises(RuntimeError):
                 physics._check_tuning(bad, "model.json")
+
+
+class CutsceneOverlayHeaderTests(unittest.TestCase):
+    def test_asset_path_index_normalizes_game_mount_names(self):
+        class FakeToc:
+            paths = {
+                1: "Character/Player/PC7005_00_Yuffie_StandardCFEnd2/Model/PC7005_00.uasset",
+                2: "/Game/Character/Player/PC0000_00_Cloud_Standard/Model/PC0000_00.uasset",
+            }
+
+        assets = physics._asset_chunks_by_name(FakeToc())
+
+        self.assertEqual(
+            assets["/game/character/player/pc7005_00_yuffie_standardcfend2/model/pc7005_00"],
+            1,
+        )
+        self.assertEqual(
+            assets["/game/character/player/pc0000_00_cloud_standard/model/pc0000_00"],
+            2,
+        )
+
+    def test_overlay_header_keeps_dependencies_and_pads_to_a_game_block(self):
+            template = bytearray(0x20)
+            entries = [
+                {"pid": 0x1122334455667788, "store": bytes(32),
+                 "dependencies": [0x8877665544332211, 0x1020304050607080]},
+                {"pid": 0xAABBCCDDEEFF0011, "store": bytes(32), "dependencies": []},
+            ]
+
+            header = physics._cutscene_header(
+                bytes(template), 0x1234567890ABCDEF, entries, 65536)
+
+            self.assertEqual(len(header), 65536)
+            self.assertEqual(struct.unpack_from("<Q", header, 0)[0], 0x1234567890ABCDEF)
+            self.assertEqual(struct.unpack_from("<I", header, 8)[0], 2)
+            self.assertEqual(struct.unpack_from("<I", header, 0x20)[0], 2)
+            self.assertEqual(
+                struct.unpack_from("<2Q", header, 0x24),
+                (entries[0]["pid"], entries[1]["pid"]),
+            )
+            store_size = struct.unpack_from("<I", header, 0x34)[0]
+            store_offset = 0x38
+            self.assertEqual(store_size, 64 + 16)
+            count, offset = struct.unpack_from("<II", header, store_offset + 24)
+            self.assertEqual(count, 2)
+            self.assertEqual(
+                struct.unpack_from("<2Q", header, store_offset + 24 + offset),
+                tuple(entries[0]["dependencies"]),
+            )
+            self.assertEqual(
+                struct.unpack_from("<II", header, store_offset + 32 + 24), (0, 0))
 
 
 class OriginalBackupTests(unittest.TestCase):

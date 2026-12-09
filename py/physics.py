@@ -9,6 +9,8 @@ Two parts:
      existing chains are refreshed; skin weights are applied around each region, and the
      mesh's physics-asset import is pointed at the matching BNM in the container. BodySliders'
      groups drive those same bones.
+  3. Shared PC7 cutscene meshes get a local overlay with the same chains and matching BNM;
+     these assets are generated from the user's game files, not shipped in the bundle.
 """
 import json, struct, os, sys, re, glob, shutil, functools, hashlib, math, time, tempfile, uuid, zipfile, posixpath
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,6 +25,9 @@ MODEL_LIBRARY_DIR = os.path.join(ROOT, "PhysicsModels")
 BASE = "z_WardrobePhysics_P"
 CONTAINER_DIR = "ZZ-WardrobeVII Body Physics"
 MODEL_CONTAINER_DIR = "ZZ-WardrobeVII Physics Models"
+CUTSCENE_CONTAINER_DIR = "ZZ-WardrobeVII Cutscene Body Physics"
+CUTSCENE_CONTAINER_BASE = "z_WardrobeVII_CutsceneBodyPhysics"
+CUTSCENE_REVISION = 1
 TARGETS = {}
 try:                                             # every outfit BNM the bundled container injects
     import json as _json
@@ -273,7 +278,8 @@ MOTION_FIELDS = {
     "mChainRootTransDrag", "mBodyDrag", "mBodyLift", "m_WindDrag", "m_WindLift",
 }
 RESTORING_FIELDS = {"m_ParkRate"}                               # may only grow
-NARROWING_CONE_FIELDS = {"mLimitY", "mLimitZ"}                  # may only shrink
+NARROWING_CONE_FIELDS = {"mLimitY"}                             # lateral swing may only shrink
+WIDENING_CONE_FIELDS = {"mLimitZ"}                              # vertical swing may widen, up to 2x
 STIFFENING_CONE_FIELDS = {"mInnerConeStr", "mOuterConeStr", "mConeParentStr"}   # may only grow
 
 
@@ -321,6 +327,15 @@ def motion_only_problems(tuning):
             bad.append(name)
         for name, rule in (group.get("cones") or {}).items():
             if name in NARROWING_CONE_FIELDS and _rule_direction(rule) == -1: continue
+            if name in WIDENING_CONE_FIELDS:
+                scale = rule.get("scale", 1.0)
+                scales = scale if isinstance(scale, list) else [scale]
+                add = rule.get("add", 0.0)
+                additions = add if isinstance(add, list) else [add]
+                if (_rule_direction(rule) == 1 and all(x <= 2.0 for x in scales)
+                        and all(x == 0.0 for x in additions)):
+                    continue
+                if _rule_direction(rule) == -1: continue
             if name in STIFFENING_CONE_FIELDS and _rule_direction(rule) == 1: continue
             bad.append("cone " + name)
     return bad
@@ -1015,7 +1030,9 @@ def ensure_container(game, backups, log=print):
     dst = os.path.join(game, "End", "Content", "Paks", "~mods", CONTAINER_DIR)
     st = container_status(game)
     if st == "unbundled": raise RuntimeError(f"the physics container is missing from {BUNDLE}")
-    if st == "ok": return dst
+    if st == "ok":
+        ensure_cutscene_container(game, backups, log)
+        return dst
     parent = os.path.dirname(dst)
     os.makedirs(parent, exist_ok=True)
     stage = os.path.join(parent, ".wardrobe-physics-stage-" + uuid.uuid4().hex)
@@ -1048,6 +1065,7 @@ def ensure_container(game, backups, log=print):
             # This should only remain if the new folder committed and cleanup was interrupted.
             if os.path.isdir(dst): shutil.rmtree(displaced, ignore_errors=True)
     log(f"Installed/updated the verified body physics container at {dst}")
+    ensure_cutscene_container(game, backups, log)
     return dst
 
 
@@ -1156,6 +1174,331 @@ def costume_meshes(toc, pk):
         try: out |= {l[1].lower() for l in template_looks(toc.read(p["chunk"]))}
         except Exception: pass
     return out
+
+
+def _cutscene_targets():
+    return {
+        target: shared for target, shared in TARGETS.items()
+        if "/Model/" in target
+        and target.rsplit("/Model/", 1)[1].startswith("PC7")
+        and target.endswith("_BNM")
+    }
+
+
+def _asset_chunks_by_name(toc):
+    assets = {}
+    for index, path in toc.paths.items():
+        name = os.path.splitext(path.replace("\\", "/").lstrip("/"))[0]
+        if name.casefold().startswith("game/"):
+            name = name[5:]
+        assets["/game/" + name.casefold()] = index
+    return assets
+
+
+def _pakchunk_order(path):
+    match = re.search(r"pakchunk(\d+)", os.path.basename(path), re.IGNORECASE)
+    return (int(match.group(1)) if match else -1, os.path.basename(path).casefold())
+
+
+def _cutscene_header(template, container_id, entries, block_size):
+    header = bytearray(template[:0x20])
+    if len(header) != 0x20 or struct.unpack_from("<II", header, 0x0C) != (0, 0):
+        raise RuntimeError("the bundled physics header cannot be used for a cutscene overlay")
+    struct.pack_into("<Q", header, 0, container_id)
+    struct.pack_into("<I", header, 8, len(entries))
+    store = bytearray()
+    for entry in entries:
+        if len(entry["store"]) != 32:
+            raise RuntimeError("invalid package-store entry for cutscene overlay")
+        store += entry["store"]
+    for index, entry in enumerate(entries):
+        view = index * 32 + 24
+        dependencies = entry["dependencies"]
+        if dependencies:
+            struct.pack_into("<II", store, view, len(dependencies), len(store) - view)
+            store += struct.pack(f"<{len(dependencies)}Q", *dependencies)
+        else:
+            struct.pack_into("<II", store, view, 0, 0)
+    header += struct.pack("<I", len(entries))
+    header += struct.pack(f"<{len(entries)}Q", *(entry["pid"] for entry in entries))
+    header += struct.pack("<I", len(store)) + store
+    header += b"\0" * (-len(header) % block_size)
+    return bytes(header)
+
+
+def _write_cutscene_overlay(toc, records, header_template, out_dir, base, container_name):
+    container_id = cityhash.package_id(container_name)
+    entries = []
+    for record in sorted(records, key=lambda item: item["pid"]):
+        entry = bytearray(record["store"])
+        old_size = struct.unpack_from("<Q", entry, 0)[0]
+        if len(record["data"]) > convert.conheader.SIZE_MASK:
+            raise RuntimeError(f"cutscene package is too large: {record['name']}")
+        struct.pack_into("<Q", entry, 0,
+                         (old_size & ~convert.conheader.SIZE_MASK) | len(record["data"]))
+        entries.append({
+            "pid": record["pid"],
+            "store": bytes(entry),
+            "dependencies": record["dependencies"],
+        })
+    header_data = _cutscene_header(header_template, container_id, entries, toc.block_size)
+    header_id = container_id.to_bytes(8, "little") + b"\0\0\0" + bytes([convert.conheader.HEADER_CHUNK])
+    payloads = [(header_id, header_data)]
+    package_ids = {record["pid"] for record in records}
+    by_chunk = {record["chunk"]: record["data"] for record in records}
+    paths = []
+    found = set()
+    for index, chunk_id in enumerate(toc.chunk_ids):
+        pid = int.from_bytes(chunk_id[:8], "little")
+        if pid not in package_ids or chunk_id[11] == convert.conheader.HEADER_CHUNK:
+            continue
+        payload = by_chunk.get(index)
+        if payload is None:
+            payload = toc.read(index)
+        else:
+            found.add(pid)
+        payloads.append((chunk_id, payload))
+        if index in toc.paths:
+            paths.append((toc.paths[index], len(payloads) - 1))
+    if found != package_ids:
+        raise RuntimeError("cutscene overlay is missing a modified package chunk")
+    comp_method = next((index for index, name in enumerate(toc.methods)
+                        if name.lower() == "oodle"), None)
+    chunks = [
+        {"id": chunk_id, "blocks": rename.pack_blocks(payload, toc.block_size, comp_method),
+         "size": len(payload)}
+        for chunk_id, payload in payloads
+    ]
+    body, ucas, _offlen, block_table = convert.writer.build_container(
+        toc, chunks, toc.block_size)
+    directory = convert.dirindex.build_dir_index(toc.mount, paths)
+    toc_header = bytearray(convert.writer.build_toc_header(
+        toc, len(chunks), len(block_table), len(directory), toc.block_size))
+    struct.pack_into("<Q", toc_header, 0x38, container_id)
+    metas = b"".join(
+        hashlib.sha1(payload).digest() + b"\0" * 12 + b"\x01"
+        for _, payload in payloads
+    )
+    os.makedirs(out_dir, exist_ok=True)
+    utoc = os.path.join(out_dir, base + ".utoc")
+    with open(utoc, "wb") as stream:
+        stream.write(bytes(toc_header) + body + directory + metas)
+    with open(os.path.splitext(utoc)[0] + ".ucas", "wb") as stream:
+        stream.write(ucas)
+    problems = rename.verify(utoc)
+    if problems:
+        raise RuntimeError("cutscene physics overlay failed package verification: "
+                           + "; ".join(map(str, problems[:8])))
+    verify_toc = iostore.Toc(utoc)
+    try:
+        verified = rename.read_packages(verify_toc)
+        by_name = {package["name"].casefold(): package for package in verified.values()}
+        for record in records:
+            package = by_name.get(record["name"].casefold())
+            if package is None:
+                raise RuntimeError(f"cutscene overlay is missing {record['name']}")
+            data = verify_toc.read(package["chunk"])
+            if record["kind"] == "mesh" and not _has_chain(data):
+                raise RuntimeError(f"cutscene mesh physics chains did not verify: {record['name']}")
+            if record["kind"] == "bnm" and "chest" not in inject.bnm_injected_regions(data):
+                raise RuntimeError(f"cutscene BNM breast chain did not verify: {record['name']}")
+    finally:
+        verify_toc.close()
+    return utoc
+
+
+def _file_stamp(path):
+    stat = os.stat(path)
+    return {"name": os.path.basename(path), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+
+
+def _cutscene_overlay_current(game, directory=None):
+    directory = directory or os.path.join(
+        game, "End", "Content", "Paks", "~mods", CUTSCENE_CONTAINER_DIR)
+    manifest_path = os.path.join(directory, "manifest.json")
+    try:
+        with open(manifest_path, encoding="utf-8") as stream:
+            manifest = json.load(stream)
+        if manifest.get("revision") != CUTSCENE_REVISION:
+            return False
+        for item in manifest["inputs"]:
+            root = (os.path.join(game, "End", "Content", "Paks")
+                    if item["scope"] == "game" else BUNDLE)
+            stamp = _file_stamp(os.path.join(root, item["name"]))
+            if any(stamp[key] != item[key] for key in ("name", "size", "mtime_ns")):
+                return False
+        for output in manifest["outputs"]:
+            for extension, key in ((".utoc", "utoc_sha256"), (".ucas", "ucas_sha256")):
+                path = os.path.join(directory, output["base"] + extension)
+                if not os.path.isfile(path) or _sha(path) != output[key]:
+                    return False
+        return bool(manifest["outputs"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def ensure_cutscene_container(game, backups, log=print):
+    """Build a shared overlay for cutscene rigs from the user's installed game assets."""
+    targets = _cutscene_targets()
+    if not targets:
+        return None
+    dst = os.path.join(game, "End", "Content", "Paks", "~mods", CUTSCENE_CONTAINER_DIR)
+    if _cutscene_overlay_current(game, dst):
+        return dst
+    paks = os.path.join(game, "End", "Content", "Paks")
+    source_paths = sorted(glob.glob(os.path.join(paks, "pakchunk*.utoc")), key=_pakchunk_order)
+    if not source_paths:
+        raise RuntimeError(f"no base-game IoStore containers were found under {paks}")
+    log("Preparing costume-independent cutscene body physics")
+
+    specs = {
+        target: {"mesh": target[:-4], "shared": shared}
+        for target, shared in targets.items()
+    }
+    found = {}
+    for source in source_paths:
+        toc = iostore.Toc(source)
+        try:
+            by_name = _asset_chunks_by_name(toc)
+            for target, spec in specs.items():
+                mesh_chunk = by_name.get(spec["mesh"].casefold())
+                bnm_chunk = by_name.get(target.casefold())
+                if mesh_chunk is not None and bnm_chunk is not None:
+                    found[target.casefold()] = (
+                        source, spec,
+                        {"name": spec["mesh"], "chunk": mesh_chunk},
+                        {"name": target, "chunk": bnm_chunk},
+                    )
+        finally:
+            toc.close()
+    missing = sorted(target for target in specs if target.casefold() not in found)
+    if missing:
+        raise RuntimeError("could not locate cutscene physics packages in the base game: "
+                           + ", ".join(missing))
+
+    bundle_toc = iostore.Toc(os.path.join(BUNDLE, BASE + ".utoc"))
+    try:
+        header_template = convert.conheader.read(bundle_toc)
+        if not header_template:
+            raise RuntimeError("the bundled physics container has no readable package-store header")
+        bundle_packages = rename.read_packages(bundle_toc)
+        bundle_by_name = {package["name"].casefold(): package for package in bundle_packages.values()}
+        templates = {}
+        tuning = _load_model_metadata(os.path.join(BUILTIN_MODEL_DIR, "bust_subtle"))["tuning"]
+        for target, spec in specs.items():
+            bundle_package = bundle_by_name.get(spec["shared"].casefold())
+            if bundle_package is None:
+                raise RuntimeError(f"bundled cutscene BNM is missing: {spec['shared']}")
+            raw = bundle_toc.read(bundle_package["chunk"])
+            rename_map = {spec["shared"].casefold(): target}
+            maps = rename.build_maps(bundle_packages, rename_map)
+            renamed = rename.rewrite_package(raw, spec["shared"], rename_map, maps)
+            templates[target.casefold()] = _tune_package(renamed, tuning)
+    finally:
+        bundle_toc.close()
+
+    grouped = {}
+    for target, (source, spec, mesh, bnm) in found.items():
+        group = grouped.setdefault(source, [])
+        group.append((target, spec, mesh, bnm, templates[target]))
+
+    stage_parent = os.path.dirname(dst)
+    os.makedirs(stage_parent, exist_ok=True)
+    stage = os.path.join(stage_parent, ".wardrobe-cutscene-stage-" + uuid.uuid4().hex)
+    displaced = os.path.join(stage_parent, ".wardrobe-cutscene-old-" + uuid.uuid4().hex)
+    had_old = os.path.isdir(dst)
+    try:
+        os.makedirs(stage)
+        output_bases = []
+        input_stamps = []
+        for source, items in grouped.items():
+            toc = iostore.Toc(source)
+            try:
+                header = convert.conheader.read(toc)
+                info = convert.conheader.parse(header) if header else None
+                if info is None:
+                    raise RuntimeError(f"cannot read the package store in {source}")
+                ids = convert.conheader.package_ids(header, info)
+                records = []
+                for target, spec, mesh, bnm, bnm_data in items:
+                    mesh_raw = toc.read(mesh["chunk"])
+                    if not any(path.casefold() == target.casefold()
+                               for path in bnm_refs(mesh_raw)):
+                        raise RuntimeError(f"{mesh['name']} does not reference its expected physics asset")
+                    mesh_data = _edit_mesh(mesh_raw, log)
+                    if not _has_chain(mesh_data):
+                        raise RuntimeError(f"could not add body physics bones to {mesh['name']}")
+                    for kind, package, data in (("mesh", mesh, mesh_data), ("bnm", bnm, bnm_data)):
+                        pid = int.from_bytes(toc.chunk_ids[package["chunk"]][:8], "little")
+                        if pid not in ids:
+                            raise RuntimeError(f"package-store entry is missing for {package['name']}")
+                        store_index = ids.index(pid)
+                        start = info["store_off"] + store_index * 32
+                        records.append({
+                            "kind": kind, "pid": pid, "name": package["name"],
+                            "chunk": package["chunk"], "data": data,
+                            "store": header[start:start + 32],
+                            "dependencies": convert.conheader.imported_packages(
+                                header, info, store_index),
+                        })
+                suffix = hashlib.sha256(os.path.basename(source).encode("utf-8")).hexdigest()[:8]
+                base = f"{CUTSCENE_CONTAINER_BASE}_{suffix}_P"
+                container_name = f"WardrobeVII_CutsceneBodyPhysics_{suffix}"
+                _write_cutscene_overlay(
+                    toc, records, header_template, stage, base, container_name)
+                output_bases.append(base)
+            finally:
+                toc.close()
+            input_stamps.extend(
+                {"scope": "game", **_file_stamp(os.path.splitext(source)[0] + extension)}
+                for extension in (".utoc", ".ucas")
+            )
+        bundle_root = os.path.join(BUNDLE, BASE)
+        input_stamps.extend(
+            {"scope": "bundle", **_file_stamp(bundle_root + extension)}
+            for extension in (".utoc", ".ucas")
+        )
+        for path in (os.path.join(BUNDLE, "targets.json"),
+                     os.path.join(BUILTIN_MODEL_DIR, "bust_subtle", "model.json")):
+            stamp = _file_stamp(path)
+            stamp["name"] = os.path.relpath(path, BUNDLE)
+            input_stamps.append({"scope": "bundle", **stamp})
+        outputs = []
+        for base in output_bases:
+            outputs.append({
+                "base": base,
+                "utoc_sha256": _sha(os.path.join(stage, base + ".utoc")),
+                "ucas_sha256": _sha(os.path.join(stage, base + ".ucas")),
+            })
+        manifest = {"revision": CUTSCENE_REVISION, "inputs": input_stamps, "outputs": outputs}
+        with open(os.path.join(stage, "manifest.json"), "w", encoding="utf-8") as stream:
+            json.dump(manifest, stream, indent=2)
+        if not _cutscene_overlay_current(game, stage):
+            raise RuntimeError("generated cutscene physics overlay failed its install checks")
+        if had_old:
+            os.makedirs(backups, exist_ok=True)
+            backup = os.path.join(
+                backups, f"cutscenephysics_before_update_{time.strftime('%Y%m%d_%H%M%S')}")
+            if os.path.exists(backup):
+                backup += "_" + uuid.uuid4().hex[:8]
+            shutil.copytree(dst, backup)
+            log(f"Backed up the previous cutscene physics overlay to {backup}")
+            os.replace(dst, displaced)
+        try:
+            os.replace(stage, dst)
+        except Exception:
+            if had_old and os.path.isdir(displaced) and not os.path.exists(dst):
+                os.replace(displaced, dst)
+            raise
+        if os.path.isdir(displaced):
+            shutil.rmtree(displaced, ignore_errors=True)
+    finally:
+        if os.path.isdir(stage):
+            shutil.rmtree(stage, ignore_errors=True)
+        if os.path.isdir(displaced) and os.path.isdir(dst):
+            shutil.rmtree(displaced, ignore_errors=True)
+    log(f"Installed/updated the costume-independent cutscene physics overlay at {dst}")
+    return dst
 
 
 def inject_container(u, meshes, out_dir, base, log=print, container_name=None, regions=None, overwrite="missing"):

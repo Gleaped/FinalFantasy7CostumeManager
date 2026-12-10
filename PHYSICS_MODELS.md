@@ -21,7 +21,7 @@ Three models are bundled. All three work for every character:
 
 The hips, thighs and belly only move when the costume has those body physics regions (**Body physics** menu).
 
-A bundled model changes **only how the body moves**, never the chest's size or resting shape (Heavy Bounce also gives the hips, thighs and belly more weight; see below). It starts from the physics asset of the costume's own character and outfit (in the body-physics container, which is the game's asset plus the added chains) and changes motion settings on the chest bodies (and on the added hips, thighs and belly bodies). The swing limits are tuned by their rig axes: Y limits side-to-side sway, while Z controls up-and-down travel.
+A bundled model changes **only how the body moves**, never the size or resting shape of the chest, hips, thighs or belly. It starts from the physics asset of the costume's own character and outfit (in the body-physics container, which is the game's asset plus the added chains) and changes motion settings on the chest bodies (and on the added hips, thighs and belly bodies). The swing limits are tuned by their rig axes: Y limits side-to-side sway, while Z controls up-and-down travel.
 
 When a model is assigned, Wardrobe VII:
 
@@ -47,7 +47,7 @@ Chest:
 | `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.3 | × 0.2 | × 0.25 | much less swing when the character turns |
 | `mActorRotDrag`, `mChainRootRotDrag` | × 1.5 | × 1.5 | × 1.5 | turns with the body instead of swinging out |
 | Cone `mLimitY` | × 0.7 | × 0.6 | × 0.55 | narrows side-to-side sway |
-| Cone `mLimitZ` | × 1.5 | × 1.7 | × 1.8 | allows more up-and-down travel |
+| Cone `mLimitZ` | × 0.75 | × 0.7 | × 0.8 | narrows vertical travel to avoid gravity-induced sag |
 
 Hips, thighs and belly (the added `Bdy_Inj_*_b` bodies):
 
@@ -59,15 +59,11 @@ Hips, thighs and belly (the added `Bdy_Inj_*_b` bodies):
 | `mConstraintDamping` | × 1.4 | × 1.4 | × 1.4 | settles at the end of a swing |
 | `mActorFictitiousForce` | × 1.5 | × 2.0 | × 4.3 | more motion from running, stopping and jumping |
 | `mChainRootFictitiousForce` | | × 1.5 | × 3.0 | the whole region follows those moves more |
-| `m_Mass` | | | × 7.5 | heavier, so it swings in slow, heavy waves |
-| `mGravityScale` | | | × 2.7 | hangs and drops with the weight of the chest |
-| `m_ParkRate` | | | × 0.5 | returns to its shape more slowly |
-
-Heavy's hips, thighs and belly weigh about as much as the chest, so they settle a little lower at rest than without a model. This is the only resting-shape change a bundled model makes, and the chest is never part of it: a rule group may change weight only when it is marked `"lower_body": true` and its `bodies` select no chest body.
+All profiles preserve the hips', thighs' and belly's original mass, gravity and resting pose. Heavy Bounce's lower damping and stronger movement forces make them lag during motion without sagging when idle.
 
 A `tuning` can list further groups of rules under `"more"`, each with its own `bodies`, `fields` and `cones`.
 
-Model tuning is checked when it is loaded: only motion settings may change. Gravity, mass, positions, rotations, offsets and constraint sizes can't be tuned; settings that pull a body back to its pose (`m_ParkRate`, cone strengths) may only get stronger. Side-to-side `mLimitY` may only narrow; vertical `mLimitZ` may widen, but no more than 2x. A `model.json` that breaks these rules is refused.
+Model tuning is checked when it is loaded: only motion settings may change. Gravity, mass, positions, rotations, offsets and constraint sizes can't be tuned; settings that pull a body back to its pose (`m_ParkRate`, cone strengths) may only get stronger. Side-to-side `mLimitY` and vertical `mLimitZ` may only narrow, preventing gravity from pulling the chain below its original resting range. A `model.json` that breaks these rules is refused.
 
 Costumes assigned a bundled model before this version used one shared asset built for Tifa's standard outfit, which replaced the costume's own physics (and could change the chest's shape on other bodies). Assign the model again to move such a costume to the new tuning; the new assignment starts from the costume's original files.
 

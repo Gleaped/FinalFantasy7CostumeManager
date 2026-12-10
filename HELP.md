@@ -110,9 +110,9 @@ A physics model sets how the chest moves: how far, how fast, and how much it bou
 
 - **Natural Bounce**: realistic; a weighty, natural bounce when walking that settles quickly.
 - **Springy Bounce**: exaggerated; a big, heavy bounce that keeps returning to its shape.
-- **Heavy Bounce**: the most extreme, for exaggerated bodies; the chest, hips, thighs and belly lag behind each move and roll in slow, heavy waves. Its hips, thighs and belly are as heavy as the chest, so they settle slightly lower at rest; the chest never changes.
+- **Heavy Bounce**: the most extreme, for exaggerated bodies; the chest, hips, thighs and belly lag behind each move and roll in slow, heavy waves, while preserving their original resting shape.
 
-All three keep side-to-side motion low and put most of the motion up and down. The hips, thighs and belly only move when the costume has those body physics regions. Body physics can be added or changed while a model is assigned: the model is put back afterwards.
+All three keep side-to-side motion low and preserve the original resting shape. The hips, thighs and belly only move when the costume has those body physics regions. Body physics can be added or changed while a model is assigned: the model is put back afterwards.
 
 In the **Physics model** menu:
 

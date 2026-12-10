@@ -1128,8 +1128,7 @@ class BundledTuningTests(unittest.TestCase):
             self.assertEqual(meta["source"], "body_physics")
             self.assertEqual(physics.motion_only_problems(meta["tuning"]), [])
             for group in physics.tuning_groups(meta["tuning"]):
-                if group.get("lower_body"):           # hips, thighs and belly only (Richard's choice for Heavy)
-                    self.assertTrue(physics._lower_body_group(group)); continue
+                self.assertFalse(group.get("lower_body"))
                 for field in ("mGravityScale", "m_Mass", "m_LocalTransform", "m_LocalRotation"):
                     self.assertNotIn(field, group["fields"])
                 park = group["fields"].get("m_ParkRate")
@@ -1195,8 +1194,7 @@ class BundledTuningTests(unittest.TestCase):
         for n in self.ALL:
             self.assertLessEqual(get(n, "mActorCentrifugal"), 0.3)
             self.assertLess(lateral(n), 1.0)
-            self.assertGreater(vertical(n), 1.0)
-            self.assertLessEqual(vertical(n), 2.0)
+            self.assertLessEqual(vertical(n), 1.0)
             self.assertGreater(get(n, "mActorRotDrag"), 1.0)
         # every model also moves the hips, thighs and belly when the costume has them
         for n in self.ALL:
@@ -1213,23 +1211,25 @@ class BundledTuningTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "resting shape"):
                 physics._check_tuning(tuning, "model.json")
         ok = {"fields": {"m_Bounciness": {"scale": 1.2}, "m_ParkRate": {"scale": 1.1}},
-              "cones": {"mLimitY": {"scale": 0.7}, "mLimitZ": {"scale": 2.0},
+              "cones": {"mLimitY": {"scale": 0.7}, "mLimitZ": {"scale": 0.8},
                         "mInnerConeStr": {"add": 0.1}}}
         self.assertEqual(physics.motion_only_problems(ok), [])
         for cones in (
-            {"mLimitZ": {"scale": 2.1}},
+            {"mLimitZ": {"scale": 1.01}},
+            {"mLimitZ": {"scale": 2.0}},
             {"mLimitZ": {"add": 0.1}},
             {"mLimitY": {"scale": 1.1}},
         ):
             self.assertTrue(physics.motion_only_problems(
                 {"fields": {"m_Bounciness": {"scale": 1.2}}, "cones": cones}), cones)
 
-    def test_only_lower_body_groups_may_add_weight(self):
+    def test_lower_body_groups_cannot_change_resting_weight_or_pose(self):
         heavy = {"fields": {"m_Bounciness": {"scale": 1.2}},
                  "more": [{"bodies": "Bdy_Inj_[LRC]_(Butt|Thigh|Belly)_b", "lower_body": True,
                            "fields": {"m_Mass": {"scale": 5}, "mGravityScale": {"scale": 2}, "m_ParkRate": {"scale": 0.5}}}]}
-        self.assertEqual(physics.motion_only_problems(heavy), [])
-        physics._check_tuning(heavy, "model.json")
+        self.assertEqual(physics.motion_only_problems(heavy), ["m_Mass", "mGravityScale", "m_ParkRate"])
+        with self.assertRaisesRegex(RuntimeError, "resting shape"):
+            physics._check_tuning(heavy, "model.json")
         for bodies in ("Breast", "Bdy_Inj_", ""):
             bad = {"fields": {"m_Bounciness": {"scale": 1.2}},
                    "more": [{"bodies": bodies, "lower_body": True, "fields": {"m_Mass": {"scale": 5}}}]}

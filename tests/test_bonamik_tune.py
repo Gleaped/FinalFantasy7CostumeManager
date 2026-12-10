@@ -54,6 +54,45 @@ def package():
     return b"PKGHEAD!" + data
 
 
+def v2_body():
+    B = "SQEX_BonamikBodyDesc_v2"
+    fields = sorted([
+        (idx(B, "m_JointName"), fstr("L_Breast_b_Phy")),
+        (idx(B, "m_ParentBodyName"), fstr("L_Breast_a_Phy")),
+        (idx(B, "m_IsKinematic"), b"\0"),
+        (idx(B, "m_Damping"), struct.pack("<f", 3.0)),
+        (idx(B, "m_Bounciness"), struct.pack("<f", 0.0)),
+    ])
+    return header([i for i, _ in fields]) + b"".join(v for _, v in fields)
+
+
+def v2_link():
+    L = "SQEX_BonamikLinkDesc_v2"
+    fields = sorted([
+        (idx(L, "m_ParentBodyName"), fstr("L_Breast_a_Phy")),
+        (idx(L, "m_ChildBodyName"), fstr("L_Breast_b_Phy")),
+        (idx(L, "m_LimitY"), struct.pack("<f", 5.0)),
+        (idx(L, "m_LimitZ"), struct.pack("<f", 5.0)),
+    ])
+    return header([i for i, _ in fields]) + b"".join(v for _, v in fields)
+
+
+def v2_package():
+    A = "SQEX_BonamikAsset_v2"
+    scene = header([idx("SQEX_BonamikSceneManagerDesc_v2", "m_LSScoeff_tran"),
+                    idx("SQEX_BonamikSceneManagerDesc_v2", "m_LSScoeff_rot"),
+                    idx("SQEX_BonamikSceneManagerDesc_v2", "m_RootName")])
+    scene += struct.pack("<ff", 1.0, 1.0) + fstr("root")
+    data = (
+        header([idx(A, "m_VersionNo"), idx(A, "m_SceneManager"),
+                idx(A, "m_Bodies"), idx(A, "m_Links")])
+        + struct.pack("<I", 2) + scene
+        + struct.pack("<i", 1) + v2_body()
+        + struct.pack("<i", 1) + v2_link()
+    )
+    return b"PKGHEAD!" + data
+
+
 class FakeZen:
     pkg_flags = bonamik._UNVERSIONED
 
@@ -92,6 +131,30 @@ class UnversionedTuneTests(unittest.TestCase):
     def test_no_match_is_an_error(self):
         with self.assertRaises(RuntimeError):
             bonamik.tune(package(), {"m_Mass": {"scale": 2.0}}, select="Breast")
+
+    def test_v2_export_tunes_dynamic_body_and_link_even_when_bounciness_is_zero(self):
+        class FakeV2Zen(FakeZen):
+            def __init__(self, raw):
+                super().__init__(raw)
+                self.exports[0]["name"] = "SQEX_BonamikAsset_v2_1"
+
+        with mock.patch.object(bonamik, "_zen", return_value=mock.Mock(ZenPackage=FakeV2Zen)):
+            raw = v2_package()
+            out = bonamik.tune(
+                raw, {"m_Damping": {"scale": 1.1}}, select="Breast",
+                cones={"mLimitY": {"scale": 0.5}},
+            )
+            asset = bonamik._unv_assets(out, FakeV2Zen(out))[0]
+            shape = bonamik._shape(out)
+            dumped = bonamik.dump(out)[0]
+
+        body = asset["m_Bodies"][2][0]
+        link = asset["m_Links"][2][0]
+        self.assertAlmostEqual(body["m_Damping"][2], 3.3, places=5)
+        self.assertEqual(body["m_Bounciness"][2], 0.0)
+        self.assertAlmostEqual(link["m_LimitY"][2], 2.5)
+        self.assertEqual(shape, [(1, 1)])
+        self.assertEqual(dumped["m_Bodies"][0]["m_Damping"], body["m_Damping"][2])
 
 
 if __name__ == "__main__":

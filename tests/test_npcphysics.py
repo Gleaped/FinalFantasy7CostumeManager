@@ -29,12 +29,39 @@ class NpcPhysicsTests(unittest.TestCase):
         (self.game / "End" / "Content" / "Paks" / "~mods").mkdir(parents=True)
         self.backups = base / "backups"
         self.logs = []
+        self.source_utoc = base / "pakchunk15-WindowsNoEditor.utoc"
+        self.source_utoc.write_bytes(b"game source")
+        self.source_ucas = self.source_utoc.with_suffix(".ucas")
+        self.source_ucas.write_bytes(b"game chunks")
+        patch = mock.patch.object(npcphysics, "_scarlet_source", return_value=str(self.source_utoc))
+        patch.start()
+        self.addCleanup(patch.stop)
+        patch = mock.patch.object(npcphysics, "_build_scarlet_overlay", side_effect=self._build_scarlet_overlay)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def log(self, s):
         self.logs.append(s)
+
+    def _build_scarlet_overlay(self, source, level, out_dir):
+        base = npcphysics.scarlet_base_name(level)
+        for extension in npcphysics.SCARLET_EXTS:
+            (Path(out_dir) / (base + extension)).write_bytes((level + extension).encode())
+        source_files = {}
+        for extension in (".utoc", ".ucas"):
+            stat = os.stat(str(source)[:-5] + extension)
+            source_files[extension] = (stat.st_size, stat.st_mtime_ns)
+        return {
+            "source": os.path.abspath(source),
+            "source_files": source_files,
+            "outputs": {
+                extension: npcphysics._sha(str(Path(out_dir) / (base + extension)))
+                for extension in npcphysics.SCARLET_EXTS
+            },
+        }
 
     def dst(self):
         return Path(npcphysics._dst(str(self.game)))
@@ -61,7 +88,11 @@ class NpcPhysicsTests(unittest.TestCase):
         st = npcphysics.status(str(self.game))
         self.assertEqual((st["state"], st["level"]), ("on", "full"))
         self.assertEqual(sorted(os.listdir(self.dst())),
-                         sorted(npcphysics.base_name("full") + e for e in npcphysics.EXTS))
+                         sorted(
+                             [npcphysics.base_name("full") + e for e in npcphysics.EXTS]
+                             + [npcphysics.scarlet_base_name("full") + e for e in npcphysics.SCARLET_EXTS]
+                             + [npcphysics.SCARLET_MANIFEST]
+                         ))
 
         npcphysics.remove(str(self.game), str(self.backups), self.log)
         self.assertFalse(self.dst().exists())
@@ -77,6 +108,16 @@ class NpcPhysicsTests(unittest.TestCase):
         npcphysics.install(str(self.game), "heavy", str(self.backups), self.log)
         self.assertFalse(self.backups.exists() and os.listdir(self.backups))
         self.assertIn("already installed", self.logs[-1])
+
+    def test_scarlet_overlay_changes_make_the_install_modified(self):
+        npcphysics.install(str(self.game), "natural", str(self.backups), self.log)
+        scarlet = self.dst() / (npcphysics.scarlet_base_name("natural") + ".ucas")
+        scarlet.write_bytes(b"edited")
+        self.assertEqual(npcphysics.status(str(self.game))["state"], "modified")
+
+        npcphysics.install(str(self.game), "natural", str(self.backups), self.log)
+        self.source_utoc.write_bytes(b"updated game source")
+        self.assertEqual(npcphysics.status(str(self.game))["state"], "modified")
 
     def test_edited_files_report_modified(self):
         with mock.patch.object(npcphysics, "overridden", return_value=[]):
@@ -111,6 +152,8 @@ class NpcPhysicsTests(unittest.TestCase):
         d = npcphysics.describe()
         self.assertEqual(set(d), {"affects", "changes", "overrides", "not_covered"})
         self.assertIn("Kyrie_BMN_P", d["overrides"])
+        self.assertIn("Scarlet", d["affects"])
+        self.assertNotIn("Scarlet", d["not_covered"])
         for who in npcphysics.NOT_COVERED:
             self.assertIn(who, d["not_covered"])
 
@@ -126,7 +169,8 @@ class NpcPhysicsTests(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0]["mod"], "Some Kyrie Mod")
         self.assertEqual(found[0]["name"], "Kyrie_BMN_P")
-        self.assertEqual(sorted(found[0]["bodies"]), sorted(npcphysics.TARGETS.values()))
+        expected = [name for path, name in npcphysics.TARGETS.items() if path != npcphysics.SCARLET_TARGET]
+        self.assertEqual(sorted(found[0]["bodies"]), sorted(expected))
         self.assertTrue(found[0]["physics_only"])
         self.assertTrue(any("takes priority over Kyrie_BMN_P" in s for s in self.logs))
 

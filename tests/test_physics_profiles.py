@@ -53,6 +53,34 @@ import manage
 
 
 class PhysicsProfileTests(unittest.TestCase):
+    def test_cutscene_overlay_accepts_nested_bundle_input_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            bundle = root / "bundle"
+            input_path = bundle / "models" / "bust_subtle" / "model.json"
+            input_path.parent.mkdir(parents=True)
+            input_path.write_text("{}", encoding="utf-8")
+            directory = root / "overlay"
+            directory.mkdir()
+            base = "physics_overlay"
+            (directory / (base + ".utoc")).write_bytes(b"toc")
+            (directory / (base + ".ucas")).write_bytes(b"container")
+            stamp = physics._file_stamp(str(input_path))
+            stamp["name"] = os.path.relpath(input_path, bundle)
+            manifest = {
+                "revision": physics.CUTSCENE_REVISION,
+                "inputs": [{"scope": "bundle", **stamp}],
+                "outputs": [{
+                    "base": base,
+                    "utoc_sha256": physics._sha(str(directory / (base + ".utoc"))),
+                    "ucas_sha256": physics._sha(str(directory / (base + ".ucas"))),
+                }],
+            }
+            (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+            with mock.patch.object(physics, "BUNDLE", str(bundle)):
+                self.assertTrue(physics._cutscene_overlay_current(str(root / "game"), str(directory)))
+
     @staticmethod
     def _tagged_bnm_fixture(values):
         names = {

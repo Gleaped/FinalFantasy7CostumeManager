@@ -110,14 +110,15 @@ class NpcPhysicsTests(unittest.TestCase):
         self.assertIn("already installed", self.logs[-1])
 
     def test_scarlet_overlay_changes_make_the_install_modified(self):
-        npcphysics.install(str(self.game), "natural", str(self.backups), self.log)
-        scarlet = self.dst() / (npcphysics.scarlet_base_name("natural") + ".ucas")
-        scarlet.write_bytes(b"edited")
-        self.assertEqual(npcphysics.status(str(self.game))["state"], "modified")
+        with mock.patch.object(npcphysics, "overridden", return_value=[]):
+            npcphysics.install(str(self.game), "natural", str(self.backups), self.log)
+            scarlet = self.dst() / (npcphysics.scarlet_base_name("natural") + ".ucas")
+            scarlet.write_bytes(b"edited")
+            self.assertEqual(npcphysics.status(str(self.game))["state"], "modified")
 
-        npcphysics.install(str(self.game), "natural", str(self.backups), self.log)
-        self.source_utoc.write_bytes(b"updated game source")
-        self.assertEqual(npcphysics.status(str(self.game))["state"], "modified")
+            npcphysics.install(str(self.game), "natural", str(self.backups), self.log)
+            self.source_utoc.write_bytes(b"updated game source")
+            self.assertEqual(npcphysics.status(str(self.game))["state"], "modified")
 
     def test_edited_files_report_modified(self):
         with mock.patch.object(npcphysics, "overridden", return_value=[]):

@@ -45,7 +45,7 @@
         "scale": 0.55
       },
       "mLimitZ": {
-        "scale": 1.8
+        "scale": 0.8
       }
     },
     "more": [
@@ -70,18 +70,8 @@
           },
           "mChainRootFictitiousForce": {
             "scale": 3.0
-          },
-          "m_Mass": {
-            "scale": 7.5
-          },
-          "mGravityScale": {
-            "scale": 2.7
-          },
-          "m_ParkRate": {
-            "scale": 0.5
           }
-        },
-        "lower_body": true
+        }
       }
     ]
   }

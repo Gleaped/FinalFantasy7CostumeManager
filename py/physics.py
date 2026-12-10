@@ -267,7 +267,7 @@ def _load_model_metadata(directory):
     return metadata
 
 
-# A physics model may only change how the bodies move, never where they rest: the chest keeps
+# A physics model may only change how the bodies move, never where they rest: every region keeps
 # the size and shape the costume was made with. Gravity, mass, positions, rotations, offsets and
 # constraint sizes are off limits; settings that pull a body back to its pose may only get
 # stronger, and swing limits may only get narrower.
@@ -278,8 +278,7 @@ MOTION_FIELDS = {
     "mChainRootTransDrag", "mBodyDrag", "mBodyLift", "m_WindDrag", "m_WindLift",
 }
 RESTORING_FIELDS = {"m_ParkRate"}                               # may only grow
-NARROWING_CONE_FIELDS = {"mLimitY"}                             # lateral swing may only shrink
-WIDENING_CONE_FIELDS = {"mLimitZ"}                              # vertical swing may widen, up to 2x
+NARROWING_CONE_FIELDS = {"mLimitY", "mLimitZ"}                  # swing limits may only shrink
 STIFFENING_CONE_FIELDS = {"mInnerConeStr", "mOuterConeStr", "mConeParentStr"}   # may only grow
 
 
@@ -301,12 +300,8 @@ def tuning_groups(tuning):
 
 
 CHEST_BODY_SAMPLES = ("Bdy_Tifa_L_Breast_b_Phy_0_1", "Bdy_Inj_L_Breast_b_Phy_0_1", "L_Breast_a_Phy", "R_Breast_b_Phy")
-LOWER_BODY_FIELDS = {"m_Mass", "mGravityScale", "m_ParkRate"}   # what a lower_body group may also change
-
-
 def _lower_body_group(group):
-    """A group marked "lower_body" may give the hips, thighs and belly more weight (they settle a
-    little lower at rest); it must never select a chest body."""
+    """A group marked "lower_body" must select only hips, thighs or belly, never the chest."""
     if not group.get("lower_body"): return False
     try: rx = re.compile(group.get("bodies") or "", re.I)
     except re.error: return False
@@ -315,27 +310,17 @@ def _lower_body_group(group):
 
 def motion_only_problems(tuning):
     """Rules in a tuning that could change the resting shape (empty when it only changes motion).
-    A lower_body group may also change weight and pull-back on the hips, thighs and belly."""
+    All groups, including lower-body groups, must preserve resting shape."""
     bad = []
     for group in tuning_groups(tuning):
         lower = _lower_body_group(group)
         if group.get("lower_body") and not lower: bad.append("lower_body group that selects the chest")
         for name, rule in (group.get("fields") or {}).items():
             if name in MOTION_FIELDS: continue
-            if lower and name in LOWER_BODY_FIELDS: continue
             if name in RESTORING_FIELDS and _rule_direction(rule) == 1: continue
             bad.append(name)
         for name, rule in (group.get("cones") or {}).items():
             if name in NARROWING_CONE_FIELDS and _rule_direction(rule) == -1: continue
-            if name in WIDENING_CONE_FIELDS:
-                scale = rule.get("scale", 1.0)
-                scales = scale if isinstance(scale, list) else [scale]
-                add = rule.get("add", 0.0)
-                additions = add if isinstance(add, list) else [add]
-                if (_rule_direction(rule) == 1 and all(x <= 2.0 for x in scales)
-                        and all(x == 0.0 for x in additions)):
-                    continue
-                if _rule_direction(rule) == -1: continue
             if name in STIFFENING_CONE_FIELDS and _rule_direction(rule) == 1: continue
             bad.append("cone " + name)
     return bad

@@ -100,6 +100,16 @@ def _struct_array(raw, z, p):
     return items
 
 
+def _unv_plain(value):
+    if isinstance(value, tuple) and len(value) == 3 and isinstance(value[1], str):
+        value = value[2]
+    if isinstance(value, dict):
+        return {key: _unv_plain(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_unv_plain(item) for item in value]
+    return value
+
+
 def bodies(raw, z=None):
     """[(export index, body index, {field: tag})] for every mBodies element in a BNM package."""
     z = z or _zen().ZenPackage(raw)
@@ -139,7 +149,8 @@ def _schema_path():
 def _schema():
     global _SCHEMA
     if _SCHEMA is None:
-        raw = json.load(open(_schema_path(), encoding="utf-8"))
+        with open(_schema_path(), encoding="utf-8") as stream:
+            raw = json.load(stream)
         _SCHEMA = {s: {i: (n, t, tuple(m) if isinstance(m, list) else m) for i, n, t, m in v} for s, v in raw.items()}
     return _SCHEMA
 
@@ -174,6 +185,13 @@ def _fstring(raw, o):
 
 def _unv_value(raw, z, o, kind, meta):
     if kind == "BoolProperty": return bool(raw[o]), o + 1
+    if kind == "FixedArrayProperty":
+        inner, count, inner_meta = meta
+        values = []
+        for _ in range(count):
+            value, o = _unv_value(raw, z, o, inner, inner_meta)
+            values.append(value)
+        return values, o
     if kind in _SCALARS:
         f = _SCALARS[kind]; return struct.unpack_from("<" + f, raw, o)[0], o + struct.calcsize(f)
     if kind == "NameProperty": return _name(raw, o, z)
@@ -185,6 +203,7 @@ def _unv_value(raw, z, o, kind, meta):
         return _unv_struct(raw, z, o, meta)
     if kind == "ArrayProperty":
         count = struct.unpack_from("<i", raw, o)[0]; o += 4
+        if count < 0 or count > 100000: raise RuntimeError(f"invalid array length in {kind}")
         inner, sname = meta
         items = []
         for _ in range(count):
@@ -203,7 +222,18 @@ def _unv_struct(raw, z, o, sname):
         if idx not in fields: raise RuntimeError(f"{sname}: property index {idx} not in bnm_schema.json")
         name, kind, meta = fields[idx]
         if zero:
-            out[name] = 0 if kind in _SCALARS or kind in ("EnumProperty", "ByteProperty") else False if kind == "BoolProperty" else None
+            if kind in _SCALARS or kind in ("EnumProperty", "ByteProperty"):
+                out[name] = 0
+            elif kind == "BoolProperty":
+                out[name] = False
+            elif kind == "ArrayProperty":
+                out[name] = []
+            elif kind == "FixedArrayProperty":
+                inner, count, inner_meta = meta
+                empty = False if inner == "BoolProperty" else 0 if inner in _SCALARS or inner in ("ByteProperty", "EnumProperty") else ""
+                out[name] = [empty] * count
+            else:
+                out[name] = None
             continue
         out[name], o = _unv_value(raw, z, o, kind, meta)
     return out, o
@@ -214,12 +244,7 @@ def dump(raw):
     z = _zen().ZenPackage(raw)
     start = z.export_data_start()
     if getattr(z, "pkg_flags", 0) & _UNVERSIONED:
-        exports = []
-        for export in z.exports:
-            props, _ = _unv_struct(raw, z, start, "SQEX_BonamikAsset")
-            exports.append(props)
-            start += export["size"]
-        return exports
+        return [_unv_plain(props) for props in _unv_assets(raw, z)]
     exports = []
     for export in z.exports:
         end = start + export["size"]
@@ -260,7 +285,16 @@ def _unv_walk(raw, z, o, sname):
         if idx not in fields: raise RuntimeError(f"{sname}: property index {idx} not in bnm_schema.json")
         name, kind, meta = fields[idx]
         if zero:
-            rec[name] = (None, kind, 0); continue
+            if kind == "BoolProperty":
+                value = False
+            elif kind in _SCALARS or kind in ("EnumProperty", "ByteProperty"):
+                value = 0
+            elif kind == "ArrayProperty":
+                value = []
+            else:
+                value = None
+            rec[name] = (None, kind, value)
+            continue
         if kind == "FloatProperty":
             rec[name] = (o, kind, struct.unpack_from("<f", raw, o)[0]); o += 4
         elif kind == "StructProperty" and meta in _VECTOR_STRUCTS:
@@ -270,7 +304,7 @@ def _unv_walk(raw, z, o, sname):
             sub, o = _unv_walk(raw, z, o, meta); rec[name] = (None, kind, sub)
         elif kind == "ArrayProperty" and meta[0] == "StructProperty" and meta[1] not in _VECTOR_STRUCTS:
             count = struct.unpack_from("<i", raw, o)[0]; o += 4
-            if count < 0 or count > 100000: raise RuntimeError("invalid array length")
+            if count < 0 or count > 100000: raise RuntimeError(f"invalid array length in {sname}.{name}")
             items = []
             for _ in range(count):
                 sub, o = _unv_walk(raw, z, o, meta[1]); items.append(sub)
@@ -302,10 +336,23 @@ def _unversioned(z):
 def _unv_assets(raw, z):
     start = z.export_data_start()
     out = []
+    use_v2 = any("BonamikAsset_v2" in export.get("name", "") for export in z.exports)
     for export in z.exports:
-        rec, _ = _unv_walk(raw, z, start, "SQEX_BonamikAsset")
+        export_name = export.get("name", "")
+        is_v2 = "BonamikAsset_v2" in export_name
+        if use_v2 and not is_v2:
+            start += export["size"]
+            continue
+        schema = "SQEX_BonamikAsset_v2" if is_v2 else "SQEX_BonamikAsset"
+        rec, end = _unv_walk(raw, z, start, schema)
+        export_end = start + export["size"]
+        if end > export_end:
+            raise RuntimeError(f"{export_name or schema}: decoded export exceeds its declared size")
+        # Some v2 exports end with alignment bytes; anything else is an unknown field.
+        if is_v2 and any(raw[end:export_end]):
+            raise RuntimeError(f"{export_name}: decoded export has unparsed non-zero data")
         out.append(rec)
-        start += export["size"]
+        start = export_end
     return out
 
 
@@ -313,7 +360,13 @@ def _shape(raw):
     """Body and cone-link counts, to check an edit kept the layout."""
     z = _zen().ZenPackage(raw)
     if _unversioned(z):
-        return [(len(a.get("mBodies", (0, 0, []))[2]), len(a.get("mCones", (0, 0, []))[2])) for a in _unv_assets(raw, z)]
+        return [
+            (
+                len(a.get("mBodies", a.get("m_Bodies", (None, None, [])))[2]),
+                len(a.get("mCones", a.get("m_Links", (None, None, [])))[2]),
+            )
+            for a in _unv_assets(raw, z)
+        ]
     return len(bodies(raw, z))
 
 
@@ -325,9 +378,10 @@ def tune(raw, rules, select=None, cones=None):
 
     rules: {body field: dict(scale=, add=, min=, max=, only_dynamic=True)}; a field named in rules
     but absent from a body is left alone. Vector fields take per-axis lists for scale/add.
-    Bodies whose m_Bounciness is 0 (static anchors) are skipped unless only_dynamic is False.
+    Legacy bodies with zero m_Bounciness and v2 kinematic bodies are skipped unless
+    only_dynamic is False.
     cones: the same kind of rules for cone links (mLimitY, mLimitZ, mInnerConeStr ...), which
-    hold the swing limits; only read from unversioned packages (the ones Rebirth cooks).
+    hold the swing limits; decoded from both legacy and v2 unversioned packages.
     select: a regular expression; only bodies (and cone links whose ends) match it are edited.
     A body with a generic name (BonamikBody_N, as NPC assets have) is matched by its parent bone.
     The package keeps its size and layout; only the edited values change.
@@ -340,25 +394,48 @@ def tune(raw, rules, select=None, cones=None):
     if _unversioned(z):
         for asset in _unv_assets(raw, z):
             parents = {}
-            for body in asset.get("mBodies", (None, None, []))[2]:
-                name = body.get("mName", (None, None, ""))[2] or ""
+            is_v2 = "m_Bodies" in asset
+            body_field = "m_Bodies" if is_v2 else "mBodies"
+            link_field = "m_Links" if is_v2 else "mCones"
+            for body in asset.get(body_field, (None, None, []))[2]:
+                name = (
+                    body.get("m_JointName", (None, None, ""))[2]
+                    if is_v2 else body.get("mName", (None, None, ""))[2]
+                ) or ""
                 # NPC bodies have generic names (BonamikBody_4): only then does their parent bone
                 # say what they are (a named body under a breast bone may be clothing)
-                parent = (body.get("mParentName", (None, None, ""))[2] or "") if _GENERIC.match(name) else ""
+                parent = ""
+                if is_v2:
+                    parent = body.get("m_ParentBodyName", (None, None, ""))[2] or ""
+                elif _GENERIC.match(name):
+                    parent = body.get("mParentName", (None, None, ""))[2] or ""
                 parents[name] = parent
-                if pattern and not (pattern.search(name) or (parent and pattern.search(parent))): continue
-                dynamic = (body.get("m_Bounciness", (None, None, 1.0))[2] or 0.0) > 0.0
+                child = ""
+                if is_v2:
+                    child = body.get("m_ChildBodyName", (None, None, ""))[2] or ""
+                if pattern and not any(pattern.search(v) for v in (name, parent, child) if v): continue
+                if is_v2:
+                    kinematic = body.get("m_IsKinematic", (None, None, True))[2]
+                    dynamic = not bool(kinematic)
+                else:
+                    dynamic = (body.get("m_Bounciness", (None, None, 1.0))[2] or 0.0) > 0.0
                 for field, rule in rules.items():
                     t = body.get(field)
                     if t is None or t[0] is None or (rule.get("only_dynamic", True) and not dynamic): continue
                     _apply_rule(out, t[0], t[2] if isinstance(t[2], list) else [t[2]], rule, field)
                     changed += 1
-            for cone in asset.get("mCones", (None, None, []))[2] if cones else ():
-                ends = [cone.get(k, (None, None, ""))[2] or "" for k in ("mA", "mB")]
+            for cone in asset.get(link_field, (None, None, []))[2] if cones else ():
+                ends = (
+                    [cone.get(k, (None, None, ""))[2] or "" for k in ("m_ParentBodyName", "m_ChildBodyName")]
+                    if is_v2 else [cone.get(k, (None, None, ""))[2] or "" for k in ("mA", "mB")]
+                )
                 ends += [parents.get(e, "") for e in ends]
                 if pattern and not any(e and pattern.search(e) for e in ends): continue
                 for field, rule in cones.items():
-                    t = cone.get(field)
+                    field_name = field
+                    if is_v2:
+                        field_name = {"mLimitY": "m_LimitY", "mLimitZ": "m_LimitZ"}.get(field, field)
+                    t = cone.get(field_name)
                     if t is None or t[0] is None: continue
                     _apply_rule(out, t[0], t[2] if isinstance(t[2], list) else [t[2]], rule, field)
                     changed += 1

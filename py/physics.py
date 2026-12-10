@@ -1325,7 +1325,7 @@ def _cutscene_overlay_current(game, directory=None):
             root = (os.path.join(game, "End", "Content", "Paks")
                     if item["scope"] == "game" else BUNDLE)
             stamp = _file_stamp(os.path.join(root, item["name"]))
-            if any(stamp[key] != item[key] for key in ("name", "size", "mtime_ns")):
+            if any(stamp[key] != item[key] for key in ("size", "mtime_ns")):
                 return False
         for output in manifest["outputs"]:
             for extension, key in ((".utoc", "utoc_sha256"), (".ucas", "ucas_sha256")):

@@ -70,6 +70,7 @@ RIGS = {
                     body_gain=1.35, body_reach=1.25, body_cap_gain=1.2, body_cap_max=0.95, belly_w=0.85),
 }
 RIG_NAMES = {"standard": "Standard", "lustful": "Lustful body"}
+OVERLAP_SHARE = 0.15                                  # soft rigs: weight kept for the weaker overlapping regions
 
 
 def rig_profile(rig):
@@ -529,13 +530,13 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
         over = tot > cap
         if rig != "standard" and len(wa) > 1 and over.any():
             # soft rigs: where regions overlap (the belly under the breasts), the region that holds
-            # the vertex most keeps its full weight and the others share what is left, so neither
-            # mass is halved
+            # the vertex most keeps nearly all its weight and the others share what is left (at
+            # least OVERLAP_SHARE), so neither mass is halved and the smaller one still moves there
             keys = list(wa)
             M = np.stack([wa[g] for g in keys])
             dom = M.argmax(0)
-            top = np.minimum(M[dom, np.arange(M.shape[1])], cap)
             rest = tot - M[dom, np.arange(M.shape[1])]
+            top = np.minimum(M[dom, np.arange(M.shape[1])], cap - np.minimum(rest, OVERLAP_SHARE))
             scale = np.where(rest > 0, np.clip((cap - top) / np.maximum(rest, 1e-12), 0.0, 1.0), 1.0)
             for j, g in enumerate(keys):
                 wa[g][over] = np.where(dom[over] == j, top[over], wa[g][over] * scale[over])

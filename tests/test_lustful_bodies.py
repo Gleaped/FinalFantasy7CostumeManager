@@ -87,6 +87,16 @@ class LustfulRigTests(unittest.TestCase):
         slot = next(i for i in range(k) if after[0, i] == local)
         self.assertEqual(int(after[0, k + slot]), 255)
 
+    def test_overlapping_regions_keep_the_stronger_ones_weight(self):
+        mesh, names = hips_mesh()
+        inject.inject_mesh(mesh, names, log=lambda _: None, regions=("hips", "belly"), rig="lustful")
+        gb, w = inject.skin(mesh)
+        self.assertTrue(np.all(w.sum(1) <= 1.0 + 1e-6))
+        bones = inject.bone_list(mesh, names)
+        for part in ("Butt", "Belly"):
+            ids = tuple(i for i, b in enumerate(bones) if b["name"].endswith(f"_{part}_a_Phy"))
+            if ids: self.assertLessEqual((w * np.isin(gb, ids)).sum(1).max(), 0.95 + 1 / 255)
+
     def test_unknown_rig_is_refused(self):
         with self.assertRaises(ValueError): inject.rig_profile("jelly")
 

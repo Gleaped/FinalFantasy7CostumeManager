@@ -527,7 +527,20 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
             preserved = (w * np.isin(gb, tuple(preserve_ids))).sum(1)
             cap = np.minimum(cap, np.maximum(0.0, 1.0 - preserved))
         over = tot > cap
-        for g in wa: wa[g][over] *= cap[over] / tot[over]
+        if rig != "standard" and len(wa) > 1 and over.any():
+            # soft rigs: where regions overlap (the belly under the breasts), the region that holds
+            # the vertex most keeps its full weight and the others share what is left, so neither
+            # mass is halved
+            keys = list(wa)
+            M = np.stack([wa[g] for g in keys])
+            dom = M.argmax(0)
+            top = np.minimum(M[dom, np.arange(M.shape[1])], cap)
+            rest = tot - M[dom, np.arange(M.shape[1])]
+            scale = np.where(rest > 0, np.clip((cap - top) / np.maximum(rest, 1e-12), 0.0, 1.0), 1.0)
+            for j, g in enumerate(keys):
+                wa[g][over] = np.where(dom[over] == j, top[over], wa[g][over] * scale[over])
+        else:
+            for g in wa: wa[g][over] *= cap[over] / tot[over]
         tot = sum(wa.values())
     else:
         tot = np.zeros(len(pos))

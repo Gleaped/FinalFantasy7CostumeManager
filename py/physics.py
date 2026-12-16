@@ -926,7 +926,7 @@ def tunes_body_physics(model):
         os.path.normcase(os.path.abspath(os.path.join(BUNDLE, BASE + ".utoc")))
 
 
-def prepare_for_tuned_model(utoc, out_dir, log=print):
+def prepare_for_tuned_model(utoc, out_dir, log=print, rig="standard"):
     """Before a tuned model is assigned: give the costume chest chains where its rig has none
     (bodies without them have nothing to move) and point its physics references at the
     body-physics assets the model tunes. Returns the container to retarget (utoc itself when
@@ -934,7 +934,7 @@ def prepare_for_tuned_model(utoc, out_dir, log=print):
     toc = iostore.Toc(utoc)
     try: meshes = costume_meshes(toc, rename.read_packages(toc))
     finally: toc.close()
-    w = inject_container(utoc, meshes, out_dir, os.path.basename(utoc)[:-5], log, regions=("chest",))
+    w = inject_container(utoc, meshes, out_dir, os.path.basename(utoc)[:-5], log, regions=("chest",), rig=rig)
     if w is None: return utoc
     log("Chest physics: chains checked (added where the body had none); physics references point at the tuned assets")
     return w
@@ -1061,12 +1061,12 @@ def mesh_export(raw):
     return sizes.index(max(sizes))
 
 
-def _edit_mesh(data, log, regions=None, overwrite_regions=(), preserve_regions=()):
+def _edit_mesh(data, log, regions=None, overwrite_regions=(), preserve_regions=(), rig="standard"):
     k = mesh_export(data)
     z, pay = export_payload(data, k); m = modmesh.parse(pay); build.split_template(m, pay)
     names = list(z.names)
     if not inject.inject_mesh(m, names, log=lambda s: log("  " + s.strip()), regions=regions,
-                              overwrite_regions=overwrite_regions, preserve_regions=preserve_regions): return data
+                              overwrite_regions=overwrite_regions, preserve_regions=preserve_regions, rig=rig): return data
     import pkgedit
     return splice_export(pkgedit.rewrite(data, names=names), build.serialise(m), k)
 
@@ -1486,9 +1486,11 @@ def ensure_cutscene_container(game, backups, log=print):
     return dst
 
 
-def inject_container(u, meshes, out_dir, base, log=print, container_name=None, regions=None, overwrite="missing"):
+def inject_container(u, meshes, out_dir, base, log=print, container_name=None, regions=None, overwrite="missing",
+                     rig="standard"):
     """Write out_dir/base.utoc+.ucas: the container `u` with physics chains added to `meshes`
     (lower-cased package names) and their physics asset pointed at the injected BNM.
+    rig: the skin-weight profile for the added chains (inject.RIGS).
     Returns the written .utoc, or None when no listed mesh uses a supported BNM."""
     if overwrite == "body":
         selected = inject.REGION_KEYS if regions is None else regions
@@ -1550,7 +1552,8 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None, r
                                           container_name=container_name, drop=own or None,
                                           post_edit={k: functools.partial(_edit_mesh, log=log, regions=regions,
                                                                          overwrite_regions=replace_by_mesh.get(k, ()),
-                                                                         preserve_regions=("chest",) if overwrite == "body" else ())
+                                                                         preserve_regions=("chest",) if overwrite == "body" else (),
+                                                                         rig=rig)
                                                      for k in todo})
         finally:
             rename.rewrite_chunks, rename._refuse_if_needed = orig, orig_refuse

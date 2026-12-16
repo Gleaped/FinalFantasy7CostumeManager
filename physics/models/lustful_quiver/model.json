@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "author": "Wardrobe VII",
+  "source": "body_physics",
+  "id": "Builtin_LustfulQuiver",
+  "name": "Lustful Quiver",
+  "order": 4,
+  "tuning": {
+    "bodies": "_Breast_[ab]_Phy",
+    "fields": {
+      "m_Bounciness": {
+        "scale": 2.0,
+        "max": 0.6
+      },
+      "m_Damping": {
+        "scale": 0.4
+      },
+      "m_ParkRate": {
+        "scale": 1.8
+      },
+      "mVelocityDamping": {
+        "scale": 0.75
+      },
+      "mConstraintDamping": {
+        "scale": 1.3
+      },
+      "mActorFictitiousForce": {
+        "scale": 3.2
+      },
+      "mChainRootFictitiousForce": {
+        "scale": 2.4
+      },
+      "mActorCentrifugal": {
+        "scale": 0.3
+      },
+      "mChainRootCentrifugal": {
+        "scale": 0.3
+      },
+      "mActorRotDrag": {
+        "scale": 1.5
+      },
+      "mChainRootRotDrag": {
+        "scale": 1.5
+      }
+    },
+    "cones": {
+      "mLimitY": {
+        "scale": 0.6
+      },
+      "mLimitZ": {
+        "scale": 0.85
+      }
+    },
+    "more": [
+      {
+        "bodies": "Bdy_Inj_C_Belly_b",
+        "lower_body": true,
+        "fields": {
+          "m_Damping": {
+            "scale": 0.25
+          },
+          "m_Bounciness": {
+            "scale": 1.5,
+            "max": 0.6
+          },
+          "m_ParkRate": {
+            "scale": 1.5
+          },
+          "mVelocityDamping": {
+            "scale": 0.55
+          },
+          "mConstraintDamping": {
+            "scale": 1.3
+          },
+          "mActorFictitiousForce": {
+            "scale": 5.0
+          },
+          "mChainRootFictitiousForce": {
+            "scale": 3.5
+          }
+        }
+      },
+      {
+        "bodies": "Bdy_Inj_[LR]_(Butt|Thigh)_b",
+        "lower_body": true,
+        "fields": {
+          "m_Damping": {
+            "scale": 0.3
+          },
+          "m_Bounciness": {
+            "scale": 1.3,
+            "max": 0.6
+          },
+          "m_ParkRate": {
+            "scale": 1.3
+          },
+          "mVelocityDamping": {
+            "scale": 0.6
+          },
+          "mConstraintDamping": {
+            "scale": 1.4
+          },
+          "mActorFictitiousForce": {
+            "scale": 4.5
+          },
+          "mChainRootFictitiousForce": {
+            "scale": 3.0
+          }
+        }
+      }
+    ]
+  }
+}

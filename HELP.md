@@ -43,6 +43,7 @@ Select one or more costumes (Ctrl or Shift for several) and right-click, double-
 | Update to 1.005 | Converts a costume made for Rebirth 1.004 to the current format. Shown only for those costumes. |
 | Body physics | Adds chest, hips, thighs and belly physics, or rebuilds physics that are already there. |
 | Physics model | Chooses the physics the costume uses: its original physics, the character default, or one of the installed physics models. Also sets a character default and imports a model. |
+| Lustful body | Moves the costume into the Lustful bodies category: a fuller rig and its own physics model (see "Lustful bodies"). |
 | Body preset | Sets a BodySliders body preset for the costume's outfit. |
 | Convert to Remake | Ports a Rebirth costume to Remake (one costume at a time). |
 | Convert to Rebirth | On the Remake list: converts a Remake costume into a Rebirth DressCode costume. |
@@ -106,13 +107,14 @@ Rebuilds always start from the original backup. On a body with a much larger che
 
 ### Physics models
 
-A physics model sets how the chest moves: how far, how fast, and how much it bounces. It never changes the chest's size or resting shape, and it keeps the costume's own character and outfit physics. Bodies without a chest chain get one when a model is assigned. Three models are bundled, and all three work for every character:
+A physics model sets how the chest moves: how far, how fast, and how much it bounces. It never changes the chest's size or resting shape, and it keeps the costume's own character and outfit physics. Bodies without a chest chain get one when a model is assigned. Four models are bundled, and all of them work for every character:
 
 - **Natural Bounce**: realistic; a weighty, natural bounce when walking that settles quickly.
 - **Springy Bounce**: exaggerated; a big, heavy bounce that keeps returning to its shape.
 - **Heavy Bounce**: the most extreme, for exaggerated bodies; the chest, hips, thighs and belly lag behind each move and roll in slow, heavy waves, while preserving their original resting shape.
+- **Lustful Quiver**: made for Lustful bodies. Stiff, barely damped springs, so the chest quivers like pudding with every step and keeps shaking after it stops; the belly, hips and thighs each shake at their own rate, so the motion ripples across the body.
 
-All three keep side-to-side motion low and preserve the original resting shape. The hips, thighs and belly only move when the costume has those body physics regions. Body physics can be added or changed while a model is assigned: the model is put back afterwards.
+All of them keep side-to-side motion low and preserve the original resting shape. The hips, thighs and belly only move when the costume has those body physics regions. Body physics can be added or changed while a model is assigned: the model is put back afterwards.
 
 In the **Physics model** menu:
 
@@ -123,6 +125,15 @@ In the **Physics model** menu:
 - **Import a physics model…** adds a physics-only mod from its .utoc, folder or .zip.
 
 Wardrobe VII makes a private copy of the model for each assignment and removes copies nothing uses any more.
+
+### Lustful bodies
+
+Lustful bodies are a separate category for very large, soft bodies, such as the cow costumes. Right-click a costume, **Lustful body**, **Make Lustful body**. Wardrobe VII then builds the costume again from its original files:
+
+- **Lustful rig**: nearly the whole breast (up to 0.97), belly, hips and thighs follow their physics chains, out to a wider radius, so each region moves as one heavy mass of fat instead of a firm shape with a moving tip.
+- **Lustful physics**: the costume follows the Lustful bodies default model (**Lustful Quiver** unless you choose another) instead of its character's default. **Make default for Lustful bodies** changes it for every Lustful body.
+
+**Back to a standard body** puts back the standard rig and the character default. The **Lustful bodies** filter above the list shows only these costumes. From the command line: `WardrobeVII.exe lustful add <costume>`, `lustful remove <costume>`, `lustful` (list) and `lustful-default <model>`.
 
 ### NPC body physics
 

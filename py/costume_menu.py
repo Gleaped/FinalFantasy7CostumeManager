@@ -54,6 +54,7 @@ def menu(sel, game="Rebirth", ctx=None):
       models:  [dict(id, label, enabled)] physics models that fit every selected costume
       presets: [names] body presets for the selection's gender
       defaults: {character: model label} saved character defaults
+      lustful: {costume names} marked as Lustful bodies
       busy: True while a job runs (everything that writes is disabled)
     """
     ctx = ctx or {}
@@ -112,6 +113,18 @@ def menu(sel, game="Rebirth", ctx=None):
     mm.append(_sep())
     mm.append(_act("import_model", "Import a physics model…", w))
     entries.append(_sub("Physics model", mm, models is not None or True))
+
+    # Lustful bodies: their own category, with a fuller rig and their own default model
+    lustful = set(ctx.get("lustful") or ())
+    marked = [c for c in sel if c.get("name") in lustful]
+    unmarked = [c for c in sel if c.get("name") not in lustful and c.get("status") in (READY, DONE, HAS)]
+    lb = [_act("lustful:on", "Make Lustful body", w and unmarked and not offs and not old),
+          _act("lustful:off", "Back to a standard body", w and marked and not offs)]
+    if models:
+        lb.append(_sep())
+        lb.append(_sub("Make default for Lustful bodies",
+                       [_act("lustdefault:" + m["id"], m["label"], w and not m.get("enabled")) for m in models], w))
+    entries.append(_sub("Lustful body", lb))
 
     presets = ctx.get("presets") or []
     if presets:

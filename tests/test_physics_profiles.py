@@ -415,9 +415,10 @@ class PhysicsProfileTests(unittest.TestCase):
             models = physics.model_candidates("unused-game", include_profiles=False)
 
         bundled = [model for model in models if model["source_kind"] == "bundled"]
-        self.assertEqual([model["name"] for model in bundled], ["Natural Bounce", "Springy Bounce", "Heavy Bounce"])
+        self.assertEqual([model["name"] for model in bundled],
+                         ["Natural Bounce", "Springy Bounce", "Heavy Bounce", "Lustful Quiver"])
         self.assertEqual([model["id"] for model in bundled],
-                         ["Builtin_BustSubtle", "Builtin_BustMedium", "Builtin_BustStrong"])
+                         ["Builtin_BustSubtle", "Builtin_BustMedium", "Builtin_BustStrong", "Builtin_LustfulQuiver"])
         for model in bundled:
             self.assertTrue(physics.tunes_body_physics(model))
             self.assertFalse(model["enabled"]); self.assertTrue(model["managed"])

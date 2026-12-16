@@ -349,7 +349,7 @@ class App(tk.Tk):
         self.bg(check, show)
 
     # ------------------------------------------------------------ costumes
-    JFILTERS = ("All costumes", "Needs attention", "Unstable", "Turned off", "Conflicts")
+    JFILTERS = ("All costumes", "Needs attention", "Unstable", "Turned off", "Conflicts", "Lustful bodies")
     JTAG = {"ready": "ready", "retrofitted": "done", "has physics": "dim", "native": "dim",
             "unsupported": "warn", "vanilla LODs": "warn", "no physics": "dim", "remake": "ready"}
     JSHOW = {"ready": "Can add", "retrofitted": "✓  Added", "has physics": "Has physics", "native": "Built in",
@@ -561,12 +561,14 @@ class App(tk.Tk):
         if q == self.JPH.lower(): q = ""
         f = self.jfilter.get()
         order = {"ready": 0, "retrofitted": 1, "vanilla LODs": 2, "unsupported": 3, "has physics": 4, "native": 5, "no physics": 6}
+        lustful = set(wardrobe.lustful_bodies()) if f == self.JFILTERS[5] else set()
         def keep(c):
             on = c.get("enabled", True); lvl = stability.worst(c.get("stability") or [])
             if f == self.JFILTERS[1]: return lvl in (stability.CRASH, stability.WARN) or c.get("format") == OLD
             if f == self.JFILTERS[2]: return lvl == stability.CRASH
             if f == self.JFILTERS[3]: return not on
             if f == self.JFILTERS[4]: return on and bool(c.get("conflicts"))
+            if f == self.JFILTERS[5]: return c.get("name") in lustful
             return True
         chars = sorted({c["character"] for c in self.jcands if c.get("character")}, key=str.lower)
         self._refresh_character_filter(chars)
@@ -659,6 +661,7 @@ class App(tk.Tk):
         bits = [c.get("character") or "Unknown character",
                 {"dresscode": "DressCode costume", "port": "Ported from Rebirth", "remake": "Remake mod"}.get(c["kind"], "Replaces an outfit"),
                 "Turned on" if c.get("enabled", True) else "Turned off"]
+        if c.get("name") in wardrobe.lustful_bodies(): bits.append("Lustful body (Lustful rig and physics)")
         if vx: bits.append(f"Managed by Vortex: {vx['name']}" + (f" {vx['version']}" if vx.get("version") else ""))
         bits.append("…" + os.sep + os.sep.join(os.path.normpath(c["path"]).split(os.sep)[-3:]))
         self.pvinfo["text"] = "\n".join(bits)
@@ -684,7 +687,8 @@ class App(tk.Tk):
                 self.jtree.selection_set(row); self.jtree.focus(row)
         sel = self._jsel()
         if not sel: return "break"
-        ctx = dict(busy=self.jbusy or self.jobs > 0, records={c["utoc"]: wardrobe.records_for(c) for c in sel})
+        ctx = dict(busy=self.jbusy or self.jobs > 0, records={c["utoc"]: wardrobe.records_for(c) for c in sel},
+                   lustful=set(wardrobe.lustful_bodies()))
         if not self._remake():
             ctx["models"] = self._models_for(sel)
             chars = {c.get("character") for c in sel}
@@ -724,6 +728,7 @@ class App(tk.Tk):
               "check": lambda: self.do_check(sel), "update": lambda: self.do_update(sel),
               "physics": lambda: self.do_physics(sel, arg, "missing"), "rebuild": lambda: self.do_physics(sel, "all", arg),
               "model": lambda: self.do_physics_model(sel, arg), "default": lambda: self.do_physics_default(sel, arg),
+              "lustful": lambda: self.do_lustful(sel, arg == "on"), "lustdefault": lambda: self.do_lustful_default(sel, arg),
               "import_model": self.do_import_model, "preset": lambda: self.do_preset(sel, arg),
               "to_remake": lambda: self.do_to_remake(sel[0]), "to_rebirth": lambda: self.do_to_rebirth(sel[0]),
               "open": lambda: self.open_dir(sel[0]["path"] if os.path.isdir(sel[0]["path"]) else os.path.dirname(sel[0]["path"])),
@@ -831,6 +836,31 @@ class App(tk.Tk):
             if r: self.say(self.jlog, f"{ch} default saved: {len(r[0])} costumes updated, {len(r[2])} kept their own choice.", "ok")
             self.fill_costumes()
         self.job(lambda lg: wardrobe.set_character_physics_default(ch, model_id, log=lg), self.jlog, [self.jrescan], self.jprog, finished)
+
+    def do_lustful(self, sel, on):
+        lustful = set(wardrobe.lustful_bodies())
+        todo = [c for c in sel if (c.get("name") in lustful) != on]
+        if not todo: return
+        msg = (f"Make {self._plural(len(todo))} Lustful bodies?\n\nThey get the fuller Lustful rig (the whole breast, belly, hips "
+               "and thighs move as soft masses) and the Lustful bodies physics model, instead of their character default."
+               if on else f"Put {self._plural(len(todo))} back to a standard body?\n\nThey get the standard rig and their character "
+               "default physics again.")
+        if not messagebox.askyesno(APP, msg + "\n\nThe original files are backed up first. Close the game first."): return
+        self._many(todo, "Lustful body" if on else "Standard body",
+                   lambda c, lg: wardrobe.set_lustful_body(c, on, lg, self.jcands),
+                   lambda ok: f"{'Made' if on else 'Put back'} {self._plural(len(ok))}. Restart the game.", rescan=False)
+
+    def do_lustful_default(self, sel, model_id):
+        model = next((m for m in self._models_for(sel) if m["id"] == model_id), None)
+        if not model: return
+        if not messagebox.askyesno(APP, f"Make {model['label']} the default for every Lustful body and use it on them now?\n\n"
+                                        "Lustful bodies you set by hand keep their choice."): return
+        self.jbusy = True
+        def finished(r):
+            self.jbusy = False
+            if r: self.say(self.jlog, f"Lustful bodies default saved: {len(r[0])} costumes updated, {len(r[2])} kept their own choice.", "ok")
+            self.fill_costumes()
+        self.job(lambda lg: wardrobe.set_lustful_default(model_id, log=lg), self.jlog, [self.jrescan], self.jprog, finished)
 
     def do_import_model(self):
         src = filedialog.askopenfilename(title="Import a physics model", initialdir=os.path.expanduser("~\\Downloads"),

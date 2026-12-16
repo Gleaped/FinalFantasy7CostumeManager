@@ -23,6 +23,8 @@ adds body physics, physics models and body presets, and turns mods off and on.
     WardrobeVII.bat physics-default <character> <model>  set a character's default physics model
     WardrobeVII.bat physics-apply-defaults   apply saved character defaults to current costumes
     WardrobeVII.bat physics-defaults         list saved character physics defaults
+    WardrobeVII.bat lustful [add|remove <costume>...]  list, add or remove Lustful bodies
+    WardrobeVII.bat lustful-default <model>  set the physics model every Lustful body follows
     WardrobeVII.bat installed                costumes this tool installed
     WardrobeVII.bat uninstall <name>         remove one (a copy goes to the backups folder)
     WardrobeVII.bat stability [names]        find costumes likely to crash or fail to load
@@ -61,7 +63,7 @@ ROOT = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(HERE)
 CMD = "WardrobeVII.exe" if FROZEN else "WardrobeVII.bat"   # how the help and messages name the tool
 if __doc__: __doc__ = __doc__.replace("WardrobeVII.bat", CMD)
 if HERE not in sys.path: sys.path.insert(0, HERE)
-from physics_names import canonical_id  # noqa: E402
+from physics_names import canonical_id, physics_label  # noqa: E402
 sys.path.insert(0, HERE)
 
 SETTINGS = os.path.join(ROOT, "settings.json")      # this PC only; never packaged
@@ -1155,12 +1157,14 @@ def rebuild_costume(c, tmp, log=print, model=None, body=None, reformat=None):
         try: meshes = phys.costume_meshes(toc, phys.rename.read_packages(toc))
         finally: toc.close()
         w = phys.inject_container(src, meshes, os.path.join(tmp, "body"), base, log,
-                                  regions=(body_rec or {}).get("regions"), overwrite=(body_rec or {}).get("overwrite", "missing"))
+                                  regions=(body_rec or {}).get("regions"),
+                                  overwrite=rig_overwrite(c, (body_rec or {}).get("overwrite", "missing")),
+                                  rig=body_rig(c))
         if w: src = w
     targets = []
     if model is not None:
         if phys.tunes_body_physics(model):
-            src = phys.prepare_for_tuned_model(src, os.path.join(tmp, "chest"), log)
+            src = phys.prepare_for_tuned_model(src, os.path.join(tmp, "chest"), log, rig=body_rig(c))
         d = os.path.join(tmp, "model"); os.makedirs(d, exist_ok=True)
         src, targets = phys.retarget_container(src, model, d)
     return src, targets
@@ -1189,7 +1193,128 @@ def _write_staged(c, staged):
 
 def _is_costume_physics_override(record):
     # Records created before assignment scopes were added represent explicit choices.
-    return record is not None and record.get("assignment_scope") != "character_default"
+    return record is not None and record.get("assignment_scope") not in ("character_default", LUSTFUL_SCOPE)
+
+
+# ---- Lustful bodies -----------------------------------------------------------------------------
+# A separate category for very large, soft bodies (the cow costumes and the like). A Lustful body
+# gets its own rig (inject.RIGS["lustful"]: nearly all of the breast, belly, hips and thighs follow
+# their chains, out to a wider radius) and follows the Lustful bodies default physics model instead
+# of its character's default. Both are made again whenever the costume is rebuilt.
+LUSTFUL_SCOPE = "lustful_default"
+LUSTFUL_MODEL = "Builtin_LustfulQuiver"
+
+
+def lustful_bodies():
+    """{costume name: dict(label, character, added)} for the costumes marked as Lustful bodies."""
+    v = physics_assignments().get("lustful_bodies")
+    return dict(v) if isinstance(v, dict) else {}
+
+
+def is_lustful(c):
+    name = c.get("name") if isinstance(c, dict) else c
+    return bool(name) and name in lustful_bodies()
+
+
+def body_rig(c):
+    """The skin-weight rig body physics uses for costume c."""
+    return "lustful" if is_lustful(c) else "standard"
+
+
+def rig_overwrite(c, mode):
+    """The overwrite mode body physics uses for costume c. A Lustful body replaces the costume's
+    own chains too ("all"), so its own chest (often a native breast chain) gets the Lustful rig."""
+    return "all" if is_lustful(c) and mode in ("missing", "wardrobe") else mode
+
+
+def lustful_default_model():
+    d = physics_assignments().get("lustful_default")
+    model_id = d.get("model_id") if isinstance(d, dict) else d
+    return canonical_id(model_id) if isinstance(model_id, str) and model_id else LUSTFUL_MODEL
+
+
+def _save_lustful(name, entry):
+    data = physics_assignments()
+    bodies = data.get("lustful_bodies")
+    if not isinstance(bodies, dict): bodies = {}
+    if entry is None: bodies.pop(name, None)
+    else: bodies[name] = entry
+    data["lustful_bodies"] = bodies
+    _save_physics_assignments(data)
+
+
+def set_lustful_body(costume, on, log=print, cands=None, models=None):
+    """Mark a costume as a Lustful body (on) or put it back to a standard body (off), and build it
+    again: body physics with the matching rig, then the Lustful bodies default model (on) or its
+    character default / its own model choice (off). The original files are backed up first."""
+    import retrofit as rf
+    cands = cands if cands is not None else retrofit_candidates(log)
+    c = costume if isinstance(costume, dict) else _find(costume, cands)
+    if bool(on) == is_lustful(c):
+        log(f"{c['label']}: already {'a Lustful body' if on else 'a standard body'}")
+        return c
+    if on and not physics_supported(c.get("character")):
+        raise WardrobeError(f"{c['label']}: body physics isn't supported for {c.get('character') or 'this character'}")
+    before = lustful_bodies().get(c["name"])
+    previous = _physics_model_record(c)
+    body = _prev(c)
+    _save_lustful(c["name"], dict(label=c["label"], character=c.get("character"),
+                                  added=time.strftime("%Y-%m-%d %H:%M")) if on else None)
+    try:
+        if on:
+            log(f"{c['label']}: Lustful body (fuller, softer rig and the Lustful bodies physics)")
+            if not (body and body.get("body_physics")):
+                retrofit(c, log, cands, redo=c.get("status") == rf.DONE)
+            apply_physics_model(lustful_default_model(), c, log, cands, models,
+                                assignment_scope=LUSTFUL_SCOPE, rebuild=True)
+        else:
+            log(f"{c['label']}: back to a standard body")
+            if previous and previous.get("assignment_scope") == LUSTFUL_SCOPE:
+                inherit_character_physics_model(c, log, cands, models)
+            elif previous:
+                apply_physics_model(previous.get("model_id"), c, log, cands, models,
+                                    assignment_scope=previous.get("assignment_scope") or "costume_override", rebuild=True)
+            elif body and body.get("body_physics"):
+                # no model to rebuild the costume with: make its body physics again with the standard rig
+                retrofit(c, log, cands, redo=True, regions=body.get("regions"))
+    except Exception:
+        _save_lustful(c["name"], before)
+        raise
+    return c
+
+
+def set_lustful_default(model_name, log=print):
+    """Save the physics model every Lustful body follows and apply it to them now (a Lustful body
+    with its own model choice keeps it)."""
+    import physics as phys
+    models = phys.model_candidates(GAME, log=log)
+    key = canonical_id(model_name).casefold()
+    matches = [m for m in models if key in (m["name"].casefold(), m.get("label", m["name"]).casefold(), m["id"].casefold())]
+    if len(matches) != 1:
+        raise WardrobeError(f"No available physics model matches {model_name!r}" if not matches else
+                            f"{model_name!r} matches several models: " + ", ".join(m["label"] for m in matches))
+    model = matches[0]
+    if model.get("enabled"):
+        raise WardrobeError(f"{model['label']} is enabled globally; turn it off before assigning it")
+    data = physics_assignments()
+    data["lustful_default"] = dict(model_id=model["id"], model=model["name"], label=model["label"],
+                                   updated=time.strftime("%Y-%m-%d %H:%M"))
+    _save_physics_assignments(data)
+    cands = retrofit_candidates(log)
+    done, failed, skipped = [], [], []
+    for c in cands:
+        if not is_lustful(c): continue
+        existing = _physics_model_record(c)
+        if existing and existing.get("assignment_scope") not in (LUSTFUL_SCOPE, "character_default"):
+            skipped.append(c); log(f"{c['label']}: kept its own model choice"); continue
+        try:
+            apply_physics_model(model["id"], c, log, cands, models, assignment_scope=LUSTFUL_SCOPE)
+            done.append(c)
+        except WardrobeError as exc:
+            failed.append(c); log(f"{c['label']}: {exc}")
+    log(f"Lustful bodies default set to {model['label']}: {len(done)} applied, {len(skipped)} kept their own choice, "
+        f"{len(failed)} failed.")
+    return done, failed, skipped
 
 
 def _remove_unused_model_container(model_id):
@@ -1403,6 +1528,9 @@ def inherit_character_physics_model(costume, log=print, cands=None, models=None)
     import physics as phys
     cands = cands if cands is not None else retrofit_candidates(log)
     c = costume if isinstance(costume, dict) else _find(costume, cands)
+    if is_lustful(c):
+        return apply_physics_model(lustful_default_model(), c, log, cands, models,
+                                   assignment_scope=LUSTFUL_SCOPE)
     names = c.get("characters") or ([c.get("character")] if c.get("character") else [])
     ids = set()
     for name in names:
@@ -1451,6 +1579,10 @@ def set_character_physics_default(character, model_name, log=print):
     done, failed, skipped = [], [], []
     for c in todo:
         existing = _physics_model_record(c)
+        if is_lustful(c):
+            skipped.append(c)
+            log(f"{c['label']}: Lustful body; follows the Lustful bodies default")
+            continue
         if _is_costume_physics_override(existing):
             skipped.append(c)
             log(f"{c['label']}: kept explicit costume override")
@@ -1502,7 +1634,7 @@ def apply_character_physics_defaults(log=print):
                     detected_ids.add(_character_id(name))
                 except WardrobeError:
                     continue
-            if pc_id not in detected_ids:
+            if pc_id not in detected_ids or is_lustful(c):
                 continue
             existing = _physics_model_record(c)
             if _is_costume_physics_override(existing):
@@ -1651,8 +1783,8 @@ def retrofit(name, log=print, cands=None, redo=False, preset=None, regions=None,
             log(f"{c['label']} already has body physics added; skipped")
         else:
             prev = _prev(c) if c["status"] == rf.DONE else None
-            rf.retrofit(c, GAME, OUT, BACKUPS, record_install, prev, log, regions, overwrite,
-                        original=bk, reset=lambda: _reset_costume(c, log))
+            rf.retrofit(c, GAME, OUT, BACKUPS, record_install, prev, log, regions, rig_overwrite(c, overwrite),
+                        original=bk, reset=lambda: _reset_costume(c, log), rig=body_rig(c))
             action = "updated" if overwrite != "missing" else "added"
             c["status"], c["detail"] = rf.DONE, f"body physics {action} (original backed up)"
         if preset: rf.apply_preset(c, GAME, preset, BACKUPS, log)
@@ -2133,6 +2265,11 @@ def main(argv=None):
     pd.add_argument("model", help="available disabled physics model/profile name or ID")
     sub.add_parser("physics-apply-defaults", help="apply saved character defaults to current costumes, preserving explicit overrides")
     sub.add_parser("physics-defaults", help="show saved character physics defaults")
+    lb = sub.add_parser("lustful", help="list Lustful bodies, or add/remove costumes (rebuilt with the Lustful rig and model)")
+    lb.add_argument("action", nargs="?", choices=("list", "add", "remove"), default="list")
+    lb.add_argument("names", nargs="*")
+    ld = sub.add_parser("lustful-default", help="set the physics model every Lustful body follows")
+    ld.add_argument("model", help="available disabled physics model name or ID")
     sub.add_parser("presets", help="list the BodySliders presets and body types")
     ap = sub.add_parser("preset", help="set a BodySliders preset for installed costumes")
     ap.add_argument("preset", help="preset name, or a body type listed by 'presets' (each character uses their own version of it)")
@@ -2313,6 +2450,23 @@ def main(argv=None):
                 print("No character physics defaults are saved.")
             for pc_id, assignment in sorted(defaults.items()):
                 print(f"{pc_id}: {assignment.get('label', assignment.get('model_id', 'unknown'))}")
+        elif x.cmd == "lustful":
+            if x.action == "list":
+                bodies = lustful_bodies()
+                print(f"Lustful bodies default: {physics_label(lustful_default_model())}")
+                if not bodies: print("No Lustful bodies yet.")
+                for name, e in sorted(bodies.items()):
+                    print(f"  {name} ({(e or {}).get('character') or '?'})")
+            else:
+                if not x.names: raise WardrobeError("name at least one costume")
+                cands = retrofit_candidates(); failed = 0
+                for n in x.names:
+                    try: set_lustful_body(_find(n, cands), x.action == "add", cands=cands)
+                    except WardrobeError as e: print(f"{n}: {e}"); failed += 1
+                if failed: sys.exit(1)
+        elif x.cmd == "lustful-default":
+            _, failed, _ = set_lustful_default(x.model)
+            if failed: sys.exit(1)
         elif x.cmd == "presets":
             for p in presets(): print(p)
         elif x.cmd == "preset":

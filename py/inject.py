@@ -47,11 +47,35 @@ BODY_W_GAIN = 0.8                                     # weight x (1 + gain * (sc
 BODY_W_MAX = 0.92
 
 
-def body_weight_gain(scale):
+def body_weight_gain(scale, rig="standard"):
     """(weight factor, radius factor, total cap) for the hips, thighs and belly on a body whose
     chest falloff scale is `scale` (1.0 for Tifa-sized bodies and smaller)."""
+    p = rig_profile(rig)
     scale = max(1.0, float(scale))
-    return 1.0 + BODY_W_GAIN * (scale - 1.0), float(np.sqrt(scale)), min(BODY_W_MAX, W_TOTAL * (1.0 + 0.25 * (scale - 1.0)))
+    gain = (1.0 + BODY_W_GAIN * (scale - 1.0)) * p["body_gain"]
+    reach = float(np.sqrt(scale)) * p["body_reach"]
+    cap = min(p["body_cap_max"], W_TOTAL * p["body_cap_gain"] * (1.0 + 0.25 * (scale - 1.0)))
+    return gain, reach, cap
+
+
+# Rigs: how much of the mesh follows the added chains. "lustful" is for Lustful bodies, the very
+# large, soft bodies (cow costumes and the like): nearly the whole breast, belly, hips and thighs
+# follow their chains, out to a wider radius, so each region moves as one heavy mass of fat
+# instead of a firm shape with a moving tip. Bones and physics bodies are the same in every rig;
+# only skin weights differ, so a rig can be changed by rebuilding the costume.
+RIGS = {
+    "standard": dict(chest_w=CHEST_W, chest_reach=1.0, chest_scale_max=CHEST_SCALE_MAX, chest_cap=W_TOTAL_CHEST,
+                     body_gain=1.0, body_reach=1.0, body_cap_gain=1.0, body_cap_max=BODY_W_MAX, belly_w=None),
+    "lustful": dict(chest_w=0.97, chest_reach=1.3, chest_scale_max=2.2, chest_cap=0.97,
+                    body_gain=1.35, body_reach=1.25, body_cap_gain=1.2, body_cap_max=0.95, belly_w=0.85),
+}
+RIG_NAMES = {"standard": "Standard", "lustful": "Lustful body"}
+OVERLAP_SHARE = 0.15                                  # soft rigs: weight kept for the weaker overlapping regions
+
+
+def rig_profile(rig):
+    if rig not in RIGS: raise ValueError(f"unknown body rig {rig!r}")
+    return RIGS[rig]
 
 # key, bone prefix, parent bone ({s} = side), sides, BNM group, falloff (W_MAX, R0, R1)
 REGIONS = [
@@ -255,10 +279,10 @@ def belly_tip(pos, keep, hip, spa, spb):
     thr = np.percentile(P[:, 0], 97); t = P[P[:, 0] >= thr].mean(0); t[1] = 0.0
     return {"C": t}
 
-def chest_falloff_scale(depth):
+def chest_falloff_scale(depth, scale_max=CHEST_SCALE_MAX):
     """How much wider the chest weight falloff is than Tifa's, for a chest `depth` cm ahead of
     the spine (bigger chests reach further from the chain)."""
-    return float(np.clip(depth / TIFA_DEPTH, 1.0, CHEST_SCALE_MAX))
+    return float(np.clip(depth / TIFA_DEPTH, 1.0, scale_max))
 
 
 def _quant(ws):
@@ -312,9 +336,11 @@ def _thigh_region_gate(pos, hip, upper_leg, side):
     return _side_gate(pos, side, -3.0, 5.0) * thigh_z * _gate_below(radial, 16.0, 24.0)
 
 
-def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserve_regions=()):
+def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserve_regions=(), rig="standard"):
     """Edit parsed mesh m in place, adding missing chains and optionally replacing
-    existing chains' placement and skin weights. names is the mutable package name table."""
+    existing chains' placement and skin weights. names is the mutable package name table.
+    rig: the weight profile (see RIGS)."""
+    rp = rig_profile(rig)
     bones = bone_list(m, names)
     idx = {b["name"]: i for i, b in enumerate(bones)}
     overwrite_regions = set(overwrite_regions)
@@ -357,6 +383,13 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
             todo.append(work)
     if not todo:
         log("  no selected physics chains need changes"); return False
+    if rig != "standard" and "chest" not in overwrite_regions and all(r["key"] != "chest" for r in todo):
+        # a fuller rig widens the hips, thighs and belly towards the chest: an existing chest chain
+        # keeps its weights instead of giving part of them to those regions
+        chest_ids = {idx[n] for side in "LR" for n in chain_names(REGIONS[0], side) if n in idx}
+        if chest_ids:
+            preserve_regions = preserve_regions | {"chest"}
+            preserve_ids = preserve_ids | chest_ids
     if "C_Spine_d" not in idx: raise ValueError("no C_Spine_d bone")
     pose = poses(m); W = world(bones, pose)
     st = W[idx["C_Spine_d"]][1]
@@ -376,8 +409,9 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
     place, masks = {}, {}
     chest_scale = 1.0
     size = chest_tip(m, st, anchors)                   # how exaggerated the body is
-    body_scale = chest_falloff_scale(size[0] - st[0]) if size is not None else 1.0
-    gain, reach, body_cap = body_weight_gain(body_scale)
+    body_scale = chest_falloff_scale(size[0] - st[0], rp["chest_scale_max"]) if size is not None else 1.0
+    gain, reach, body_cap = body_weight_gain(body_scale, rig)
+    if rig != "standard": log(f"  {RIG_NAMES[rig].lower()} rig: fuller, wider weights so each region moves as one soft mass")
     if body_scale > 1.0 and any(r["key"] != "chest" for r in todo):
         log(f"  large body (chest {size[0] - st[0]:.1f} cm deep): hips, thighs and belly weights x{gain:.2f}")
     for r in todo:
@@ -392,7 +426,7 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
                 b = np.array([tip[0], sg * tip[1], tip[2]]) - (TIFA_TIP - TIFA_B) * np.array([1, sg, 1])
                 pl[side] = (b, np.array(TIFA_SPO_WQ[side]), np.array([found[0], sg * found[1], found[2]]))
             place[k] = pl
-            chest_scale = chest_falloff_scale(found[0] - st[0])
+            chest_scale = chest_falloff_scale(found[0] - st[0], rp["chest_scale_max"])
             log(f"  chest: front {found[0] - st[0]:.1f} cm ahead of the spine; weight falloff x{chest_scale:.2f}")
             masks[k] = lambda sg, _st=st: body * _gate_above(pos[:, 0], _st[0] - 2.0, _st[0] + 2.0) * _side_gate(pos, "L" if sg < 0 else "R")
             continue
@@ -466,9 +500,11 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
     for r in todo:
         wmax, r0, r1 = r["fall"]
         if r["key"] == "chest":
-            r0, r1 = r0 * chest_scale, r1 * chest_scale
+            wmax = rp["chest_w"]
+            r0, r1 = r0 * chest_scale * rp["chest_reach"], r1 * chest_scale * rp["chest_reach"]
         else:
-            wmax, r0, r1 = wmax * gain, r0 * reach, r1 * reach
+            if r["key"] == "belly" and rp["belly_w"] is not None: wmax = rp["belly_w"] / gain
+            wmax, r0, r1 = min(0.95, wmax * gain), r0 * reach, r1 * reach
         for s in r["_sides"]:
             chain = chain_names(r, s)
             c = place[r["key"]][s][2]
@@ -487,12 +523,25 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
             over = sub > body_cap
             for g in body_only: wa[g][over] *= body_cap / sub[over]
         tot = sum(wa.values())
-        cap = np.full(len(pos), W_TOTAL_CHEST if chest_bones else body_cap)
+        cap = np.full(len(pos), rp["chest_cap"] if chest_bones else body_cap)
         if preserve_ids:
             preserved = (w * np.isin(gb, tuple(preserve_ids))).sum(1)
             cap = np.minimum(cap, np.maximum(0.0, 1.0 - preserved))
         over = tot > cap
-        for g in wa: wa[g][over] *= cap[over] / tot[over]
+        if rig != "standard" and len(wa) > 1 and over.any():
+            # soft rigs: where regions overlap (the belly under the breasts), the region that holds
+            # the vertex most keeps nearly all its weight and the others share what is left (at
+            # least OVERLAP_SHARE), so neither mass is halved and the smaller one still moves there
+            keys = list(wa)
+            M = np.stack([wa[g] for g in keys])
+            dom = M.argmax(0)
+            rest = tot - M[dom, np.arange(M.shape[1])]
+            top = np.minimum(M[dom, np.arange(M.shape[1])], cap - np.minimum(rest, OVERLAP_SHARE))
+            scale = np.where(rest > 0, np.clip((cap - top) / np.maximum(rest, 1e-12), 0.0, 1.0), 1.0)
+            for j, g in enumerate(keys):
+                wa[g][over] = np.where(dom[over] == j, top[over], wa[g][over] * scale[over])
+        else:
+            for g in wa: wa[g][over] *= cap[over] / tot[over]
         tot = sum(wa.values())
     else:
         tot = np.zeros(len(pos))
@@ -591,7 +640,7 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
     if added_bones: actions.append(f"added {added_bones} bones")
     if updated_bones: actions.append(f"replaced {updated_bones} existing bones")
     log(f"  {'; '.join(actions)} ({', '.join(REGION_NAMES[r['key']].lower() for r in todo)}); "
-        f"{moved} vertices updated; total physics influence capped at {W_TOTAL_CHEST if chest_bones else W_TOTAL:.2f}")
+        f"{moved} vertices updated; total physics influence capped at {rp['chest_cap'] if chest_bones else body_cap:.2f}")
     return True
 
 

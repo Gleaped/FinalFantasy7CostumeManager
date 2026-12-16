@@ -424,7 +424,7 @@ def restore(rec, log=print):
 
 
 def retrofit(c, game, out_root, backups, record, prev=None, log=print, regions=None, overwrite="missing",
-             original=None, reset=None):
+             original=None, reset=None, rig="standard"):
     """Add body physics to candidate `c` (from candidates()) in place: back up its folder,
     then replace its .utoc/.ucas. prev is the original backup record for earlier retrofits;
     add-only redo restores it, while explicit overwrite modes edit the current patched mesh."""
@@ -449,7 +449,7 @@ def retrofit(c, game, out_root, backups, record, prev=None, log=print, regions=N
     log(f"{'Updating' if overwrite != 'missing' else 'Adding'} physics bones in {c['label']}")
     try:
         w = physics.inject_container(u, set(c["meshes"]), tmp, base, log, regions=regions,
-                                     overwrite=overwrite)
+                                     overwrite=overwrite, rig=rig)
         if w is None:
             if overwrite == "wardrobe":
                 raise RuntimeError("no selected Wardrobe VII-injected chains or missing chains were found; no costume files changed")
@@ -474,7 +474,7 @@ def retrofit(c, game, out_root, backups, record, prev=None, log=print, regions=N
     shared = [shared_path]
     record(c["name"], dict(path=folder, utoc=u, inplace=True, kind=c["kind"], label=c["label"],
                            character=c["character"], backup=bk, files=files, body_physics=True,
-                           regions=list(regions) if regions is not None else None, overwrite=overwrite,
+                           regions=list(regions) if regions is not None else None, overwrite=overwrite, rig=rig,
                            first_install=False, shared=shared, time=time.strftime("%Y-%m-%d %H:%M")))
     log(f"Patched {folder} in place (restart the game)")
     return folder

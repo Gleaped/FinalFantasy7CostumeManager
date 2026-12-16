@@ -11,13 +11,14 @@ Setup also builds a shared cutscene overlay from the installed game files. Some 
 
 ## Bundled physics models
 
-Three models are bundled. All three work for every character:
+Four models are bundled. All of them work for every character:
 
 | Model | Motion |
 | --- | --- |
 | Natural Bounce | Realistic: a weighty, natural bounce when walking that settles quickly |
 | Springy Bounce | Exaggerated: a tight, firm up-and-down bounce with little side-to-side sway, that keeps returning to its shape |
 | Heavy Bounce | The most extreme, for exaggerated bodies: the chest, hips, thighs and belly lag behind each move and roll in slow, heavy waves |
+| Lustful Quiver | For Lustful bodies: the chest quivers like pudding with every step and keeps shaking after it stops; belly, hips and thighs shake at their own rates so the motion ripples across the body |
 
 The hips, thighs and belly only move when the costume has those body physics regions (**Body physics** menu).
 
@@ -70,6 +71,40 @@ Model tuning is checked when it is loaded: only motion settings may change. Grav
 Costumes assigned a bundled model before this version used one shared asset built for Tifa's standard outfit, which replaced the costume's own physics (and could change the chest's shape on other bodies). Assign the model again to move such a costume to the new tuning; the new assignment starts from the costume's original files.
 
 Models assigned under their earlier names (including Subtle, Medium and Strong Bounce) keep working: saved assignments and character defaults are mapped to the current names.
+
+## Lustful bodies
+
+Lustful bodies are their own category (Costumes page, **Lustful body**; `WardrobeVII.exe lustful add|remove <costume>`). A Lustful body differs from other costumes in two ways, and both are made again whenever the costume is rebuilt:
+
+1. **Rig.** Its body physics use the `lustful` weight profile (`inject.RIGS`) instead of the standard one. The bones and physics bodies are the same; only the skin weights differ:
+
+| Setting | Standard | Lustful |
+| --- | --- | --- |
+| Chest weight | 0.9 | 0.97 |
+| Chest falloff radius | × chest size (up to 1.6) | × 1.3 × chest size (up to 2.2) |
+| Chest total cap | 0.92 | 0.97 |
+| Hips, thighs, belly weight | × size gain | × size gain × 1.35 (belly 0.85) |
+| Hips, thighs, belly radius | × √size | × √size × 1.25 |
+| Hips, thighs, belly total cap | 0.8 (up to 0.92) | 0.95 |
+
+A Lustful body's chains are always made with **Replace every supported chain**, so a costume with its own breast chain (the cow costumes have Tifa's) gets the Lustful chest weights too. Where the chest is not rebuilt, its weights are kept as they are, so the wider hips, thighs and belly never take weight away from the breasts.
+
+2. **Model.** It follows the Lustful bodies default (`lustful_default` in `physics_assignments.json`, **Lustful Quiver** when unset) instead of its character default. Character defaults never touch Lustful bodies; a Lustful body given its own model keeps it.
+
+Lustful Quiver tuning. A stiffer spring (`m_ParkRate`, which may only grow) with much less damping makes a fast shake that rings on after each move: a quiver rather than a slow bounce. Each region gets a different spring rate, so they shake out of step and the motion ripples across the body:
+
+| Setting | Chest | Belly | Hips, thighs |
+| --- | --- | --- | --- |
+| `m_Bounciness` | × 2.0 (at most 0.6) | × 1.5 (at most 0.6) | × 1.3 (at most 0.6) |
+| `m_Damping` | × 0.4 | × 0.25 | × 0.3 |
+| `m_ParkRate` | × 1.8 | × 1.5 | × 1.3 |
+| `mVelocityDamping` | × 0.75 | × 0.55 | × 0.6 |
+| `mConstraintDamping` | × 1.3 | × 1.3 | × 1.4 |
+| `mActorFictitiousForce` | × 3.2 | × 5.0 | × 4.5 |
+| `mChainRootFictitiousForce` | × 2.4 | × 3.5 | × 3.0 |
+| `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.3 | | |
+| `mActorRotDrag`, `mChainRootRotDrag` | × 1.5 | | |
+| Cone `mLimitY` / `mLimitZ` | × 0.6 / × 0.85 | | |
 
 ## Imported and installed models
 

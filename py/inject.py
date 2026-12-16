@@ -382,6 +382,13 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
             todo.append(work)
     if not todo:
         log("  no selected physics chains need changes"); return False
+    if rig != "standard" and "chest" not in overwrite_regions and all(r["key"] != "chest" for r in todo):
+        # a fuller rig widens the hips, thighs and belly towards the chest: an existing chest chain
+        # keeps its weights instead of giving part of them to those regions
+        chest_ids = {idx[n] for side in "LR" for n in chain_names(REGIONS[0], side) if n in idx}
+        if chest_ids:
+            preserve_regions = preserve_regions | {"chest"}
+            preserve_ids = preserve_ids | chest_ids
     if "C_Spine_d" not in idx: raise ValueError("no C_Spine_d bone")
     pose = poses(m); W = world(bones, pose)
     st = W[idx["C_Spine_d"]][1]

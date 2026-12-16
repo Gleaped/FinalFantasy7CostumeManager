@@ -1157,7 +1157,8 @@ def rebuild_costume(c, tmp, log=print, model=None, body=None, reformat=None):
         try: meshes = phys.costume_meshes(toc, phys.rename.read_packages(toc))
         finally: toc.close()
         w = phys.inject_container(src, meshes, os.path.join(tmp, "body"), base, log,
-                                  regions=(body_rec or {}).get("regions"), overwrite=(body_rec or {}).get("overwrite", "missing"),
+                                  regions=(body_rec or {}).get("regions"),
+                                  overwrite=rig_overwrite(c, (body_rec or {}).get("overwrite", "missing")),
                                   rig=body_rig(c))
         if w: src = w
     targets = []
@@ -1218,6 +1219,12 @@ def is_lustful(c):
 def body_rig(c):
     """The skin-weight rig body physics uses for costume c."""
     return "lustful" if is_lustful(c) else "standard"
+
+
+def rig_overwrite(c, mode):
+    """The overwrite mode body physics uses for costume c. A Lustful body replaces the costume's
+    own chains too ("all"), so its own chest (often a native breast chain) gets the Lustful rig."""
+    return "all" if is_lustful(c) and mode in ("missing", "wardrobe") else mode
 
 
 def lustful_default_model():
@@ -1776,7 +1783,7 @@ def retrofit(name, log=print, cands=None, redo=False, preset=None, regions=None,
             log(f"{c['label']} already has body physics added; skipped")
         else:
             prev = _prev(c) if c["status"] == rf.DONE else None
-            rf.retrofit(c, GAME, OUT, BACKUPS, record_install, prev, log, regions, overwrite,
+            rf.retrofit(c, GAME, OUT, BACKUPS, record_install, prev, log, regions, rig_overwrite(c, overwrite),
                         original=bk, reset=lambda: _reset_costume(c, log), rig=body_rig(c))
             action = "updated" if overwrite != "missing" else "added"
             c["status"], c["detail"] = rf.DONE, f"body physics {action} (original backed up)"

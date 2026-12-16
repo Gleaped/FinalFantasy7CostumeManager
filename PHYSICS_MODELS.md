@@ -85,6 +85,8 @@ Lustful bodies are their own category (Costumes page, **Lustful body**; `Wardrob
 | Hips, thighs, belly radius | × √size | × √size × 1.25 |
 | Hips, thighs, belly total cap | 0.8 (up to 0.92) | 0.95 |
 
+A Lustful body's chains are always made with **Replace every supported chain**, so a costume with its own breast chain (the cow costumes have Tifa's) gets the Lustful chest weights too. Where the chest is not rebuilt, its weights are kept as they are, so the wider hips, thighs and belly never take weight away from the breasts.
+
 2. **Model.** It follows the Lustful bodies default (`lustful_default` in `physics_assignments.json`, **Lustful Quiver** when unset) instead of its character default. Character defaults never touch Lustful bodies; a Lustful body given its own model keeps it.
 
 Lustful Quiver tuning. A stiffer spring (`m_ParkRate`, which may only grow) with much less damping makes a fast shake that rings on after each move: a quiver rather than a slow bounce. Each region gets a different spring rate, so they shake out of step and the motion ripples across the body:

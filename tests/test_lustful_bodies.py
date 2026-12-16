@@ -70,6 +70,23 @@ class LustfulRigTests(unittest.TestCase):
         self.assertGreaterEqual((lus > 0).sum(), (std > 0).sum())
         self.assertLessEqual(lus.max(), 1.0)
 
+    def test_lustful_lower_body_leaves_an_existing_chest_weight_alone(self):
+        mesh, names = hips_mesh()
+        inject.inject_mesh(mesh, names, log=lambda _: None, regions=("chest",))
+        bones = inject.bone_list(mesh, names)
+        chest = next(i for i, b in enumerate(bones) if b["name"] == "L_Breast_a_Phy")
+        section = mesh["sections"][0]
+        if chest not in section["boneMap"]: section["boneMap"].append(chest)
+        local = section["boneMap"].index(chest)
+        k = inject.influences(mesh)
+        sw = np.frombuffer(mesh["swData"], np.uint8).reshape(-1, 2 * k).copy()
+        sw[0] = 0; sw[0, 0] = local; sw[0, k] = 255          # vertex 0 is all chest
+        mesh["swData"] = sw.tobytes()
+        inject.inject_mesh(mesh, names, log=lambda _: None, regions=("hips", "belly"), rig="lustful")
+        after = np.frombuffer(mesh["swData"], np.uint8).reshape(-1, 2 * k)
+        slot = next(i for i in range(k) if after[0, i] == local)
+        self.assertEqual(int(after[0, k + slot]), 255)
+
     def test_unknown_rig_is_refused(self):
         with self.assertRaises(ValueError): inject.rig_profile("jelly")
 
@@ -173,6 +190,13 @@ class LustfulAssignmentTests(unittest.TestCase):
              mock.patch.object(wardrobe, "apply_physics_model") as apply:
             wardrobe.apply_character_physics_defaults(log=lambda _: None)
         apply.assert_not_called()
+
+    def test_lustful_bodies_replace_their_own_chest_chain(self):
+        wardrobe._save_lustful("TifaCowGGG", dict(label="TifaCowGGG"))
+        self.assertEqual(wardrobe.rig_overwrite(self.c, "wardrobe"), "all")
+        self.assertEqual(wardrobe.rig_overwrite(self.c, "missing"), "all")
+        self.assertEqual(wardrobe.rig_overwrite(self.c, "body"), "body")
+        self.assertEqual(wardrobe.rig_overwrite(dict(name="Other"), "wardrobe"), "wardrobe")
 
     def test_lustful_default_can_be_changed(self):
         data = wardrobe.physics_assignments()

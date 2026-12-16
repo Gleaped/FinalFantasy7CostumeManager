@@ -645,6 +645,126 @@ def inject_mesh(m, names, log=print, regions=None, overwrite_regions=(), preserv
 
 
 # ------------------------------------------------------------------ BNM
+# -- breast weights a costume ships with ---------------------------------------------------
+# Some costumes come with their own chest chain and weights in which the breasts follow the
+# chain at full strength right up to a line above the nipple and then not at all. In motion the
+# upper breast moves while the chest just above it stays put, which shows as a shelf. Those
+# costumes get the upper edge of their breast weights blended into the chest; costumes whose
+# breast weights already fade out (including every chain Wardrobe VII adds) are left alone.
+EDGE_SIGMA = 4.5            # cm: width of the blend
+EDGE_RAMP = 3.0             # cm above the nipple line over which the blend fades in
+EDGE_REACH = 20.0           # cm above the nipple line that can be changed
+EDGE_SLOPE = 0.2            # weight lost per cm across the upper edge that counts as hard
+EDGE_W_MAX = 0.95
+
+
+def _chest_edge_setup(m, names):
+    bones = bone_list(m, names); idx = {b["name"]: i for i, b in enumerate(bones)}
+    if "C_Spine_d" not in idx: return None
+    sides = [s for s in "LR" if f"{s}_Breast_a_Phy" in idx]
+    if not sides: return None
+    W = world(bones, poses(m)); spine = W[idx["C_Spine_d"]][1]
+    slots = slot_names(m, names); keep = body_mask(m, slots, spine[2])
+    gb, w = skin(m)
+    arm = np.array([any(k in b["name"] for k in ARM_BONES) for b in bones])
+    armw = (w * arm[gb]).sum(1)
+    return dict(bones=bones, idx=idx, sides=sides, spine=spine, verts=np.where(keep)[0], gb=gb, w=w, armw=armw)
+
+
+def _edge_slope(P, f, gate, hot, tip_z):
+    """Steepest fall, per cm of height, of the breast weight above the nipple line: the mean
+    weight of 1 cm slices of a 6 cm wide column through the breast, from slice to slice."""
+    tip_y = np.average(P[hot, 1], weights=f[hot] * np.maximum(P[hot, 0], 0) ** 4 + 1e-12)
+    col = (gate > 0.5) & (np.abs(P[:, 1] - tip_y) < 3.0) & (P[:, 2] < tip_z + EDGE_REACH)
+    zb = np.floor(P[col, 2] - tip_z).astype(int); fc = f[col]
+    rows = [(z, fc[zb == z].mean()) for z in np.unique(zb) if (zb == z).sum() >= 3]
+    steps = [(a - b) / (zb_ - za) for (za, a), (zb_, b) in zip(rows, rows[1:]) if zb_ - za <= 2]
+    return float(max(steps, default=0.0))
+
+
+def _upper_edge(m, st, side, sigma, blend=True):
+    """(slope, verts, old, new) for one side's breast weights above the nipple line, or None
+    when that side has no breast weights. old/new are the breast bones' summed weight; without
+    `blend` only the slope is worked out."""
+    pos = m["pos"]; v = st["verts"]; P = pos[v]; sg = -1 if side == "L" else 1
+    ids = [st["idx"][n] for n in (f"{side}_Breast_a_Phy", f"{side}_Breast_b_Phy") if n in st["idx"]]
+    f = (st["w"] * np.isin(st["gb"], ids)).sum(1)[v]
+    hot = np.where(f > 0)[0]
+    if len(hot) < 20: return None
+    tip_z = np.average(P[hot, 2], weights=f[hot] * np.maximum(P[hot, 0], 0) ** 4 + 1e-12)
+    gate = (_gate_above(P[:, 2], tip_z, tip_z + EDGE_RAMP) * _side_gate(P, side, 0.5, 2.5)
+            * _gate_below(st["armw"][v], 0.0, 0.25)
+            * _gate_above(P[:, 0], st["spine"][0] - 2.0, st["spine"][0] + 2.0))
+    cand = np.where((gate > 0) & (P[:, 2] < tip_z + EDGE_REACH))[0]
+    if not len(cand): return None
+    slope = _edge_slope(P, f, gate, hot, tip_z)
+    if not blend: return dict(slope=slope, tip_z=float(tip_z))
+    near = np.where((P[:, 2] > tip_z - 3 * sigma) & (P[:, 2] < tip_z + EDGE_REACH + 3 * sigma))[0]
+    Q, fq = P[near], f[near]
+    blur = f[cand].copy()
+    for c0 in range(0, len(cand), 1024):
+        cc = cand[c0:c0 + 1024]
+        d2 = ((P[cc, None, :] - Q[None, :, :]) ** 2).sum(-1)
+        g = np.exp(-d2 / (2 * sigma * sigma)); g[d2 > (3 * sigma) ** 2] = 0
+        blur[c0:c0 + len(cc)] = (g * fq).sum(1) / g.sum(1)
+    old = f[cand]; new = old + gate[cand] * (blur - old)
+    return dict(slope=slope, tip_z=float(tip_z), verts=v[cand], old=old, new=new, ids=ids)
+
+
+def chest_edge_hardness(m, names, sigma=EDGE_SIGMA):
+    """{side: steepest weight change per cm at the upper edge of the breast weights}."""
+    st = _chest_edge_setup(m, names)
+    if st is None: return {}
+    out = {}
+    for side in st["sides"]:
+        e = _upper_edge(m, st, side, sigma, blend=False)
+        if e is not None: out[side] = e["slope"]
+    return out
+
+
+def soften_chest_edge(m, names, log=print, sigma=EDGE_SIGMA, slope=EDGE_SLOPE):
+    """Blend a hard upper edge of the costume's own breast weights into the chest, in place.
+    Only weights above the nipple line, on the front of the chest and away from the arms, change;
+    weight taken from or given to the breast bones comes from or goes back to the vertex's other
+    bones in proportion. Returns True when the mesh changed."""
+    st = _chest_edge_setup(m, names)
+    if st is None: return False
+    K = influences(m)
+    sw = np.frombuffer(m["swData"], np.uint8).reshape(-1, 2 * K).copy()
+    gb, w = st["gb"], st["w"]
+    section_of = np.zeros(len(m["pos"]), np.int64)
+    for i, s in enumerate(m["sections"]):
+        section_of[s["baseVertex"]:s["baseVertex"] + s["vertices"]] = i
+    changed = 0
+    for side in st["sides"]:
+        e = _upper_edge(m, st, side, sigma, blend=False)
+        if e is None or e["slope"] <= slope: continue
+        e = _upper_edge(m, st, side, sigma)
+        a_id = st["idx"][f"{side}_Breast_a_Phy"]
+        for v, old, new in zip(e["verts"], e["old"], e["new"]):
+            nw = float(np.clip(new, 0.0, EDGE_W_MAX))
+            if abs(nw - old) * 255 <= 0.5: continue
+            ws = w[v].copy(); mine = np.isin(gb[v], e["ids"]) & (ws > 0)
+            if not mine.any():
+                free = np.where(ws == 0)[0]
+                bm = list(m["sections"][section_of[v]]["boneMap"])
+                if not len(free) or a_id not in bm: continue
+                sw[v, free[0]] = bm.index(a_id); mine[free[0]] = True; ws[free[0]] = 0.0
+                share = mine.astype(float)
+            else:
+                share = np.where(mine, ws, 0.0) / ws[mine].sum()
+            rest = ws[~mine].sum()
+            if rest <= 0: continue
+            ws[~mine] *= (1.0 - nw) / rest
+            ws[mine] = nw * share[mine]
+            sw[v, K:] = _quant(ws); changed += 1
+        log(f"  {side} breast: upper edge {e['slope']:.2f}/cm, blended into the chest")
+    if not changed: return False
+    m["swData"] = sw.tobytes()
+    log(f"  breast weights blended into the chest on {changed} vertices")
+    return True
+
+
 def _d(node): return {x[0]: x[3] for x in node}
 def _G(n, k): return next(x for x in n if x[0] == k)
 def _set(node, k, v):

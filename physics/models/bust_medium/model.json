@@ -9,14 +9,14 @@
     "bodies": "_Breast_[ab]_Phy",
     "fields": {
       "m_Bounciness": {
-        "scale": 1.4,
+        "scale": 2.2,
         "max": 0.6
       },
       "m_Damping": {
-        "scale": 0.9
+        "scale": 0.8
       },
       "m_ParkRate": {
-        "scale": 1.25
+        "scale": 1.5
       },
       "mVelocityDamping": {
         "scale": 1.5
@@ -25,30 +25,27 @@
         "scale": 1.4
       },
       "mActorFictitiousForce": {
-        "scale": 1.9
+        "scale": 2.4
       },
       "mChainRootFictitiousForce": {
-        "scale": 1.4
+        "scale": 1.8
       },
       "mActorCentrifugal": {
-        "scale": 0.2
+        "scale": 0.0
       },
       "mChainRootCentrifugal": {
-        "scale": 0.2
+        "scale": 0.0
       },
       "mActorRotDrag": {
-        "scale": 1.5
+        "scale": 3.0
       },
       "mChainRootRotDrag": {
-        "scale": 1.5
+        "scale": 3.0
       }
     },
     "cones": {
       "mLimitY": {
-        "scale": 0.6
-      },
-      "mLimitZ": {
-        "scale": 0.7
+        "scale": 0.3
       }
     },
     "more": [

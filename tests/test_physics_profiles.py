@@ -1180,16 +1180,19 @@ class BundledTuningTests(unittest.TestCase):
             self.assertGreaterEqual(get(n, "mVelocityDamping"), 1.0)
             self.assertGreater(get(n, "mConstraintDamping"), 1.0)
             self.assertEqual(get(n, "mActorTransDrag"), 1.0)        # preserve directional response
-        # natural to heavy: more bounce, more inertia, less damping
-        for k in ("m_Bounciness", "mActorFictitiousForce"):
-            self.assertEqual(sorted(order, key=lambda n: get(n, k)), list(order), k)
+        # natural to heavy: more inertia and less damping; natural bounces least
+        self.assertEqual(sorted(order, key=lambda n: get(n, "mActorFictitiousForce")), list(order))
+        self.assertEqual(min(self.ALL, key=lambda n: get(n, "m_Bounciness")), "subtle")
         self.assertEqual(min(self.ALL, key=lambda n: get(n, "m_Damping")), "strong")
         # springy keeps returning to its shape; heavy adds no extra pull back
         self.assertEqual(max(self.ALL, key=lambda n: get(n, "m_ParkRate")), "medium")
         self.assertEqual(get("strong", "m_ParkRate"), 1.0)
-        vertical = lambda n: self.meta(n)["tuning"]["cones"]["mLimitZ"]["scale"]
-        lateral = lambda n: self.meta(n)["tuning"]["cones"]["mLimitY"]["scale"]
-        self.assertGreater(vertical("strong"), vertical("medium"))
+        cone = lambda n, k: self.meta(n)["tuning"]["cones"].get(k, {}).get("scale", 1.0)
+        vertical = lambda n: cone(n, "mLimitZ")
+        lateral = lambda n: cone(n, "mLimitY")
+        # springy is the tight bounce: the chest's full vertical range, a third of its sway
+        self.assertEqual(vertical("medium"), 1.0)
+        self.assertLess(lateral("medium"), min(lateral("subtle"), lateral("strong")))
         # Local Y is down, so rotating about Y swings the chain side-to-side;
         # rotating about Z lets it move up and down.
         for n in self.ALL:
@@ -1249,6 +1252,19 @@ class BundledTuningTests(unittest.TestCase):
                     {"fields": {"m_Bounciness": {"scale": 1}}, "more": [{"fields": {}, "more": []}]}):
             with self.assertRaises(RuntimeError):
                 physics._check_tuning(bad, "model.json")
+
+    def test_springy_is_the_tight_bounce(self):
+        """Springy Bounce uses the tuning first made for Red Velvet Tifa: a firm up-and-down
+        bounce, no swing on turns and little side-to-side sway."""
+        t = self.meta("medium")["tuning"]
+        scale = {k: v["scale"] for k, v in t["fields"].items()}
+        self.assertEqual(scale, {
+            "m_Bounciness": 2.2, "m_Damping": 0.8, "m_ParkRate": 1.5, "mVelocityDamping": 1.5,
+            "mConstraintDamping": 1.4, "mActorFictitiousForce": 2.4, "mChainRootFictitiousForce": 1.8,
+            "mActorCentrifugal": 0.0, "mChainRootCentrifugal": 0.0, "mActorRotDrag": 3.0, "mChainRootRotDrag": 3.0})
+        self.assertEqual(t["fields"]["m_Bounciness"]["max"], 0.6)
+        self.assertEqual(t["cones"], {"mLimitY": {"scale": 0.3}})
+        physics._check_tuning(t, "bust_medium")
 
 
 class CutsceneOverlayHeaderTests(unittest.TestCase):

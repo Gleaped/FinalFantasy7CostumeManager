@@ -110,7 +110,7 @@ Rebuilds always start from the original backup. On a body with a much larger che
 A physics model sets how the chest moves: how far, how fast, and how much it bounces. It never changes the chest's size or resting shape, and it keeps the costume's own character and outfit physics. Bodies without a chest chain get one when a model is assigned. Four models are bundled, and all of them work for every character:
 
 - **Natural Bounce**: realistic; a weighty, natural bounce when walking that settles quickly.
-- **Springy Bounce**: exaggerated; a big, heavy bounce that keeps returning to its shape.
+- **Springy Bounce**: exaggerated; a tight, firm up-and-down bounce with little side-to-side sway, that keeps returning to its shape.
 - **Heavy Bounce**: the most extreme, for exaggerated bodies; the chest, hips, thighs and belly lag behind each move and roll in slow, heavy waves, while preserving their original resting shape.
 - **Lustful Quiver**: made for Lustful bodies. Stiff, barely damped springs, so the chest quivers like pudding with every step and keeps shaking after it stops; the belly, hips and thighs each shake at their own rate, so the motion ripples across the body.
 

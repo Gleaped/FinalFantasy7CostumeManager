@@ -109,7 +109,7 @@ Rebuilds always start from the original backup. On a body with a much larger che
 A physics model sets how the chest moves: how far, how fast, and how much it bounces. It never changes the chest's size or resting shape, and it keeps the costume's own character and outfit physics. Bodies without a chest chain get one when a model is assigned. Three models are bundled, and all three work for every character:
 
 - **Natural Bounce**: realistic; a weighty, natural bounce when walking that settles quickly.
-- **Springy Bounce**: exaggerated; a big, heavy bounce that keeps returning to its shape.
+- **Springy Bounce**: exaggerated; a tight, firm up-and-down bounce with little side-to-side sway, that keeps returning to its shape.
 - **Heavy Bounce**: the most extreme, for exaggerated bodies; the chest, hips, thighs and belly lag behind each move and roll in slow, heavy waves, while preserving their original resting shape.
 
 All three keep side-to-side motion low and preserve the original resting shape. The hips, thighs and belly only move when the costume has those body physics regions. Body physics can be added or changed while a model is assigned: the model is put back afterwards.

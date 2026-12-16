@@ -16,7 +16,7 @@ Three models are bundled. All three work for every character:
 | Model | Motion |
 | --- | --- |
 | Natural Bounce | Realistic: a weighty, natural bounce when walking that settles quickly |
-| Springy Bounce | Exaggerated: a big, heavy bounce that keeps returning to its shape |
+| Springy Bounce | Exaggerated: a tight, firm up-and-down bounce with little side-to-side sway, that keeps returning to its shape |
 | Heavy Bounce | The most extreme, for exaggerated bodies: the chest, hips, thighs and belly lag behind each move and roll in slow, heavy waves |
 
 The hips, thighs and belly only move when the costume has those body physics regions (**Body physics** menu).
@@ -36,18 +36,20 @@ Chest:
 
 | Setting | Natural | Springy | Heavy | Effect |
 | --- | --- | --- | --- | --- |
-| `m_Bounciness` | × 1.0 | × 1.4 | × 1.7 | more bounce (at most 0.6) |
-| `m_Damping` | × 1.1 | × 0.9 | × 0.75 | how quickly a swing dies down |
-| `m_ParkRate` | | × 1.25 | | returns to its shape faster |
+| `m_Bounciness` | × 1.0 | × 2.2 | × 1.7 | more bounce (at most 0.6) |
+| `m_Damping` | × 1.1 | × 0.8 | × 0.75 | how quickly a swing dies down |
+| `m_ParkRate` | | × 1.5 | | returns to its shape faster |
 | `mVelocityDamping` | × 1.5 | × 1.5 | × 1.25 | steadier motion, no jitter |
 | `mConstraintDamping` | × 1.4 | × 1.4 | × 1.4 | settles at the end of a swing instead of slapping back |
-| `mActorFictitiousForce` | × 1.3 | × 1.9 | × 2.6 | more motion from running, stopping and jumping |
-| `mChainRootFictitiousForce` | × 1.1 | × 1.4 | × 2.0 | the whole chest follows those moves more |
+| `mActorFictitiousForce` | × 1.3 | × 2.4 | × 2.6 | more motion from running, stopping and jumping |
+| `mChainRootFictitiousForce` | × 1.1 | × 1.8 | × 2.0 | the whole chest follows those moves more |
 | `mActorTransDrag` | × 1.0 | × 1.0 | × 1.0 | keeps the original response instead of adding directional lag |
-| `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.3 | × 0.2 | × 0.25 | much less swing when the character turns |
-| `mActorRotDrag`, `mChainRootRotDrag` | × 1.5 | × 1.5 | × 1.5 | turns with the body instead of swinging out |
-| Cone `mLimitY` | × 0.7 | × 0.6 | × 0.55 | narrows side-to-side sway |
-| Cone `mLimitZ` | × 0.75 | × 0.7 | × 0.8 | narrows vertical travel to avoid gravity-induced sag |
+| `mActorCentrifugal`, `mChainRootCentrifugal` | × 0.3 | × 0 | × 0.25 | much less swing when the character turns |
+| `mActorRotDrag`, `mChainRootRotDrag` | × 1.5 | × 3.0 | × 1.5 | turns with the body instead of swinging out |
+| Cone `mLimitY` | × 0.7 | × 0.3 | × 0.55 | narrows side-to-side sway |
+| Cone `mLimitZ` | × 0.75 | × 1.0 | × 0.8 | narrows vertical travel to avoid gravity-induced sag |
+
+Springy Bounce keeps the chest's original vertical range and takes the side-to-side range down to a third, with no swing on turns, so the movement goes into the bounce instead of a left-right sway.
 
 Hips, thighs and belly (the added `Bdy_Inj_*_b` bodies):
 
@@ -118,6 +120,7 @@ The chains added by **Body physics** are weighted with smooth, region-aware fall
 - When the mesh has a skin section, chains are placed from it; clothing still gets blended weights.
 - Head, arm and hair influence fades out, and hair and head sections are excluded.
 - Rebuilds remove the old weights from the chains being replaced, renormalize the rest, then apply these weights.
+- A hard upper edge on the breast weights (a drop steeper than 0.2 per cm above the nipple, at the front of the chest) is blurred over 4.5 cm so the top of the breast blends into the chest. The weight taken off goes back to the bones that already held the rest of the vertex, and the breast weight never exceeds 0.95. Soft edges are left as they are.
 
 Skin weights decide how much of the mesh follows a chain. How the chain itself moves (springs, damping, limits, collision) comes from the physics asset, which is what the physics models change.
 

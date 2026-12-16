@@ -1061,14 +1061,25 @@ def mesh_export(raw):
     return sizes.index(max(sizes))
 
 
-def _edit_mesh(data, log, regions=None, overwrite_regions=(), preserve_regions=()):
+def _edit_mesh(data, log, regions=None, overwrite_regions=(), preserve_regions=(), soften=False):
+    """Add the body chains to a mesh; with `soften`, also blend a hard upper edge of the
+    costume's own breast weights into the chest (inject.soften_chest_edge)."""
     k = mesh_export(data)
     z, pay = export_payload(data, k); m = modmesh.parse(pay); build.split_template(m, pay)
     names = list(z.names)
-    if not inject.inject_mesh(m, names, log=lambda s: log("  " + s.strip()), regions=regions,
-                              overwrite_regions=overwrite_regions, preserve_regions=preserve_regions): return data
+    sub = lambda s: log("  " + s.strip())
+    changed = inject.inject_mesh(m, names, log=sub, regions=regions,
+                                 overwrite_regions=overwrite_regions, preserve_regions=preserve_regions)
+    if soften: changed = inject.soften_chest_edge(m, names, log=sub) or changed
+    if not changed: return data
     import pkgedit
     return splice_export(pkgedit.rewrite(data, names=names), build.serialise(m), k)
+
+
+def _hard_chest_edge(raw):
+    """True when the mesh's own breast weights end in a hard upper edge (a shelf in motion)."""
+    z, pay = export_payload(raw, mesh_export(raw)); m = modmesh.parse(pay); build.split_template(m, pay)
+    return any(v > inject.EDGE_SLOPE for v in inject.chest_edge_hardness(m, list(z.names)).values())
 
 
 def _has_chain(raw, regions=None):
@@ -1516,7 +1527,7 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None, r
                 continue
             stale = {old: nm for old, nm in hit.items() if old != LEAF[nm]}
             replace = _overwrite_regions(overwrite, hit, regions)
-            if not stale and _has_chain(raw, regions) and not replace: continue
+            if not stale and _has_chain(raw, regions) and not replace and not _hard_chest_edge(raw): continue
             for old, nm in stale.items():
                 mp[old.lower()] = LEAF[nm]
                 xi[cityhash.object_id(old, nm)] = cityhash.object_id(LEAF[nm], nm)
@@ -1550,7 +1561,8 @@ def inject_container(u, meshes, out_dir, base, log=print, container_name=None, r
                                           container_name=container_name, drop=own or None,
                                           post_edit={k: functools.partial(_edit_mesh, log=log, regions=regions,
                                                                          overwrite_regions=replace_by_mesh.get(k, ()),
-                                                                         preserve_regions=("chest",) if overwrite == "body" else ())
+                                                                         preserve_regions=("chest",) if overwrite == "body" else (),
+                                                                         soften=True)
                                                      for k in todo})
         finally:
             rename.rewrite_chunks, rename._refuse_if_needed = orig, orig_refuse
